@@ -157,15 +157,33 @@ function AclPanel() {
     [app.currentTeam],
   );
 
+  // ACL 只适用于 restricted 资产（acl/list 对 team/private 会直接 400）：先看 visibility 再决定是否发请求
+  const selectedAsset = (assets.data?.items ?? []).find((a) => a.id === assetId) ?? null;
+  const aclApplies = selectedAsset?.visibility === "restricted";
+
   const acl = useAsync(
-    (signal) => (assetId ? app.call("acl/list", { asset_id: assetId }, { signal }) : Promise.resolve(null)),
-    [assetId, version],
+    (signal) =>
+      assetId !== null && aclApplies ? app.call("acl/list", { asset_id: assetId }, { signal }) : Promise.resolve(null),
+    [assetId, aclApplies, version],
   );
 
   const check = useAsync(
-    (signal) => (assetId ? app.call("acl/check", { asset_id: assetId }, { signal }) : Promise.resolve(null)),
-    [assetId, version],
+    (signal) =>
+      assetId !== null && aclApplies ? app.call("acl/check", { asset_id: assetId }, { signal }) : Promise.resolve(null),
+    [assetId, aclApplies, version],
   );
+
+  const convertToRestricted = async () => {
+    if (assetId === null) return;
+    try {
+      const res = await app.call("asset/set-visibility", { asset_id: assetId, visibility: "restricted" });
+      MessagePlugin.success(res.status === "pending_review" ? "已提交审批" : "已转为 restricted，现在可以按人授权了");
+      assets.reload();
+      setVersion((v) => v + 1);
+    } catch (cause) {
+      MessagePlugin.error(toApiError(cause).detail || toApiError(cause).code);
+    }
+  };
 
   const entries: AclEntry[] = acl.data?.acl ?? [];
 
@@ -187,6 +205,18 @@ function AclPanel() {
       {assets.error ? <ErrorBlock error={assets.error} onRetry={assets.reload} /> : null}
       {assetId === null ? (
         <EmptyState title="先选一条资产" hint="ACL 是按资产授权的；asset 所有者与团队角色另有隐式权限。" />
+      ) : selectedAsset !== null && !aclApplies ? (
+        <div style={{ margin: "24px 0", maxWidth: 560 }}>
+          <p className="ck-muted">
+            这条资产是 <strong>{selectedAsset.visibility}</strong> 可见性——ACL 只适用于 restricted 资产。
+            {selectedAsset.visibility === "team"
+              ? "team 可见资产全队本就能读，逐人授权没有意义；要按人控制，先转成 restricted。"
+              : "私有资产只有所有者能读；要按人授权，先转成 restricted。"}
+          </p>
+          <Button theme="primary" onClick={() => void convertToRestricted()}>
+            转为 restricted
+          </Button>
+        </div>
       ) : (
         <>
           {acl.loading ? <LoadingState /> : null}
