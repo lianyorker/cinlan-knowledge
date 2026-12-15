@@ -1,0 +1,22 @@
+.ck-inbox-nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
+.ck-inbox-nav button { padding: 7px 12px; border-radius: 8px; color: var(--ck-muted); font: inherit; }
+.ck-inbox-nav button:hover { background: var(--ck-tint); }
+.ck-inbox-nav [aria-current] { color: var(--ck-accent); background: var(--ck-soft); font-weight: 600; }
+
+.ck-inbox-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(238px, 100%), 1fr));
+  gap: 12px;
+}
+
+.ck-inbox-choice {
+  padding: 14px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--ck-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.ck-inbox-choice label { cursor: pointer; font-weight: 600; }
+.ck-inbox-choice input { margin-right: 8px; }
+.ck-inbox-choice[data-selected="true"] { border-color: var(--td-brand-color); }
+.ck-inbox-choice .ck-content { margin: 10px 0; white-space: pre-wrap; }

@@ -1,0 +1,21 @@
+{
+  "name": "windsurf",
+  "title": "Windsurf (Cascade)",
+  "mcp": {
+    "file": "~/.codeium/windsurf/mcp_config.json",
+    "format": "json",
+    "key": "mcpServers.ck",
+    "insert": false,
+    "server_url": true
+  },
+  "hook": null,
+  "instructions": "brief",
+  "budgets": {
+    "tool": { "budget_chars": 12000 }
+  },
+  "skill_dir": "~/.agents/skills",
+  "rules_file": "~/.codeium/windsurf/memories/global_rules.md",
+  "import_scan": [
+    "~/.agents/skills"
+  ]
+}

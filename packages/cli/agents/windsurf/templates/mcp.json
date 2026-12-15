@@ -1,0 +1,11 @@
+{
+  "_comment": [
+    "windsurf MCP 条目模板（stdio，A1）。落点：~/.codeium/windsurf/mcp_config.json 的 mcpServers.ck（用户级）。",
+    "占位符：{{CK_ENTRY}} = ck 入口绝对路径（lib/bin.js）；{{AGENT}} = <team>/<name>。",
+    "改完必须完全退出并重开 Windsurf（Cascade 面板）才加载；工具名前缀 mcp__ck__<tool>。"
+  ],
+  "mcpServers.ck": {
+    "command": "node",
+    "args": ["{{CK_ENTRY}}", "mcp", "--host", "windsurf", "--agent", "{{AGENT}}"]
+  }
+}

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>星澜 — 团队 Agent 的记忆中枢</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ── tokens ─────────────────────────────────── */
+  :root {
+    --bg: #0B0F1E;
+    --surface: #131830;
+    --surface-2: #1B2140;
+    --border: #29304F;
+    --text: #EDEFF7;
+    --text-2: #A9AFC4;
+    --text-3: #848AA0;
+    --accent: #8DA4FF;
+    --accent-hover: #A9BBFF;
+    --accent-soft: #1F2A55;
+    --accent-ink: #0B0F1E;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --radius-pill: 999px;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
+    --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", Consolas, monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  /* ── nav ────────────────────────────────────── */
+  .nav {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 64px; border-bottom: 1px solid var(--border);
+    background: rgba(11,15,30,.85);
+  }
+  .brand { display: inline-flex; align-items: baseline; }
+  .brand .b-zh { font-family: var(--serif); font-size: 18px; font-weight: 700; }
+  .brand span { font-family: var(--mono); font-size: 12px; color: var(--accent); letter-spacing: .14em; margin-left: 8px; text-transform: uppercase; }
+  .nav-links { display: flex; gap: 24px; font-size: 14px; color: var(--text-2); }
+  .nav-links a:hover { color: var(--text); }
+  .nav-actions { display: flex; gap: 12px; align-items: center; }
+
+  /* ── buttons ────────────────────────────────── */
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    height: 44px; padding: 0 20px;
+    border: 1px solid transparent; border-radius: var(--radius);
+    font-family: var(--sans); font-size: 14px; font-weight: 500;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+  }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-ghost { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover { border-color: var(--text-3); background: var(--surface); }
+  .btn-sm { height: 36px; padding: 0 16px; }
+
+  /* ── hero ───────────────────────────────────── */
+  .hero { padding: 96px 0 80px; position: relative; overflow: hidden; }
+  .hero::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(560px 280px at 78% 14%, rgba(141,164,255,.13), transparent 70%),
+      radial-gradient(2px 2px at 8% 20%, rgba(237,239,247,.8) 50%, transparent 51%),
+      radial-gradient(1px 1px at 18% 74%, rgba(237,239,247,.5) 50%, transparent 51%),
+      radial-gradient(2px 2px at 42% 12%, rgba(237,239,247,.6) 50%, transparent 51%),
+      radial-gradient(1px 1px at 58% 82%, rgba(237,239,247,.45) 50%, transparent 51%),
+      radial-gradient(2px 2px at 88% 62%, rgba(237,239,247,.55) 50%, transparent 51%);
+  }
+  .hero .wrap { position: relative; }
+  .constel { position: absolute; right: 24px; bottom: 16px; pointer-events: none; }
+  .hero-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 64px; align-items: center; }
+  .eyebrow {
+    display: inline-block; font-size: 12px; font-weight: 500;
+    color: var(--accent); background: var(--accent-soft);
+    padding: 4px 12px; border-radius: var(--radius-pill); margin-bottom: 20px;
+  }
+  h1 {
+    font-family: var(--serif); font-size: clamp(34px, 4.5vw, 56px);
+    line-height: 1.18; letter-spacing: -0.01em;
+    font-weight: 700; margin-bottom: 16px;
+  }
+  h1 em {
+    font-style: normal;
+    background: linear-gradient(120deg, var(--accent), #7EE0D8);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+  }
+  .lead {
+    font-size: 16px; color: var(--text-2);
+    max-width: 34em; margin-bottom: 32px;
+  }
+  .hero-cta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .hero-note { font-size: 12px; color: var(--text-3); margin-top: 16px; }
+
+  /* 右侧：loadout/resolve 读档卡 */
+  .mock {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow);
+    padding: 20px;
+  }
+  .mock-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .mock-title { font-size: 14px; font-weight: 600; font-family: var(--mono); }
+  .mock-tag { font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: var(--radius-pill); }
+  .assets { display: grid; gap: 8px; }
+  .asset {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center;
+    padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius);
+    font-size: 14px;
+  }
+  .asset .name { font-weight: 500; }
+  .asset .type { font-size: 12px; color: var(--text-2); font-family: var(--mono); }
+  .asset .vis {
+    font-size: 12px; padding: 2px 8px; border-radius: var(--radius-pill);
+    background: var(--surface-2); color: var(--text-2);
+  }
+  .asset .vis.team { background: var(--accent-soft); color: var(--accent); }
+  .mock-foot { margin-top: 16px; font-size: 12px; color: var(--text-3); font-family: var(--mono); }
+
+  /* ── stats ──────────────────────────────────── */
+  .stats { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 40px 0; }
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+  .stat .v { font-family: var(--mono); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .stat .k { font-size: 14px; color: var(--text-2); margin-top: 4px; }
+
+  /* ── features ───────────────────────────────── */
+  .features { padding: 80px 0; }
+  h2 { font-family: var(--serif); font-size: 28px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 12px; }
+  .kicker { font-family: var(--mono); font-size: 12px; color: var(--text-3); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; }
+  .cta-box .kicker { color: var(--accent); }
+  .section-sub { font-size: 16px; color: var(--text-2); max-width: 40em; margin-bottom: 48px; }
+  .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .feat {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); padding: 24px;
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .feat:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+  .feat-icon {
+    width: 40px; height: 40px; border-radius: var(--radius);
+    background: var(--accent-soft); color: var(--accent);
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-bottom: 16px;
+  }
+  .feat h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+  .feat p { font-size: 14px; color: var(--text-2); }
+
+  /* ── cta ────────────────────────────────────── */
+  .cta { padding: 0 0 96px; }
+  .cta-box {
+    background: var(--accent-soft); border-radius: var(--radius-lg);
+    padding: 56px 48px; text-align: center;
+  }
+  .cta-box h2 { margin-bottom: 16px; }
+  .cta-box p { color: var(--text-2); font-size: 16px; margin-bottom: 32px; }
+  .cta-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .cta-box p:last-child { margin-bottom: 0; }
+  .cta-box code { overflow-wrap: anywhere; }
+
+  /* ── footer ─────────────────────────────────── */
+  footer { border-top: 1px solid var(--border); padding: 32px 0; }
+  .fine { font-size: 12px; color: var(--text-3); }
+  .fine a { text-decoration: underline; text-underline-offset: 2px; }
+  .fine a:hover { color: var(--text-2); }
+
+  /* ── responsive ─────────────────────────────── */
+  @media (max-width: 900px) {
+    .hero-grid { grid-template-columns: 1fr; gap: 40px; }
+    .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    .feat-grid { grid-template-columns: 1fr; }
+    .nav-links { display: none; }
+    .hero { padding: 64px 0; }
+    h1 { font-size: 28px; }
+  }
+  @media (max-width: 440px) {
+    .brand span { display: none; }
+    .nav-actions { gap: 8px; }
+    .btn-sm { padding: 0 12px; }
+    .cta-box { padding: 32px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="nav" id="top">
+  <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;width:100%">
+    <a class="brand" href="#top"><b class="b-zh">星澜</b><span>Knowledge</span></a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="#stats">形态</a>
+      <a href="#features">能力</a>
+      <a href="#cta">起步</a>
+    </nav>
+    <div class="nav-actions">
+      <a class="btn btn-ghost btn-sm" href="#hosts">宿主支持</a>
+      <a class="btn btn-primary btn-sm" href="#cta">开始使用</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <svg class="constel" width="300" height="180" viewBox="0 0 300 180" aria-hidden="true">
+      <polyline points="16,150 76,104 146,124 206,52 284,72" fill="none" stroke="#8DA4FF" stroke-opacity=".22"/>
+      <circle cx="16" cy="150" r="2" fill="#EDEFF7" fill-opacity=".7"/>
+      <circle cx="76" cy="104" r="2.5" fill="#EDEFF7" fill-opacity=".8"/>
+      <circle cx="146" cy="124" r="2" fill="#EDEFF7" fill-opacity=".6"/>
+      <circle cx="206" cy="52" r="2.5" fill="#EDEFF7" fill-opacity=".75"/>
+      <circle cx="284" cy="72" r="2" fill="#EDEFF7" fill-opacity=".55"/>
+    </svg>
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow">团队 Agent 的记忆中枢</span>
+        <h1>新 Agent 上岗，<br>先读一份<em>团队存档</em>。</h1>
+        <p class="lead">先把约定存为私有知识，需要协作时再申请共享。选择目标 Agent，预览它能直接读到哪些内容、哪些需要按需打开。</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#cta">从控制台开始</a>
+          <a class="btn btn-ghost" href="#hosts">查看宿主支持</a>
+        </div>
+        <p class="hero-note">一个进程 · 一个端口 · 一个 SQLite 文件</p>
+      </div>
+      <div class="mock" aria-hidden="true">
+        <div class="mock-head">
+          <span class="mock-title">loadout/resolve</span>
+          <span class="mock-tag">预览示意</span>
+        </div>
+        <div class="assets">
+          <div class="asset"><span class="name">交付前自查清单</span><span class="type">memory</span><span class="vis team">team</span></div>
+          <div class="asset"><span class="name">设计评审规范</span><span class="type">skill</span><span class="vis team">team</span></div>
+          <div class="asset"><span class="name">部署线路台账</span><span class="type">memory</span><span class="vis">restricted</span></div>
+          <div class="asset"><span class="name">指纹审计笔记</span><span class="type">wiki</span><span class="vis">agent</span></div>
+        </div>
+        <p class="mock-foot">服务端预览 · 不代表宿主已加载</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="stats" id="stats">
+    <div class="wrap stats-grid">
+      <div class="stat"><div class="v">1</div><div class="k">个进程 · hub 全部职责</div></div>
+      <div class="stat"><div class="v">8424</div><div class="k">一个端口 · API / MCP / panel / dl</div></div>
+      <div class="stat"><div class="v">4</div><div class="k">档可见性 · 默认私有，按策略审批</div></div>
+      <div class="stat"><div class="v">6</div><div class="k">个 MCP 工具 · 包含会话草稿上报</div></div>
+    </div>
+  </section>
+
+  <section class="features" id="features">
+    <div class="wrap">
+      <p class="kicker">01 / 能力</p>
+      <h2>三件事，不多做</h2>
+      <p class="section-sub">对标腾讯 Agent Memory 的模型，去掉宿主绑定，加一层治理。剩下的克制就是产品本身。</p>
+      <div class="feat-grid">
+        <article class="feat">
+          <div class="feat-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+          </div>
+          <h3>资产化，不是文件堆</h3>
+          <p>记忆、技能、Wiki 和代码图都有所有者、版本与可见范围。由用户主动发起共享，按团队策略立即生效或等待审核。</p>
+        </article>
+        <article class="feat">
+          <div class="feat-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg>
+          </div>
+          <h3>绑定后看预览</h3>
+          <p>审批通过不会自动绑定。保存配装后，服务端按权限、优先级与预算解析，区分直接提供、仅列目录与跳过的条目。</p>
+        </article>
+        <article class="feat">
+          <div class="feat-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>
+          </div>
+          <h3>在宿主里验证</h3>
+          <p>不同宿主通过指令、会话钩子或工具读取。开启新会话，用 knowledge_status 核对 Agent，再询问约定。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta" id="cta">
+    <div class="wrap">
+      <div class="cta-box">
+        <p class="kicker">02 / 起步</p>
+        <h2>从一条私有约定开始</h2>
+        <p>向管理员获取团队 Hub 地址和个人 User Key。在 Hub 地址后加 <code>/panel/guide</code> 打开「开始使用」。在资产详情申请共享，审核通过后再选择 Agent、保存配装并查看预览。</p>
+        <p>自建团队请按源码包的安装说明准备 Node ≥ 24 和 pnpm 10.33.0，构建并启动 Hub。本站是产品说明页，不接收登录密钥。</p>
+        <h2 id="hosts">宿主支持</h2>
+        <p><strong>本轮已验 · 2026-12-13</strong>　控制台、团队审核、绑定和服务端解析。未调用真实宿主或模型。</p>
+        <p><strong>历史验收 · 2026-11</strong>　dsh、Cinlan Harness、Claude Code 有会话验收记录；Codex CLI 验过部分会话项，Gemini CLI 和 Hermes 有接入检查记录。</p>
+        <p><strong>尚待实机</strong>　各宿主新版本需要复测。Codex CLI、Gemini CLI、Hermes、OpenCode 和通用 MCP 客户端仍需在目标环境验证完整会话。</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="fine">© 2026 Cinlan · <a href="#top">返回顶部</a> · <a href="#cta">开始使用</a> · <a href="#hosts">宿主支持</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

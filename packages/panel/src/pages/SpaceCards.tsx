@@ -1,0 +1,130 @@
+import { useState } from "react";
+import { ArrowRight, ChevronRight, FileClock, Inbox, TriangleAlert, X } from "lucide-react";
+import type { Agent, Asset } from "@cinlan/knowledge-sdk";
+import { buildPath, useApp, useNavigate } from "../app/context.js";
+import { ErrorBlock, LoadingState, useAsync } from "../app/ui.js";
+import { BUDGET_PRESETS, type BudgetPreset } from "../lib/loadout.js";
+import { assetTypeLabel, formatNumber, formatTime, visibilityLabel } from "../lib/format.js";
+import { isTeamAdmin } from "../lib/roles.js";
+import { deliveryStatus } from "../lib/space.js";
+import { defaultBudget, mayDecide } from "../workflow.js";
+import { DraftDrawer } from "./Inbox.js";
+import { useDrafts } from "../app/drafts.js";
+
+export function InboxCard({ teamId, reload }: { teamId: string; reload(): void }) {
+  const { call, verification, currentTeam, teams } = useApp();
+  const navigate = useNavigate();
+  const [id, setId] = useState<string>();
+  const admin = isTeamAdmin(verification!, currentTeam);
+  const team = teams.find((t) => t.id === teamId);
+  const drafts = useDrafts();
+  const reviews = useAsync((signal) => admin
+    ? call("review/list", { team_id: teamId, status: "pending", limit: 100 }, { signal })
+    : Promise.resolve(null), [teamId, admin]);
+  const items = drafts.items.map((a) => ({ id: a.id, title: a.title, conflict: !!a.conflict,
+    label: a.conflict ? "记忆冲突" : "待采纳", time: a.updated_at, review: false }));
+  for (const r of reviews.data?.items ?? []) {
+    if (mayDecide(verification!, teamId, r.requester_user_id, team?.allow_self_approve)) {
+      items.push({ id: r.id, title: r.asset_title, label: "待审核", time: r.created_at, conflict: false, review: true });
+    }
+  }
+  items.sort((a, b) => Number(b.conflict) - Number(a.conflict) || b.time.localeCompare(a.time));
+  const more = drafts.more || !!reviews.data?.next_cursor;
+  const error = drafts.error ?? reviews.error;
+  const refresh = () => { drafts.reload(); reviews.reload(); };
+  return <section className="sp-card sp-side-card">
+    <header><h2>待我处理</h2><span className="sp-count">{items.length}{more && "+"}</span>
+      <button className="sp-link" onClick={() => navigate("/panel/inbox")}>收件箱 <ArrowRight /></button>
+    </header>
+    {error ? <ErrorBlock error={error} onRetry={refresh} /> : drafts.loading || reviews.loading ? <LoadingState /> : <>
+      {items.slice(0, 3).map((t) => <button key={t.id} className="sp-task" data-conflict={t.conflict}
+        onClick={() => t.review ? navigate(buildPath({ name: "reviews", query: { id: t.id } })) : setId(t.id)}>
+        <span className="sp-symbol">{t.conflict ? <TriangleAlert /> : t.review ? <FileClock /> : <Inbox />}</span>
+        <span className="sp-summary"><b>{t.title}</b><small>{formatTime(t.time)}</small></span>
+        <span className="sp-badge">{t.label}</span><ChevronRight />
+      </button>)}
+      {!items.length && <p className="sp-quiet">{more ? "请到审批页查看其余申请。" : "暂时没有需要处理的事项。"}</p>}
+      {admin && <button className="sp-link sp-review" onClick={() => navigate("/panel/reviews")}>团队审批 <ChevronRight /></button>}
+    </>}
+    {id && <DraftDrawer assetId={id} onClose={() => setId(undefined)} onDone={() => {
+      setId(undefined); refresh(); reload();
+    }} />}
+  </section>;
+}
+
+export function useAgentPreview(teamId: string, revision: number) {
+  const app = useApp();
+  const navigate = useNavigate();
+  const { query } = app.route;
+  const agents = useAsync(async (signal) => {
+    const list: Agent[] = [];
+    let cursor = "";
+    do {
+      const page = await app.call("agent/list", { team_id: teamId, limit: 100, cursor }, { signal });
+      list.push(...page.items); cursor = page.next_cursor;
+    } while (cursor && !signal.aborted);
+    return list;
+  }, [teamId]);
+  const all = agents.data ?? [];
+  const agent = all.find((a) => a.id === query.get("agent")) ?? all.find((a) => a.owner_user_id === app.verification?.user.id) ?? all[0];
+  const preferred = query.get("budget");
+  const preset = preferred && Object.hasOwn(BUDGET_PRESETS, preferred) ? preferred as BudgetPreset : defaultBudget(agent?.host ?? "");
+  const budget = BUDGET_PRESETS[preset];
+  const state = useAsync(async (signal) => {
+    if (!agent) return null;
+    const { items, skipped, chars } = await app.call("loadout/resolve", { agent_id: agent.id, ...budget }, { signal });
+    return { id: agent.id, preset, revision, items, skipped, chars };
+  }, [agent?.id, preset, revision]);
+  const receipt = !state.loading && !state.error && state.data && state.data.id === agent?.id &&
+    state.data.preset === preset && state.data.revision === revision ? state.data : null;
+  const open = (asset?: string) => navigate(agent ? buildPath({ name: "agent", id: agent.id,
+    query: { team: app.currentTeam ?? undefined, asset, preset } }) : "/panel/agents");
+  return { agents, agent, preset, budget, receipt, state, open };
+}
+
+export function PreviewCard({ preview, change }: { preview: ReturnType<typeof useAgentPreview>; change(v: Record<string, string | undefined>): void }) {
+  const { agents, agent, budget, preset, state, receipt, open } = preview;
+  const direct = receipt?.items.filter((item) => item.mode === "inject" && !item.downgraded).length ?? 0;
+  return <section className="sp-card sp-side-card">
+    <header><h2>投递预览</h2><button className="sp-link" onClick={() => open()}>调整配装 <ArrowRight /></button></header>
+    {agents.error ? <ErrorBlock error={agents.error} onRetry={agents.reload} /> : agents.loading ? <LoadingState /> : !agent ?
+      <p className="sp-quiet">暂无可用的 Agent。<button className="sp-link" onClick={() => open()}>创建 Agent</button></p> : <>
+      <div className="sp-selects">
+        <select aria-label="预览 Agent" value={agent.id} onChange={(e) => change({ agent: e.target.value, budget: undefined })}>
+          {agents.data?.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.host}</option>)}
+        </select>
+        <select aria-label="字符预算" value={preset} onChange={(e) => change({ budget: e.target.value })}>
+          <option value="hook">8,000 字符</option><option value="brief">1,500 字符</option>
+          <option value="full">12,000 · 24 KB</option><option value="tool">12,000 字符</option>
+        </select>
+      </div>
+      {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : !receipt ? <LoadingState /> : <>
+        <div className="sp-stats">
+          <span>注入 <b>{direct}</b></span><span>目录 <b>{receipt.items.length - direct}</b></span><span>跳过 <b>{receipt.skipped.length}</b></span>
+        </div>
+        <div className="sp-split"><small>字符占用</small><small>{formatNumber(receipt.chars)} / {formatNumber(budget.budget_chars)}</small></div>
+        <progress aria-label="字符占用" value={receipt.chars} max={budget.budget_chars} />
+        <small>按已保存配装解析，宿主实读需另行核对。</small>
+      </>}
+    </>}
+  </section>;
+}
+
+export function StarDetail({ asset, preview, open, close }: { asset: Asset; preview: ReturnType<typeof useAgentPreview>; open(): void; close(): void }) {
+  const { call } = useApp();
+  const body = useAsync((signal) => call("asset/get", { asset_id: asset.id }, { signal }), [asset.id, asset.current_version]);
+  const delivery = deliveryStatus(preview.receipt, asset);
+  return <section className="sp-card sp-star-detail">
+    <header><small>{assetTypeLabel(asset.type)} · {visibilityLabel(asset.visibility)} · v{asset.current_version}</small>
+      <button className="sp-icon" aria-label="关闭知识摘要" onClick={close}><X /></button></header>
+    <h2>{asset.title}</h2>
+    {body.error ? <ErrorBlock error={body.error} onRetry={body.reload} /> : body.loading ? <LoadingState /> :
+      <p className="sp-excerpt">{body.data?.version.content}</p>}
+    <small>来源 · {({ capture: "会话采集", tool: "主动写入", import: "导入", panel: "面板录入" })[asset.source.origin]}
+      {asset.source.host && ` · ${asset.source.host}`} · {formatTime(asset.updated_at)}</small>
+    {asset.source.origin === "capture" && <small>原始记录 · {asset.source.session_ids?.length ?? (asset.source.session_id ? 1 : 0)} 个已标识会话</small>}
+    {preview.agent && <div className="sp-receipt"><b>{preview.agent.name}</b> · {delivery.detail}</div>}
+    <footer><button className="sp-link" onClick={() => preview.open(asset.id)}>检查配装</button>
+      <button className="sp-primary" onClick={open}>查看与编辑 <ArrowRight /></button></footer>
+  </section>;
+}

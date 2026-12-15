@@ -1,0 +1,4 @@
+/* 只引入显式标记的工具类，避免全局 preflight 改变旧面板。 */
+@import "tailwindcss/theme.css" layer(theme) prefix(ck);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(ck) source(none);
+@source "./tabs.tsx";

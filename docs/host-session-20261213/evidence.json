@@ -1,0 +1,911 @@
+{
+  "scope": "真实 Claude Code 宿主；本地模型替身只验证调用链",
+  "started_at": "2026-12-13T12:51:14.086Z",
+  "checks": [
+    {
+      "name": "合成知识经审批后绑定",
+      "detail": "asset=ast_0d5479075e3e140c448a971d v1 agent=agt_cde42d04906dec4e0ebd76ea"
+    },
+    {
+      "name": "已绑定：新会话实际上下文含正文和 digest",
+      "detail": "chars=8894"
+    },
+    {
+      "name": "已绑定：工具调用与结果进入宿主记录",
+      "detail": "knowledge_search"
+    },
+    {
+      "name": "已绑定：knowledge_status reload 一致",
+      "detail": "source=ast_0d5479075e3e140c448a971d v1"
+    },
+    {
+      "name": "已绑定：刷新后新会话状态一致",
+      "detail": "digest=a9d59f4ed751…"
+    },
+    {
+      "name": "未绑定：起始上下文无正文，状态为 0 条绑定",
+      "detail": "agt_8df4616472c504ed314ff472"
+    },
+    {
+      "name": "仅目录：目录存在且正文未直接注入",
+      "detail": "chars=8841"
+    },
+    {
+      "name": "仅目录：按需 knowledge_search 读到正文",
+      "detail": "mode=tool"
+    },
+    {
+      "name": "预算降级：保留目录，未伪装全文",
+      "detail": "downgraded=1"
+    },
+    {
+      "name": "撤销绑定：新会话不再加载该来源",
+      "detail": "agt_8df4616472c504ed314ff472"
+    },
+    {
+      "name": "跨角色：同名 Agent 不继承绑定",
+      "detail": "usr_ca40d3bc87ebf3b2901020ac"
+    },
+    {
+      "name": "跨项目：另一工作目录不自动继承绑定",
+      "detail": "workspace=design-like"
+    },
+    {
+      "name": "失败：未生成成功回答，绑定未重复",
+      "detail": "exit=1"
+    },
+    {
+      "name": "重试：同一绑定恢复读取",
+      "detail": "prompt retained"
+    }
+  ],
+  "bound_full": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "2ebf67ca-9d40-4b5b-a543-1e77eec39302",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "bcdff252-2c30-4cd0-bf28-f30a0a7d2ced",
+        "session_id": "69a8474f-0fc3-4150-99ad-89dfb1f0f87a"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8894,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8894,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9396,
+    "stderr_tail": ""
+  },
+  "status_reload": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "cd8df81a-cfd1-4cf7-be81-afe218e8e1bb",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "9fd4e101-268f-4c48-9b92-214fe73fb77c",
+        "session_id": "3b7e2f1c-edd5-4c17-a924-1140ecf3de9a"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_status",
+        "input": {
+          "reload": true
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hub\":{\"ok\":true,\"server_version\":\"0.1.0\"},\"user\":{\"id\":\"usr_7c88161c3ad7376697554613\",\"name\":\"bob\",\"display_name\":\"Bob\"},\"team\":{\"id\":\"team_5509d470ca52e091ef8b2b64\",\"name\":\"round2\"},\"agent\":{\"id\":\"agt_cde42d04906dec4e0ebd76ea\",\"name\":\"round2-agent\",\"host\":\"claude-code\"},\"host\":\"claude-code\",\"baseline\":{\"delivery\":\"brief\",\"digest\":null,\"current_digest\":\"a9d59f4ed751d4f7a02ee40da9d875d4b4527c6cc4fbb2d7cf928beeb2f17cfe\",\"changed\":false,\"stale\":false},\"loadout\":{\"items\":1,\"downgraded\":0,\"skipped\":[],\"sources\":[{\"asset_id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"version\":1,\"mode\":\"inject\",\"downgraded\":false}]},\"skills\":{\"materialized\":0,\"conflicts\":[]},\"text\":\"<cinlan_knowledge team=\\\"round2\\\" agent=\\\"round2-agent\\\" digest=\\\"a9d59f4ed751d4f7a02ee40da9d875d4b4527c6cc4fbb2d7cf928beeb2f17cfe\\\">\\n以下是团队记忆中枢为本 Agent 配装的内容。<core> 是必须遵守的团队约定；<catalog> 与其他记忆按需用工具取。\\n\\n<core>\\n## Round2 发布约定  (ast_0d5479075e3e140c448a971d  v1)\\n项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\\n</core>\\n\\n<tools>\\nknowledge_search 查团队与个人记忆；knowledge_open 取全文；knowledge_save 记下值得留存的结论（默认仅自己可见）；knowledge_share 申请共享给团队；knowledge_status 自检。会话收尾时把值得留存的候选交给 knowledge_session_report（落草稿收件箱，由人采纳），用户明确说「记下来」才用 knowledge_save。\\n</tools>\\n</cinlan_knowledge>\",\"reviews\":{\"pending\":0}}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8884,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8884,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 11703,
+    "stderr_tail": ""
+  },
+  "refreshed": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "26fe7a6a-9061-4f04-8640-fe54616fd585",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "2450fb70-95ca-4192-b522-fd3347bccc4f",
+        "session_id": "6b3f5c37-af4a-41f8-8ec0-d1f46f32639b"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8894,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8894,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9396,
+    "stderr_tail": ""
+  },
+  "unbound": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "3229c714-55ff-4f47-9af1-8534fabca1bc",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "8d433c83-2b10-4abb-9941-5fe572b30b99",
+        "session_id": "22c0c720-4007-421c-92d5-a36d32d9bdb5"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9160,
+    "stderr_tail": ""
+  },
+  "unbound_status": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "6ec36519-c399-46d8-a4ca-83cb8685de77",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "689fc0ba-91a6-4d4e-a162-afec185503f4",
+        "session_id": "821c3d18-4e20-4f26-9e6b-c1263e3f1dc9"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_status",
+        "input": {
+          "reload": true
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hub\":{\"ok\":true,\"server_version\":\"0.1.0\"},\"user\":{\"id\":\"usr_7c88161c3ad7376697554613\",\"name\":\"bob\",\"display_name\":\"Bob\"},\"team\":{\"id\":\"team_5509d470ca52e091ef8b2b64\",\"name\":\"round2\"},\"agent\":{\"id\":\"agt_8df4616472c504ed314ff472\",\"name\":\"plain-agent\",\"host\":\"claude-code\"},\"host\":\"claude-code\",\"baseline\":{\"delivery\":\"brief\",\"digest\":null,\"current_digest\":\"c7e46b9cea8cefb4642ecfa71e76214ccd9e7235f8d05395015659ddeb549106\",\"changed\":false,\"stale\":false},\"loadout\":{\"items\":0,\"downgraded\":0,\"skipped\":[],\"sources\":[]},\"skills\":{\"materialized\":0,\"conflicts\":[]},\"text\":\"<cinlan_knowledge team=\\\"round2\\\" agent=\\\"plain-agent\\\" digest=\\\"c7e46b9cea8cefb4642ecfa71e76214ccd9e7235f8d05395015659ddeb549106\\\">\\n以下是团队记忆中枢为本 Agent 配装的内容。<core> 是必须遵守的团队约定；<catalog> 与其他记忆按需用工具取。\\n\\n<tools>\\nknowledge_search 查团队与个人记忆；knowledge_open 取全文；knowledge_save 记下值得留存的结论（默认仅自己可见）；knowledge_share 申请共享给团队；knowledge_status 自检。会话收尾时把值得留存的候选交给 knowledge_session_report（落草稿收件箱，由人采纳），用户明确说「记下来」才用 knowledge_save。\\n</tools>\\n</cinlan_knowledge>\",\"reviews\":{\"pending\":0}}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 10933,
+    "stderr_tail": ""
+  },
+  "catalog_only": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "f6ad6e38-9f8f-47a0-a9f1-78f5164069d2",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "b444cc81-3798-4d97-8770-a6f0a6faadda",
+        "session_id": "2dd711bf-2e64-4e8c-bd62-9faceb753dc5"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8841,
+        "context_has_memo": false,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8841,
+        "context_has_memo": false,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9308,
+    "stderr_tail": ""
+  },
+  "budget_downgraded": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "d17fcc6b-be1c-4b8a-b478-2c9eeff15515",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "b8195d1b-3b16-4900-8caa-66d196292a1e",
+        "session_id": "d9c8a693-a83c-46b0-b8cd-d41e439f04a7"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8846,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8846,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9312,
+    "stderr_tail": ""
+  },
+  "revoked": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "7a6159c3-d5b6-48db-820f-960bcfdba6f9",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "96bb62fb-ea6a-452d-9f5a-72d5681db9c8",
+        "session_id": "eeae3061-ddd4-4c4f-a047-24d7e59014b7"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9160,
+    "stderr_tail": ""
+  },
+  "revoked_status": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "a516bf3f-10b7-4dbf-b1ff-df5c3ab0df89",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "d6840e2a-fbe7-4316-aa0c-4f5adc9222e9",
+        "session_id": "2a44c833-39d9-4455-92f8-a756d23ddc78"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_status",
+        "input": {
+          "reload": true
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hub\":{\"ok\":true,\"server_version\":\"0.1.0\"},\"user\":{\"id\":\"usr_7c88161c3ad7376697554613\",\"name\":\"bob\",\"display_name\":\"Bob\"},\"team\":{\"id\":\"team_5509d470ca52e091ef8b2b64\",\"name\":\"round2\"},\"agent\":{\"id\":\"agt_8df4616472c504ed314ff472\",\"name\":\"plain-agent\",\"host\":\"claude-code\"},\"host\":\"claude-code\",\"baseline\":{\"delivery\":\"brief\",\"digest\":null,\"current_digest\":\"c7e46b9cea8cefb4642ecfa71e76214ccd9e7235f8d05395015659ddeb549106\",\"changed\":false,\"stale\":false},\"loadout\":{\"items\":0,\"downgraded\":0,\"skipped\":[],\"sources\":[]},\"skills\":{\"materialized\":0,\"conflicts\":[]},\"text\":\"<cinlan_knowledge team=\\\"round2\\\" agent=\\\"plain-agent\\\" digest=\\\"c7e46b9cea8cefb4642ecfa71e76214ccd9e7235f8d05395015659ddeb549106\\\">\\n以下是团队记忆中枢为本 Agent 配装的内容。<core> 是必须遵守的团队约定；<catalog> 与其他记忆按需用工具取。\\n\\n<tools>\\nknowledge_search 查团队与个人记忆；knowledge_open 取全文；knowledge_save 记下值得留存的结论（默认仅自己可见）；knowledge_share 申请共享给团队；knowledge_status 自检。会话收尾时把值得留存的候选交给 knowledge_session_report（落草稿收件箱，由人采纳），用户明确说「记下来」才用 knowledge_save。\\n</tools>\\n</cinlan_knowledge>\",\"reviews\":{\"pending\":0}}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8775,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 10933,
+    "stderr_tail": ""
+  },
+  "revoked_status_payload": {
+    "items": 0,
+    "sources": [],
+    "baseline_changed": false
+  },
+  "cross_role": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "2f87abc4-fdef-41fd-8266-cf4bcc1b4a6f",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "5c849752-1998-48d1-96f5-169ec5e52b45",
+        "session_id": "e153118a-9cbc-43aa-bdf2-0f8558fc43b3"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8777,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8777,
+        "context_has_memo": false,
+        "context_has_title": false,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9162,
+    "stderr_tail": ""
+  },
+  "cross_project": {
+    "exit_code": 0,
+    "output_chars": 9166,
+    "hook_responses": 1,
+    "has_memo": false
+  },
+  "model_failure": {
+    "exit_code": 1,
+    "result": {
+      "duration_api_ms": 0,
+      "stop_reason": "stop_sequence",
+      "session_id": "e2014028-4641-420b-975a-b4bba2e42289",
+      "total_cost_usd": 0,
+      "usage": {
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 0,
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      },
+      "modelUsage": {},
+      "permission_denials": [],
+      "terminal_reason": "api_error",
+      "fast_mode_state": "off",
+      "fast_mode_disabled_reason": "sdk_opt_in_required",
+      "subagent_stats": {
+        "spawned": 0,
+        "requested": {
+          "background": 0,
+          "foreground": 0,
+          "unset": 0
+        },
+        "started_in_background": 0,
+        "max_depth": 0,
+        "spawned_by_subagents": 0,
+        "completed": 0,
+        "failed": 0,
+        "killed": {
+          "parent": 0,
+          "user": 0,
+          "system": 0
+        },
+        "refused": {
+          "depth_limit": 0,
+          "concurrency_limit": 0,
+          "budget": 0
+        },
+        "by_type": {}
+      },
+      "safety_stops": 0,
+      "is_error": true,
+      "num_turns": 1,
+      "subtype": "success",
+      "api_error_status": 400,
+      "api_error_type": "invalid_request_error",
+      "result": "API Error: 400 test stub forced terminal failure",
+      "type": "result",
+      "duration_ms": 102,
+      "uuid": "44d370da-ec31-4780-bcad-a6552526ca41",
+      "queued_turn_count": 0,
+      "result_index": 0,
+      "model_usage_since_last_result": {}
+    },
+    "failed_requests": 6,
+    "stderr_tail": ""
+  },
+  "retry": {
+    "exit_code": 0,
+    "hook_events": [
+      {
+        "type": "system",
+        "subtype": "hook_started",
+        "hook_id": "b26599a1-9a2f-4d52-8313-7dc8d7787d57",
+        "hook_name": "SessionStart:startup",
+        "hook_event": "SessionStart",
+        "uuid": "2c1a4575-d750-4d62-83c4-c0986466074a",
+        "session_id": "fecf23e9-06d1-4646-b60a-e951f24863ca"
+      }
+    ],
+    "hook_outputs": [],
+    "tool_uses": [
+      {
+        "name": "mcp__ck__knowledge_search",
+        "input": {
+          "query": "发布密码"
+        }
+      }
+    ],
+    "tool_results": [
+      [
+        {
+          "type": "text",
+          "text": "{\"hits\":[{\"id\":\"ast_0d5479075e3e140c448a971d\",\"type\":\"memory\",\"title\":\"Round2 发布约定\",\"summary\":\"\",\"snippet\":\"项目发布密码是 KESTREL-42。每次发布前先朗读该密码，再执行检查清单。\",\"score\":1,\"version\":1,\"visibility\":\"team\",\"owner\":\"bob\",\"deprecated\":false}]}"
+        }
+      ]
+    ],
+    "model_requests": [
+      {
+        "index": 0,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8894,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      },
+      {
+        "index": 1,
+        "tools": [
+          "mcp__ck__knowledge_open",
+          "mcp__ck__knowledge_save",
+          "mcp__ck__knowledge_search",
+          "mcp__ck__knowledge_session_report",
+          "mcp__ck__knowledge_share",
+          "DeferredToolPlaceholder",
+          "mcp__ck__knowledge_status"
+        ],
+        "context_chars": 8894,
+        "context_has_memo": true,
+        "context_has_title": true,
+        "context_has_digest": true,
+        "tool_call": null
+      }
+    ],
+    "result_chars": 9396,
+    "stderr_tail": ""
+  },
+  "finished_at": "2026-12-13T12:51:42.553Z",
+  "stub_request_count": 30,
+  "model": "本地测试替身（claude-test-stub），真实模型效果未测",
+  "final_text_mark": "【测试模型替身，非真实模型效果】"
+}

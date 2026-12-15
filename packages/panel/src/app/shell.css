@@ -1,0 +1,455 @@
+.ck-shell {
+  display: flex;
+  height: 100%;
+}
+
+.ck-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  transform: translateY(-160%);
+  padding: 10px 18px;
+  background: var(--ck-card);
+  border-radius: var(--ck-radius-sm);
+}
+
+.ck-skip:focus {
+  transform: none;
+}
+
+.ck-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ck-main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-color: #bdc8d9 transparent;
+  scrollbar-width: thin;
+  scroll-padding-block: 20px;
+}
+
+.ck-main-inner {
+  max-width: 1630px;
+  margin-inline: auto;
+  padding: 26px var(--ck-gutter) 40px;
+}
+
+.ck-sider {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 222px;
+  height: 100%;
+  background: var(--ck-tint);
+  border-right: 1px solid var(--ck-line);
+  color: var(--ck-ink);
+}
+
+.ck-brand,
+.ck-nav-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--ck-header);
+}
+
+.ck-brand {
+  color: var(--ck-ink);
+  padding-inline: 21px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+
+.ck-brand small {
+  color: var(--ck-muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* 品牌标与星澜官网、Studio 共用 cinlan-mark.png，深浅主题均用原图。 */
+.ck-brand > img, .ck-login-logo {
+  flex: none;
+  object-fit: contain;
+  display: block;
+}
+
+.ck-nav-head {
+  justify-content: space-between;
+  padding-right: 8px;
+}
+
+.ck-nav {
+  padding: 10px 14px;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ck-line) transparent;
+}
+
+.ck-nav-group + .ck-nav-group {
+  margin-top: 24px;
+}
+
+.ck-nav .t-default-menu,
+.ck-nav .t-default-menu .t-menu {
+  display: block;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  width: 100%;
+  transition: none;
+}
+
+.ck-nav .t-default-menu .t-menu .t-menu__item {
+  margin: 3px 0;
+  padding: 0;
+  height: 39px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ck-ink);
+}
+
+.ck-nav .t-menu__item .t-menu__content {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.ck-nav-link,
+.ck-group-name {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 0 12px;
+  color: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  min-height: 39px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.ck-nav-link {
+  position: relative;
+}
+
+.ck-nav-link .t-icon {
+  font-size: 17px;
+}
+
+.ck-nav-link:hover,
+.ck-nav-head .ck-icon-btn:hover {
+  color: var(--ck-ink);
+  background: var(--ck-line);
+}
+
+.ck-nav-link[aria-current="page"] {
+  background: var(--ck-soft);
+  color: var(--ck-accent);
+  font-weight: 600;
+}
+
+.ck-group-name {
+  justify-content: space-between;
+  min-height: 32px;
+  padding-inline: 12px;
+  color: var(--ck-muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .4px;
+}
+
+.ck-group-name .t-icon {
+  font-size: 16px;
+}
+
+.ck-group-name:hover {
+  color: var(--ck-ink);
+}
+
+.ck-topic-shortcuts { margin-top: 18px; }
+.ck-topic-shortcuts .ck-nav-link { min-height: 34px; font-size: 13px; text-align: left; }
+.ck-topic-shortcuts button::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--topic); }
+.ck-topic-shortcuts button[aria-pressed="true"] { background: var(--ck-soft); color: var(--ck-accent); }
+.ck-topic-shortcuts span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ck-topic-shortcuts small { margin-left: auto; color: var(--ck-muted); }
+.ck-quick-inbox { position: relative; }
+.ck-quick-inbox[data-pending="true"]::after {
+  content: ""; position: absolute; top: 4px; right: 4px; height: 7px; width: 7px; border-radius: 50%;
+  background: var(--ck-success); outline: 2px solid var(--ck-card);
+}
+
+.ck-sider :is(button, a):focus-visible {
+  outline: 2px solid var(--ck-accent);
+  outline-offset: -3px;
+}
+
+.ck-inbox-badge {
+  margin-left: auto;
+  padding: 1px 6px;
+  color: var(--ck-accent);
+  background: var(--ck-soft);
+  font-size: 12px;
+  line-height: 18px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.ck-shell .ck-sider-collapsed {
+  width: 72px;
+}
+
+.ck-sider-collapsed .ck-brand span,
+.ck-sider-collapsed .ck-nav-label {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.ck-sider-collapsed :is(.ck-brand, .ck-nav-link, .ck-user, .ck-guide-link) {
+  justify-content: center;
+  padding: 0;
+}
+
+.ck-sider-collapsed .ck-nav-group + .ck-nav-group {
+  border-top: 1px solid var(--ck-line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.ck-sider-collapsed .ck-inbox-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  line-height: 14px;
+  padding: 0 3px;
+}
+
+.ck-nav-drawer .t-drawer__body {
+  padding: 0;
+}
+
+.ck-nav-drawer .ck-sider {
+  width: 100%;
+}
+
+.ck-topbar {
+  min-height: var(--ck-header);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 var(--ck-gutter);
+  border-bottom: 1px solid var(--ck-border);
+  background: var(--ck-surface);
+}
+
+.ck-team-switcher,
+.ck-crumb,
+.ck-topbar-right,
+.ck-guide-link,
+.ck-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.ck-team-switcher {
+  min-width: 0;
+  max-width: 32%;
+  font-size: 14px;
+}
+
+.ck-team-switcher .t-select__wrap {
+  width: 220px;
+  min-width: 0;
+}
+
+.ck-team-switcher strong,
+.ck-account strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ck-team-badge {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--ck-muted);
+  font-size: 17px;
+}
+
+.ck-crumb {
+  min-width: max-content;
+  color: var(--ck-text-2);
+}
+
+.ck-crumb > span {
+  color: var(--ck-text);
+  font-weight: 500;
+}
+
+.ck-topbar-right {
+  margin-left: auto;
+  gap: 10px;
+}
+
+.ck-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 214px;
+  height: 34px;
+  padding-inline: 10px;
+  border: 1px solid var(--ck-line);
+  border-radius: 8px;
+  background: var(--ck-tint);
+  color: var(--ck-muted);
+  font-size: 13px;
+}
+
+.ck-shortcut kbd {
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--ck-line);
+  border-radius: 4px;
+  font: 11px/18px var(--td-font-family);
+}
+
+.ck-shortcut:hover { border-color: var(--ck-accent); }
+.ck-profile { display: flex; align-items: center; }
+.ck-sider .ck-profile { flex-direction: column; padding: 8px 14px; gap: 8px; }
+.ck-sider .ck-profile button { width: 100%; }
+.ck-sider .ck-user { padding-block: 12px; border-top: 1px solid var(--ck-line); }
+.ck-sider-collapsed :is(.ck-account, .ck-user > .t-icon, .ck-guide-link span) { display: none; }
+
+.ck-guide-link,
+.ck-user {
+  border-radius: var(--ck-radius-sm);
+  padding: 5px 10px;
+  text-align: left;
+  min-height: 40px;
+}
+
+.ck-guide-link {
+  gap: 7px;
+  color: var(--ck-muted);
+}
+
+.ck-guide-link .t-icon {
+  font-size: 19px;
+}
+
+.ck-guide-link:is(:hover, [aria-current]),
+.ck-user:hover {
+  color: var(--td-brand-color);
+  background: var(--td-brand-color-light);
+}
+
+.ck-user > .t-icon { margin-left: auto; }
+
+.ck-account {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  max-width: 120px;
+  line-height: 1.45;
+}
+
+.ck-account span {
+  color: var(--ck-text-2);
+  font-size: 12px;
+}
+
+@media (max-width: 1120px) {
+  .ck-sider {
+    width: 210px;
+  }
+
+  .ck-brand {
+    font-size: 16px;
+    padding-inline: 14px;
+  }
+
+  .ck-topbar {
+    gap: 14px;
+  }
+
+  .ck-crumb {
+    padding-left: 0;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 900px) {
+  .ck-main-inner {
+    padding-top: 20px;
+  }
+
+  .ck-nav-drawer .ck-group-name,
+  .ck-nav-drawer .ck-nav-link,
+  .ck-nav-drawer .ck-nav .t-menu .t-menu__item {
+    min-height: 44px;
+  }
+
+  .ck-topbar {
+    padding-left: 8px;
+    gap: 8px;
+  }
+
+  .ck-team-switcher {
+    max-width: none;
+  }
+
+  .ck-crumb,
+  .ck-team-badge {
+    display: none;
+  }
+
+  .ck-shortcut span,
+  .ck-shortcut kbd,
+  .ck-account,
+  .ck-user > .t-icon,
+  .ck-guide-link span {
+    display: none;
+  }
+
+  .ck-topbar-right {
+    gap: 4px;
+  }
+
+  .ck-shortcut,
+  .ck-guide-link,
+  .ck-user {
+    justify-content: center;
+    padding: 0;
+    margin: 0;
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    border: none;
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ck-topbar { padding-inline: 4px; gap: 2px; }
+  .ck-topbar-right { gap: 0; }
+  .ck-team-switcher .t-select__wrap { width: 100%; }
+  .ck-team-switcher { flex: 1; overflow: hidden; }
+}

@@ -1,0 +1,18 @@
+{
+  "_comment": [
+    "windsurf MCP 条目模板（远端 hub 直连，A0——装不了/不想装 ck 时）。落点同 mcp.json。",
+    "占位符：{{HUB_URL}} = hub 根地址（不含 /mcp）；{{AGENT}} = <team>/<name>。",
+    "windsurf 远端条目是 serverUrl 单键形状（无 type/url 字段）。",
+    "windsurf 没有 headersHelper 一类的密钥代填机制，Authorization 只能明文落进这份用户级配置——",
+    "A0 例外（blueprint §4）；介意的话改用 stdio 模板（mcp.json），key 走 ck login 的本机文件不进宿主配置。"
+  ],
+  "mcpServers.ck": {
+    "serverUrl": "{{HUB_URL}}/mcp",
+    "headers": {
+      "Authorization": "Bearer <your-user-key>",
+      "x-ck-agent": "{{AGENT}}",
+      "x-ck-host": "windsurf",
+      "x-ck-baseline": "brief"
+    }
+  }
+}
