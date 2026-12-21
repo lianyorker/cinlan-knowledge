@@ -26,7 +26,7 @@
 | loadout 渲染对非 skill 类型一律走通用块：core 注入块 `## title (id vN) + content`、catalog 行、knowledge_open 全文——**type 无关，wiki/codegraph 资产绑上配装今天就能注入**（放行后零改动） | loadout.ts:336,444-498 |
 | FTS / 版本 / 审批 / ACL / 用量 / 审计全部 type 无关 | asset.ts/review.ts/usage.ts/audit.ts 全文 |
 | O-9 阶段一整条资产一个向量，**wiki/codegraph 的分块（阶段二）** | vector-search.md §4.1「大内容分块留给阶段二」 |
-| 腾讯侧对照：「统一记忆资产：Chat Memory / Skill / Wiki / CodeGraph」 | comparison.md §数据模型 |
+| 统一资产模型：`memory` / `skill` / `wiki` / `codegraph` 四类共用同一治理与配装底座 | comparison.md §核心定位 |
 
 ## 2. 设计
 
@@ -42,12 +42,12 @@
 ### 2.2 codegraph（阶段 P4-1 同批，仅放行）
 
 - **内容形态**：`content` = 预摘要文本（推荐，FTS 直接可检）或 JSON 图数据（nodes/edges）——**一律当文本资产对待**，不解析、不建图查询。
-- **图谱构建器明确出线**：谁产出摘要/JSON 是外部工具的事（腾讯侧的 codegraph 也是管线产物）；入库走 `asset/create`，将来可以加 `ck codegraph import` 一类的 CLI 入口，但 P4 不做。
+- **图谱构建器明确出线**：谁产出摘要/JSON 是外部构建管线的事；入库走 `asset/create`，将来可以加 `ck codegraph import` 一类的 CLI 入口，但 P4 不做。
 - 其余与 wiki 完全相同（权限/审批/配装/用量/向量）。
 
 ### 2.3 Workshop 页（阶段 P4-2，观察驱动，暂不开工）
 
-放行后 `/assets?types=wiki` 就是现成的 wiki 列表（过滤条已支持 types）。**只有当真实使用暴露出刚需**（目录树、双链、图谱可视化）才立项 `/workshop`——腾讯六玩法里它是唯一未取的，但「玩法页」是展示层，资产层先通才是顺序。architecture.md §8 的 `/workshop` 行维持 P4 定位不动。
+放行后 `/assets?types=wiki` 就是现成的 wiki 列表（过滤条已支持 types）。**只有当真实使用暴露出刚需**（目录树、双链、图谱可视化）才立项 `/workshop`——展示层页面按需演进，资产层先通才是顺序。architecture.md §8 的 `/workshop` 行维持 P4 定位不动。
 
 ## 3. 实现顺序（拍板后）
 
@@ -72,4 +72,4 @@
 
 ## 6. 来源
 
-本仓库：sdk/entities.ts:8、core asset.ts:45,356,533 / search.ts:18 / system.ts:24 / loadout.ts:336-498、panel Assets.tsx:31 / format.ts:42、architecture.md §8（`/workshop` 定位）、comparison.md（腾讯侧统一资产模型与六玩法）、sop.md 247-248、vector-search.md §4.1、deep-memory.md §2（pages 同构）。
+本仓库：sdk/entities.ts:8、core asset.ts:45,356,533 / search.ts:18 / system.ts:24 / loadout.ts:336-498、panel Assets.tsx:31 / format.ts:42、architecture.md §8（`/workshop` 定位）、comparison.md（统一资产模型与演进边界）、sop.md、vector-search.md §4.1、deep-memory.md §2（常驻页形态）。

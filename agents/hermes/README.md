@@ -1,6 +1,6 @@
 # Hermes 接入（`--host hermes`）
 
-适用：Nous Research 的开源 Hermes agent CLI（Python，`hermes_agent` 包）。**不是腾讯系 CLI**。spike 证据见 `docs/hosts.md` §3 矩阵与 §4.6。
+适用：Hermes agent CLI（Python，`hermes_agent` 包）。spike 证据见 `docs/hosts.md` §3 矩阵与 §4.6。
 
 ## 宿主事实
 

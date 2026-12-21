@@ -1,92 +1,41 @@
-# 生态对比
+# 架构定位与能力边界
 
-结论先行：模型照腾讯 Memory Hub（资产 + 可见性 + 配装）；在它之上加一道共享审批；运行面走 MCP + `ck`，一套实现兼容多个 agent harness / agent CLI；检索与自动抽取先做最小可用，后续参照 mcp-memory-service、Graphiti、Hindsight 升级。MCP 生态的几家是个人记忆原语，不解决"团队里谁能看、谁的 Agent 带什么"。
+结论先行：`cinlan-knowledge` 是面向团队的多宿主 Agent **记忆中枢（Memory Hub）**——把统一资产管理、权限与共享审批、多宿主无代理读档配装，以及可审计的自进化工作记忆合成一个单进程服务。
 
-## 总表
+## 1. 核心定位与设计取舍
 
-| | cinlan-knowledge | Tencent Memory Hub | mcp-memory（官方参考） | mcp-memory-service | Graphiti | Cognee | Hindsight |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 定位 | 团队 Agent 记忆中枢 | 团队记忆资产平台 | MCP 记忆原语 | 单服务全传输记忆后端 | 时序知识图谱引擎 | ECL 记忆管线 + MCP | 记忆学习引擎（retain / recall / reflect） |
-| 数据模型 | 资产（memory / skill）+ 版本 + 可见性 + ACL | 统一记忆资产：Chat Memory / Skill / Wiki / CodeGraph | entity / relation / observation | 带 tag 与时间戳的记忆块 | episode → 实体 / 边（双时序） | chunk → embedding → KG | world facts / experiences / observations / mental models；bank 硬隔离 |
-| 存储 | SQLite 单文件 | 未验证 | JSONL 单文件 | SQLite-vec / Cloudflare | Neo4j / FalkorDB | SQLite + LanceDB / PG | 未验证（storage 抽象 + 专用索引） |
-| 身份与授权 | User Key；System Admin / Team Admin / Member；四档可见性 + ACL | User Key；System Admin / 团队 Admin / Member；四档可见性 + ACL | 无 | 单 API key | 无（README 明示勿暴露） | 租户 / dataset ACL | bank 隔离；Memory Defense 脱敏；无团队角色 / 审批 |
-| 写入 | 默认 private 直写；共享过审 | 默认 private；共享是显式动作 | 模型直写 | store，可选自动固化 | add_memory → LLM 抽取 | remember → cognify | retain → LLM 抽实体 / 时序 / 关系 → 归一化 |
-| 配装 | 固定绑定 + ACL；模板拷贝 + 显式下发 | Fixed Binding + ACL；团队默认模板 | 无 | 无 | 无 | 无 | 无（pages 是 bank 内自更新文档，非分发） |
-| 检索 | FTS5 BM25（trigram）+ 短词兜底；向量 P3 | BM25 + 向量 + RRF | 子串匹配 | 向量 + BM25 混合，ranked 重排 | 混合 + RRF，图距 / cross-encoder 重排 | 向量 + 图 + LLM | 向量 + BM25 + 图 + 时序四路 + RRF + cross-encoder；自训 decide / rerank / embed 模型 |
-| 分层 | `core / profile / atom` 字段；L0 抽取 P3 | L0 → L1 → L2 → L3 自动抽取 | 无 | 无 | episode / 实体 | session / permanent | facts / experiences / observations / mental models |
-| 消费 | 会话开始注入（hook 或 `instructions`）+ 工具 + skill 物化；`ck` 统一 | Proxy 注入 + 工具；各宿主插件；MCP | 模型工具 | 工具 + session hooks 注入 | 工具 | 工具 | recall / reflect 工具 + mental model 直读 |
-| 分发面 | RPC API + MCP（stdio 与远端）+ `ck` 分发包 + panel | REST + MCP + Proxy + SDK | MCP stdio | MCP + REST + CLI + dashboard | MCP HTTP | MCP + REST | REST + Python / Node / Go SDK + MCP + CLI + webhooks |
-| 宿主覆盖 | dsh / Claude Code / Codex CLI / Gemini CLI / 任意 MCP 宿主（dsh 与 Claude Code 已核对到源码/文档级） | 7 类客户端（Proxy 适配） | 任意 MCP 宿主 | 主要 Claude Code / Codex hooks | 任意 MCP 宿主 | 任意 MCP 宿主 | 任意 MCP / REST 宿主 |
-| 控制台 | 资产库 / 配装 / 团队 / 审批 / 访问控制 / 用量 | 六个玩法 | 无 | dashboard | 无 | 有 | admin CLI + Cloud；无治理面板 |
-
-## 各参照系的取舍
-
-### Tencent Memory Hub
-
-主参照。取舍逐条列在 [decisions.md](decisions.md) §3。三处有意不同：
-
-1. 运行面走 MCP + `ck`，不站到 LLM 流量路径上；Proxy 与各宿主插件降为 P3 可选（D-08）。
-2. 共享加审批（D-05）。已读的腾讯文档里共享是 Owner 的显式动作，未见审批流。
-3. 单进程单端口、单 SQLite 文件，不拆 Core / Knowledge / Panel / Proxy 四个服务。
-
-### mcp-memory（官方参考 server）
-
-- 借鉴：`search_nodes` / `open_nodes` 的两段式，对应我们的 `knowledge_search` / `knowledge_open`。
-- 不取：模型直写的 KG。个人助手够用，团队共享不行。
-
-### mcp-memory-service（doobidoo）
-
-- 印证：session-start 注入这条路是对的，我们的读档注入同型；MCP + REST 同服务出也是对的，我们做成 `/mcp` + `/api/v1` 同端口。
-- 借鉴（后续）：tag 的 AND / OR 过滤、recency 与 quality 参与排序。
-- 不取（v1）：向量栈。先看 FTS 的实测召回。
-
-### Graphiti
-
-- 印证：`group_id` 是软隔离、README 明示无认证勿暴露——没有治理的记忆服务进不了团队。
-- 借鉴（P3）：episode → 抽取 → 可溯源的做法，对应我们 L0 → 草稿并在 `source` 里留 `session_id`。
-- 不取：图数据库与双时序。
-
-### Cognee
-
-- 借鉴：session 与 permanent 的分层视角，对应我们 `draft`（自动沉淀、仅自己可见）与 `active`。
-- 不取：cognify 管线。
-
-### Hindsight（vectorize-io）
-
-- 不取：biomimetic 四层数据结构与 retain 的 LLM 抽取管线整套；bank 硬隔离模型——bank 之间没有共享概念，与我们的团队可见性模型相反。
-- 借鉴（P3）：observations 的"带证据与 proof count 的信念，新证据 refine 而非覆盖"；pages 的自更新常驻文档；recall 四路并行 + RRF + cross-encoder 的组合；Memory Defense 的写入侧 secrets / PII 扫描——可做共享审批前的自动预检；decision model 思路——用专用小模型做"是否新事实 / 哪条更相关"这类小判断。
-- 定位：记忆智能引擎，不是治理与分发面。LongMemEval SOTA，MIT，论文 arXiv:2512.12818 可复现思路。P3 若要全量记忆智能，"参考它自研"与"把它包进资产层当后端"是两条候选路，开工前按 O-7 拍。
-
-## 我们多出来的东西
-
-1. **共享审批**：team 可见内容会进所有成员 Agent 的上下文，这一步有人把关。
-2. **服务端生成的注入计划**：预算、排序、降级只实现一次，所有宿主拿到逐字节一致的文本与 digest。
-3. **一套客户端覆盖多宿主**：`ck` + `agents/<host>/host.json` 声明，新增宿主不改代码；腾讯为此维护 Proxy 里的 7 个协议适配器。
-4. **自动沉淀只落私有草稿**：模型写得再多，也到不了团队上下文，除非人采纳并共享。
-5. **部署极简**：一个进程、一个端口、一个数据库文件，客户端零依赖运行时。
-
-## 我们暂时落后的地方
-
-| 项 | 差距 | 计划 |
+| 维度 | `cinlan-knowledge` 设计方案 | 架构取舍说明 |
 | --- | --- | --- |
-| 检索 | 无向量、无 RRF、无重排 | P3 评估，先看 FTS 实测；存储双实现（SQLite / Postgres），向量 `sqlite-vec` / `pgvector` 分档，含迁移路径，见 [decisions.md](decisions.md) O-9 |
-| 自动抽取 | 无 L0 → L3 管线 | P3 做 L0 → 草稿 |
-| 记忆智能 | 无信念聚合 / 矛盾消解 / 自更新文档（Hindsight 的 observations / pages 已是 SOTA 形态） | P3 借概念落进现有 draft → active 状态机 |
-| 宿主覆盖的实测广度 | dsh 与 Claude Code 核对到源码 / 文档级；Codex / Gemini 待 P2 spike；OpenCode / Cursor 未验证 | P2 补两个宿主，其余按 [hosts.md](hosts.md) §7 逐个接 |
-| 不装 `ck` 时的体验 | 只能走远端 MCP：没有 skill 物化，读档效果取决于宿主怎么用 `instructions` | 接受；`ck` 是首选 |
-| 知识类资产 | 无 wiki / codegraph | P4 |
+| 定位 | 团队 Agent 记忆中枢 | 同时解决「个人/团队记忆沉淀」「谁能看、谁的 Agent 带什么」与「跨会话自进化」 |
+| 数据模型 | 统一资产（`memory` / `skill` / `wiki` / `codegraph`）+ 不可变版本 + 四档可见性 + ACL | 避免按类型割裂存储与治理逻辑，新资产形态沿同一套权限与配装管道接入 |
+| 存储 | SQLite 单文件（WAL + FTS5 + `sqlite-vec`） | 零外部数据库运维依赖，热备即单文件 `VACUUM INTO`，千级至十万级团队资产足够 |
+| 身份与授权 | User Key；System Admin / Team Admin / Member；`private / team / restricted / agent` + ACL | 授权对象是人与 Agent，不是机器节点；权限谓词统一收口于 `access.ts` |
+| 写入与治理 | 默认 `private` 直写；提升可见性与他人提议修改过审批门（`off / share / all`） | 既避免单人自用时的审批疲劳，又守住团队全员上下文的注入安全边界 |
+| 配装与工作记忆 | 固定绑定（`manual` / `template`）+ 可选显著性自动调度（`auto`）+ ACL | 服务端按权限、优先级与双预算（字符 + 字节）产出确定性文本与 `digest` |
+| 检索 | FTS5（trigram + 短词 LIKE）+ `sqlite-vec` 双路 RRF 混合检索 | 支持零依赖双语语义哈希向量与 OpenAI 兼容 `/embeddings` 端点，异常自动降级纯 FTS |
+| 分层与自进化 | `core / profile / atom` 分层；`session/report` 落私有草稿 + 定时自愈 + 睡眠整理 + 效用反馈 | 自动产物默认留私有或走 `update` 审批提议，绝不静默改写团队共识 |
+| 运行面与宿主覆盖 | MCP（stdio + Streamable HTTP）+ `ck` CLI + 数据驱动 `agents/<host>/host.json` | 不站到 LLM 流量路径上，不接管模型密钥；新增宿主只加声明与模板，不改业务代码 |
+| 控制台 | 记忆空间（星图/列表/时间线）、收件箱、检索、配装、资产库、审批、团队、访问控制、用量、审计、自进化与模型、接入指南 | 单进程单端口托管 SPA，无跨域与多服务拼装成本 |
 
-## P3 之后还剩什么（v2 展望）
+## 2. 核心工程优势
 
-按 [sop.md](sop.md) 分期，P3 完成后功能矩阵与腾讯对齐约九成。剩余缺口分四类：
+1. **治理与共享审批内建**：`team` 可见资产直接进入全员 Agent 上下文，提升可见性、他人提议修改与高危凭据预检全部在审批与审计闭环内完成。
+2. **服务端统一生成注入计划**：权限收窄、排序、降级、防标签逃逸与双预算封顶只在服务端实现一次，所有宿主拿到逐字节一致的注入文本与 `digest`。
+3. **一套客户端覆盖多宿主**：`ck` + `agents/<host>/host.json` 声明体系覆盖 dsh、Cinlan Harness、Claude Code、Codex CLI、Gemini CLI、Hermes、OpenCode、Windsurf 及通用 MCP 宿主，不侵入 LLM 流量代理层。
+4. **可审计的自进化闭环**：草稿自愈、基于显著性的自动工作记忆调度（`source = 'auto'`，绝不覆盖手工/模板绑定）、睡眠自动归类与心智模型蒸馏、以及 `helpful / outdated / wrong` 效用反馈全部带审计留痕与 SA 可视化热控台。
+5. **极简交付**：单进程、单端口（8424）、单 SQLite 文件，客户端安装包 `/dl/ck.tgz` 随服务端同源分发。
 
-| 类别 | 内容 | 性质 |
+## 3. 当前已知能力边界
+
+| 项 | 现状边界 | 演进方向 |
 | --- | --- | --- |
-| 已排期 | wiki / codegraph、Knowledge Workshop | P4 |
-| 深层记忆智能 | observations 式信念聚合（带证据、refine 不覆盖）、reflect 综合推理、mental models / pages 自更新文档、矛盾消解与时效失效 | P3 只做了输入侧（L0→草稿）；输出侧是 v2 级工程——2026-11-16 研究见 [deep-memory.md](deep-memory.md)（时效失效已全有、pages 形态已对齐，v2 工程量收敛到 reflect 提议回路 + evidence trail 两条） |
-| 企业级能力 | SSO / OIDC、多实例与 HA、task 域 / 实例配额、Python / Java SDK | 现为刻意不做（[blueprint.md](blueprint.md) §7）；企业采购会拿功能矩阵对表，接企业前需重审 |
-| 生态与背书 | benchmark 证据、生产案例、agent 框架集成（LangChain / CrewAI 等）、托管形态 | 非代码缺口，只能靠实际部署积累 |
+| 语义检索模型质量 | 默认内置零依赖双语哈希向量（256d），复杂长推理语义泛化弱于专用神经嵌入模型 | 在模型网关开放专用 `/v1/embeddings`（如多语种密集向量模型）并在 `/panel/evolution` 切换至 `openai` 通道 |
+| 长文档分块与精排 | 整条资产单向量（截断前 6000 字符）；RRF 尚未纳入显著性、反馈分或交叉编码精排 | `wiki` / `codegraph` 阶段二分块向量化；检索打分融合显著性与来源信任分，必要时引入精排模型 |
+| 实体关系与冲突检测 | 星图连线依赖标签共现；写入/共享时的语义查重与矛盾告警尚未前置到提交入口 | 增加轻量实体抽取与显式边（替代/矛盾/依赖），在提交共享前自动提示高相似或冲突资产 |
+| 会话自动采集覆盖 | 依赖模型主动调用 `knowledge_session_report`，部分宿主尚无统一的会话尾自动抽取钩子 | 按宿主能力补齐 `SessionEnd` / `Stop` 自动采集与本地蒸馏管线 |
+| 知识工坊视图 | `wiki` / `codegraph` 已放行存取检索，尚无目录树、双向链接与图谱专属浏览页 | 按真实长文使用频次立项 `/workshop` |
+| 企业级与多实例扩展 | 单机单 SQLite、静态 User Key、无备份自动轮转、无跨 Hub 联邦与 Webhook 通知 | 面向多团队规模化部署时按需补齐备份保留策略、系统健康页、JSON 快照迁移、联邦同步与告警推送 |
 
-纪律：上表任何一项开工前，必须先回到本文与 [blueprint.md](blueprint.md) / [decisions.md](decisions.md) 补分析、补规格、过拍板，再写代码（同 [sop.md](sop.md) A.0「偏离先改文档」）。
+## 4. 后续演进纪律
 
-全实现后的相对位置：治理 + 配装 + 深度智能 + 多宿主四项同时具备的，市面没有直接对标——对腾讯是审批与部署面的超集，对 Hindsight 补上了它没有的治理与分发面；剩余差距只剩 benchmark / 案例 / 社区积累，属时间成本非架构成本。
+任何超出 [blueprint.md](blueprint.md) 不变量或涉及核心存储、权限、新增外部依赖的演进项，开工前必须先更新本文与 [decisions.md](decisions.md) 的规格与拍板结论，再落地代码与回归验收（参见 [sop.md](sop.md) §A.0）。

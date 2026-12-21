@@ -294,14 +294,14 @@ skill ：sha256(stableStringify({ title, summary, content, tags, files: [{ path,
 
 ## 8. memory 的分层
 
-对应腾讯 L0–L3，落在 `asset.layer` 上：
+记忆按稳定度与消费粒度分为四层，其中资产层落在 `asset.layer` 上：
 
-| 腾讯 | 我们 | 含义 | 默认消费方式 |
+| 层级 | `asset.layer` | 含义 | 默认消费方式 |
 | --- | --- | --- | --- |
-| L3 Core / Persona | `core` | 团队规范、长期约定 | 绑进模板，`inject` |
-| L2 Scenario | `profile` | 某个 Agent / 场景的画像与惯例 | 绑到对应 Agent，`inject` |
-| L1 Atom | `atom` | 单条事实、教训、结论 | 不绑定，按需检索 |
-| L0 Conversation | 不是资产 | 原始对话，P3 进 `session_turn` | 只作抽取原料 |
+| 核心规范层 | `core` | 团队规范、长期约定、常青心智模型 | 绑进模板或自动调度进 `<core>`（`inject`） |
+| 画像场景层 | `profile` | 某个 Agent / 场景的画像与惯例 | 绑到对应 Agent，`inject` |
+| 原子事实层 | `atom` | 单条事实、教训、结论 | 默认按需检索，高显著项可由自动调度提升 |
+| 原始会话层 | 不是资产 | 原始对话记录，仅作为沉淀抽取原料 | 经 `session/report` 抽取落 `draft` 草稿 |
 
 P1 的 layer 由人或模型在保存时指定；P3 才有 L0 → 草稿的自动抽取。
 

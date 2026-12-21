@@ -27,7 +27,7 @@
 - 规模封套：作者基准 1M 向量下 ≤1024 维 KNN <75ms；社区评估 ~250k×1024d 在商品硬件 <100ms。**团队知识库是千级资产**，差两个数量级，暴力扫描绰绰有余。
 - **本机冒烟（2026-11-16，ck-vec-probe）**：Windows + Node 24.9.0 + `node:sqlite` DatabaseSync + sqlite-vec v0.1.9——扩展加载、vec0 建表、float32 BLOB 写入、cosine KNN、**close 后重开文件库再查**，全部通过。
 - 已知坑（冒烟撞上的）：`node:sqlite` 把 JS number 绑定为 DOUBLE，vec0 的整型主键与 `k =` 约束只认整型——**写 SQL 时 `CAST(? AS INTEGER)`**；向量参数用 `Buffer.from(new Float32Array(...).buffer)`。
-- 社区分叉（vlasky/sqlite-vec 0.2.6-alpha）在做 ann/优化，未评估；主仓库 alpha 活跃（2026-05 仍有提交）。
+- 稳定版 **v0.1.9**（npm 包），当前提供精确暴力 KNN 检索（无 ANN 索引），对团队千级至十万级资产延迟充裕。
 
 ## 3. pgvector 事实（外部）
 
@@ -101,10 +101,9 @@ hub 的架构原则是「不代理 LLM 流量」，embedding 是唯一合理的�
 4. overfetch 倍数与 k（建议 4×、RRF k=60，可后调）。
 5. 检索降级语义：embedding 缺失 = 纯 FTS（不报错不提示），panel/CLI 是否要透出"向量检索未启用"状态（doctor 或 usage 页）。
 
-## 7. 来源
+## 7. 验证依据
 
-- 本仓库：core/src/search.ts、core/src/db.ts、core/src/migrations/0001.ts、core/src/asset.ts、hub/src/actions.ts:476（实测行号见 §1）。
-- sqlite-vec：github.com/asg017/sqlite-vec（releases v0.1.9 / main 0.1.10-alpha.4）、npm sqlite-vec 0.1.9、作者博客 alexgarcia.xyz（v0.1.0 基准与 KNN 语法）、issue #25（ann 无索引）、dev.to node:sqlite + sqlite-vec 实践（Node ≥22.18）。
-- pgvector：github.com/pgvector/pgvector（类型与维度上限）、jkatz.github.io 与 dbi-services（量化与 2000 维墙）、0.8 iterative_scan（clickhouse 工程博客）。
-- RRF：原论文口径 k=60；SQL ROW_NUMBER 模式（paradedb / bigdataboutique / doris 文档）；SQLite FTS5+vec0+RRF 应用层融合实例（joinloop.co.in）。
+- 本仓库：`core/src/search.ts`、`core/src/db.ts`、`core/src/migrations/0001.ts`、`core/src/asset.ts`、`hub/src/actions.ts`。
+- 向量扩展：npm `sqlite-vec` v0.1.9（`vec0` 虚表 + `distance_metric=cosine` + `float32` BLOB 绑定）。
+- 融合算法：倒数排名融合（RRF，默认常数 `k = 60`），在应用层分别完成 FTS5 与 KNN 召回后融合排序。
 - 本机冒烟：`%TEMP%\ck-vec-probe\smoke.mjs`（2026-11-16，Windows + Node 24.9.0，v0.1.9，含落盘重开）。

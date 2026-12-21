@@ -18,69 +18,69 @@
 
 ## 1. core
 
-| 定案 | 来源 | 红线 |
+| 定案 | 依据 | 红线 |
 | --- | --- | --- |
-| 存储：`node:sqlite`，单文件 + WAL；只有 `db.ts` 能 import 它 | 腾讯是服务端注册表模型；本机 Node v24.9.0 实测可用 | 不在别处写 SQL 连接代码；换驱动只改 `db.ts` |
-| 资产模型：Owner / 版本 / 状态 / 可见性 / ACL / 用量 | 腾讯统一记忆资产 | 不为某一类型开特例表；新类型 = `type` 新值 + 处理器 |
-| 可见性四档 `private / team / restricted / agent` | 腾讯 | 不加第五档；任务域（`task`）不做 |
-| 审批：`review_mode` + `allow_self_approve` | demo 的审批门，位置前移到"提升可见性" | 不恢复"每次写入都审" |
-| 配装：`agent_asset` 一张绑定表；模板 = 拷贝 + 显式下发 | 腾讯 Fixed Binding + ACL、默认模板 | 不做运行期继承解析 |
+| 存储：`node:sqlite`，单文件 + WAL；只有 `db.ts` 能 import 它 | 服务端注册表模型需要关系查询；本机 Node v24.9.0 实测可用、零额外依赖 | 不在别处写 SQL 连接代码；换驱动只改 `db.ts` |
+| 资产模型：Owner / 版本 / 状态 / 可见性 / ACL / 用量 | 统一记忆资产抽象，一套治理覆盖全部类型 | 不为某一类型开特例表；新类型 = `type` 新值 + 处理器 |
+| 可见性四档 `private / team / restricted / agent` | 覆盖个人私有、团队共享、精细授权与单 Agent 定向四类边界 | 不加第五档；任务域（`task`）不做 |
+| 审批：`review_mode` + `allow_self_approve` | 保留 demo 的审批门，位置前移到"提升可见性"以消除单人疲劳 | 不恢复"每次写入都审" |
+| 配装：`agent_asset` 一张绑定表；模板 = 拷贝 + 显式下发 | 固定绑定 + ACL 与默认模板拷贝语义清晰、可预览、可审计 | 不做运行期继承解析 |
 | 检索：FTS5 `trigram` + 少于 3 字符的词走 `LIKE` 兜底；FTS 的 `rowid` 指向 `asset.seq` | 本机实测：trigram 对 2 字中文词 MATCH 返回 0；隐式 rowid 在 `VACUUM` 后无保证 | 向量 / RRF 是 P3，且须先过依赖审批 |
-| id：服务端生成 `<前缀>_<24hex>`；`seq` 是内部整数主键 | demo 教训 | id 永不取自标题、文件名；`seq` 不出现在客户端契约里 |
+| id：服务端生成 `<前缀>_<24hex>`；`seq` 是内部整数主键 | demo 教训：消除中文 id 与路径穿越风险 | id 永不源自标题或文件名；`seq` 不出现在客户端契约里 |
 | skill 名字唯一性按 `(team_id, type, owner_user_id, name)` | 多人各自导入同名 skill 是常态 | 提升到团队可见时在同一事务内校验团队内不重名 |
 
 ## 2. hub
 
-| 定案 | 来源 | 红线 |
+| 定案 | 依据 | 红线 |
 | --- | --- | --- |
 | Node `http`，零框架；一条路由 + 动作注册表 | RPC 风格使路由退化成查表 | 不引 express / fastify / hono；要引先改 decisions |
-| 全 POST、统一信封、大写错误枚举 | 腾讯面板 API 约定 | 不混入 REST 资源路由；枚举只增不改 |
-| 认证：Bearer User Key，前缀查表 + `timingSafeEqual`；401 不带 OAuth 元数据 | 腾讯 user-key；demo 修正项；Claude Code 会因 401 进 OAuth 发现 | 配置文件里不出现任何 key；不做"管理员万能 token" |
-| 运行面身份：`x-ck-agent-id`（`/api/v1`）或 `x-ck-agent: <team>/<name>`（`/mcp`），都必须属于该 user | 腾讯 `x-agent-id` 预选 | 不信任客户端声明的 user / team；`x-ck-host` 只做统计，不参与授权 |
+| 全 POST、统一信封、大写错误枚举 | 简化路由与客户端错误分支处理 | 不混入 REST 资源路由；枚举只增不改 |
+| 认证：Bearer User Key，前缀查表 + `timingSafeEqual`；401 不带 OAuth 元数据 | 授权对象是人而非节点；demo 修正项；Claude Code 会因 401 进 OAuth 发现 | 配置文件里不出现任何 key；不做"管理员万能 token" |
+| 运行面身份：`x-ck-agent-id`（`/api/v1`）或 `x-ck-agent: <team>/<name>`（`/mcp`），都必须属于该 user | 运行面按请求头显式声明目标 Agent | 不信任客户端声明的 user / team；`x-ck-host` 只做统计，不参与授权 |
 | `POST /mcp`：无状态 Streamable HTTP，JSON 响应；由 `packages/mcp` 挂进动作注册表 | 多宿主是 P1 目标 | 不开服务端推送流、不发会话 id；`/mcp` 之外的地方不 import MCP SDK |
-| `Origin` 校验：带 `Origin` 且不在 `allowedOrigins` → 403；认证只认 `Authorization` 头 | DNS rebinding | 不用 cookie 认证 |
-| 单端口托管 API + `/mcp` + panel + `/dl` | 腾讯 combined 镜像的简化 | 不拆多服务多端口；`/dl` 不含密钥 |
-| `/healthz` 只回 `{ ok }` | demo 修正项 | 库存统计只在 `system/stats` |
+| `Origin` 校验：带 `Origin` 且不在 `allowedOrigins` → 403；认证只认 `Authorization` 头 | 防范 DNS rebinding 与跨站调用 | 不用 cookie 认证 |
+| 单端口托管 API + `/mcp` + panel + `/dl` | 极简部署、无跨域、服务端与客户端包版本天然配套 | 不拆多服务多端口；`/dl` 不含密钥 |
+| `/healthz` 只回 `{ ok }` | demo 修正项：健康检查不泄露库存统计 | 库存统计只在 `system/stats` |
 
 ## 3. sdk
 
-| 定案 | 来源 | 红线 |
+| 定案 | 依据 | 红线 |
 | --- | --- | --- |
-| 契约类型 + 错误枚举 + fetch client，零依赖 | 腾讯有 TS / Python SDK；我们只做 TS | 不放业务逻辑、不做缓存 |
+| 契约类型 + 错误枚举 + fetch client，零依赖 | 全栈统一 TypeScript 契约，避免多语言维护分裂 | 不放业务逻辑、不做缓存 |
 | 契约 fixture 放这里，三方测试共用 | demo 的"三侧同步"教训 | 改 API 不改 fixture = 不合并 |
 
 ## 4. mcp / cli / agents
 
-| 定案 | 来源 | 红线 |
+| 定案 | 依据 | 红线 |
 | --- | --- | --- |
 | `packages/mcp`：十个工具 `knowledge_search / open / history / save / forget / restore / share / status / session_report / feedback` + `instructions` 生成 + 固定模板；对 `Rpc` 接口编程 | 两段式（search + open）+ 可逆遗忘 + 自动沉淀 + 效用反馈；一份定义给 `/mcp` 与 `ck mcp` 共用 | 全仓库只有这个包 import MCP SDK；工具面与动作注册表同源 |
 | `packages/cli`（`ck`）：`login / setup / mcp / hook / skills / import / doctor / rpc` | 宿主侧唯一可执行文件 | 不实现权限、不拼配装文本、不写宿主分支 |
 | `ck setup`：结构化合并宿主配置，dry-run 默认，`.bak` 备份，同名条目内容不同即拒绝 | 宿主配置格式各异（JSON / YAML / TOML） | 不覆盖他人条目；不做整文件重写式格式化 |
 | 三种投递（hook / `instructions` / `tool`）同源，每宿主只用一种完整投递 | 宿主对超长文本的处置不同 | 不截断；超限降级为 `brief` + 重读提示 |
 | skill 物化到宿主自己的用户级 skill 目录，平铺 + 标记文件 + 引用计数 | 宿主只下探一层；各家发现根不同 | 不嵌套目录；不碰无标记目录；`asset_id` 不符即冲突 |
-| 缓存仅在网络类故障时兜底 | — | `401 / 403 / 404` 不用缓存并删本地文件 |
-| `agents/<host>/`：`README.md` + `host.json` + `templates/` | 腾讯 `agents/<宿主>` 每端一份 | 不放业务代码；新宿主不改 `ck` 源码 |
-| key：`CK_USER_KEY` > `ck login` 写入的本机文件；不进宿主配置（A0 除外） | demo：Desktop 上 `!!js process.env` 不可靠 | 明文 key 绝不进仓库；不打印完整 key |
+| 缓存仅在网络类故障时兜底 | 兼顾离线容错与吊销即时失效 | `401 / 403 / 404` 不用缓存并删本地文件 |
+| `agents/<host>/`：`README.md` + `host.json` + `templates/` | 每端一份声明与模板，数据驱动多宿主接入 | 不放业务代码；新宿主不改 `ck` 源码 |
+| key：`CK_USER_KEY` > `ck login` 写入的本机文件；不进宿主配置（A0 除外） | demo 教训：桌面端环境变量注入不可靠 | 明文 key 绝不进仓库；不打印完整 key |
 
 ## 5. panel
 
-| 定案 | 来源 | 红线 |
+| 定案 | 依据 | 红线 |
 | --- | --- | --- |
-| React + Vite + TS SPA，产物由 hub 托管 | 腾讯 MemoryPanel 前端形态 | 依赖清单须先过审批（decisions §5） |
-| 登录 = User Key | 腾讯 | 不做 SSO / OIDC |
-| 模块：资产库、配装、团队、审批、访问控制、用量、审计 | 腾讯六个玩法 + 审批 | P2 不做知识工坊与 inbox |
-| diff 在浏览器算，hub 只回两份原文 | — | hub 不引 diff 依赖 |
+| React + Vite + TS SPA，产物由 hub 托管 | 单端口零跨域交付 | 依赖清单须先过审批（decisions §5） |
+| 登录 = User Key | 与运行面统一身份体系，零额外认证依赖 | 不做 SSO / OIDC |
+| 模块：记忆空间、资产库、配装、团队、审批、访问控制、用量、审计、自进化与模型 | 完整覆盖资产治理、运行配装与自进化运维 | 依赖与页面边界按决策清单演进 |
+| diff 在浏览器算，hub 只回两份原文 | 保持服务端零额外依赖 | hub 不引 diff 依赖 |
 
 ## 6. deploy
 
-| 定案 | 来源 | 红线 |
+| 定案 | 依据 | 红线 |
 | --- | --- | --- |
-| `cinlan-knowledge serve --config knowledge.config.json` | 沿用 | 配置含 `dataDir / listen / limits / log` 及可选 `embedding / backup / evolution / cognitive`；外部模型密钥只走 `apiKeyEnv` 或 `0600` `apiKeyFile`，配置文件本身永不存明文密钥 |
-| 首个管理员：`cinlan-knowledge bootstrap`，key 只打印一次 | — | 不提供"默认密码" |
+| `cinlan-knowledge serve --config knowledge.config.json` | 统一配置启动约定 | 配置含 `dataDir / listen / limits / log` 及可选 `embedding / backup / evolution / cognitive`；外部模型密钥只走 `apiKeyEnv` 或 `0600` `apiKeyFile`，配置文件本身永不存明文密钥 |
+| 首个管理员：`cinlan-knowledge bootstrap`，key 只打印一次 | 避免弱口令与静态凭证 | 不提供"默认密码" |
 | `/dl/ck.tgz` 与 sha256 随 hub release 一起构建 | 客户端与服务端版本配套 | 不改用手工分发 `ck` 包 |
 | systemd：release 目录 + symlink `current` | 本仓库惯例 | 服务器上不 git pull |
-| Docker：单镜像单端口，数据卷 `/data` | 腾讯 combined | — |
-| 备份：`VACUUM INTO` 到 `backups/` | — | 不直接拷贝运行中的 db 文件 |
+| Docker：单镜像单端口，数据卷 `/data` | 一体化容器交付 | — |
+| 备份：`VACUUM INTO` 到 `backups/` | 保证 WAL 模式下的热备一致性 | 不直接拷贝运行中的 db 文件 |
 
 ## 7. 明确不做（v1 最容易漂的方向）
 

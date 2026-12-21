@@ -37,17 +37,7 @@
 | `panel` | 控制台 SPA | 零后端逻辑，只调 sdk |
 | `agents/<host>` | 每个宿主一份声明（`host.json`）、配置模板、接入手册 | 不放业务代码 |
 
-与腾讯的对应：
-
-| 我们 | 腾讯 | 差异 |
-| --- | --- | --- |
-| `core` + `hub` | MemoryCore（gateway :8420：L0–L3 / skill / meta）+ MemoryPanel 的后端 | 合成一个进程一个端口 |
-| `panel` | MemoryPanel（:8125） | 模块对应其六个玩法，另加审批页 |
-| `/mcp` + `mcp` 包 | MemoryKnowledge 的 MCP server、`/v3/tools/list` + `/v3/tools/call` | 我们把 MCP 当运行面主通道；只出同一套 5 个工具 |
-| `ck` + `agents/<host>` | MemoryProxy（:8096，7 类客户端适配器）+ `agents/setup-proxy.sh` + `agents/asset-import.ts` | 不站在 LLM 流量路径上；每个宿主的适配是声明与模板，见 §5 |
-| P4 知识工坊 | MemoryKnowledge（:8424：Wiki + CodeGraph） | 后置 |
-| `sdk` | `sdk/memory-core/{python,typescript}` | 只做 TS |
-| `deploy` | `deploy/panel-knowledge-combined` | 单镜像单端口 |
+整体形态：单进程单端口同时提供 `/api/v1/*`、`/mcp`、`/panel` 与 `/dl`，运行面以 MCP + `ck` 为主通道，宿主差异完全收敛在声明与模板文件中。
 
 ## 3. 领域模型速览
 
@@ -119,9 +109,9 @@ Agent Owner 或 Team Admin 在 /agents/:id 编辑
 | MCP + `ck`（A1） | 宿主配置里一条 stdio MCP 条目、一条会话开始 hook，都指向 `ck` | 一套实现覆盖所有支持 MCP 的宿主；不经手 LLM 流量与模型密钥；key 不进宿主配置；能物化 skill | 每台机器装一次 `ck`（Node ≥ 20） | **P1 主通道** |
 | 远端 MCP（A0） | 宿主直连 hub 的 `/mcp` | 零安装 | key 落在宿主配置里；读档效果取决于宿主怎么用 `instructions`；没有 skill 物化 | P1，装不了 `ck` 时用 |
 | 原生插件（A2） | 用宿主私有的插件接口在进程内集成 | 宿主内的深度集成 | 每个宿主一套代码与一条安装链路 | P3 可选 |
-| Proxy（A3） | 腾讯做法：宿主改 `baseURL`，代理里做注入与抽取 | 宿主零感知；能采集全量对话 | 每个宿主一个协议适配器；要实现协议直通、SSE、代理内工具循环；成为全部 LLM 流量与模型密钥的单点 | P3 可选，只给既无 MCP 也无 hook 的宿主 |
+| Proxy（A3） | 流量代理方案：宿主改 `baseURL`，代理里做注入与抽取 | 宿主零感知；能采集全量对话 | 每个宿主一个协议适配器；要实现协议直通、SSE、代理内工具循环；成为全部 LLM 流量与模型密钥的单点 | P3 可选，只给既无 MCP 也无 hook 的宿主 |
 
-腾讯靠 Proxy 兼容 7 类客户端，每接一个要实现 11 项能力（`agents/adapter-agent-development.md`）。我们的目标相同——一个中枢、多种宿主——手段不同：已核对的四个宿主（dsh、Claude Code、Codex CLI、Gemini CLI）都有 MCP 与原生 skill 目录，也都有会话开始 hook（dsh 的是实验性桥接，所以它改用 MCP `instructions`）。这三样公共能力足以完成"读档 + 工具 + skill 分发"，不必站到 LLM 流量路径上。逐项对照与各宿主的证据见 [hosts.md](hosts.md) §1、§3。
+相比在 LLM 流量路径上插入重型代理（每个客户端都要维护独立协议适配器与完整拦截链路），我们选择直接利用各宿主的公共交集能力：主流宿主（dsh、Claude Code、Codex CLI、Gemini CLI 等）均具备 MCP、原生 skill 目录与会话开始 hook（dsh 的 hook 为实验性桥接，改用 MCP `instructions`）。这三样公共能力足以完成"读档 + 工具 + skill 分发"，不必站到 LLM 流量路径上。逐项对照与各宿主的证据见 [hosts.md](hosts.md) §1、§3。
 
 三个关键设计：
 
@@ -161,18 +151,20 @@ core/src/
 
 React SPA，构建产物由 hub 托管。登录 = 输入 User Key（存 sessionStorage）→ `auth/verify`。
 
-| 路由 | 腾讯玩法 | 内容 | 期 |
+| 路由 | 模块 | 内容 | 期 |
 | --- | --- | --- | --- |
-| `/assets` | Asset Library | 资产库：类型 / 可见性 / 状态 / Owner / 标签过滤；详情 = 正文、版本历史 diff、被哪些 Agent 绑定、用量 | P2 |
-| `/agents` `/agents/:id` | Agent Loadout | Agent 列表（含宿主）；配装编辑：优先级、inject / tool、pin 版本、预算占用、resolve 文本预览（预算可调，用来看不同宿主下的效果） | P2 |
-| `/teams` `/teams/:id` | Team Up | 成员与角色、团队策略（review_mode）、默认模板 | P2 |
-| `/reviews` | —（我们加的） | 待审队列：share / update 申请、diff、approve / reject | P2 |
-| `/access` | Access Control | 资产 ACL、我的 key；System Admin 的用户与 key 管理 | P2 |
-| `/usage` | Asset Usage Analytics | 热 / 冷资产、按 Agent 与按宿主的用量、从未被用过的资产 | P2 |
-| `/audit` | — | 审计日志 | P2 |
-| `/guide` | 接入指南 | 三步接入、客户端矩阵、我的 key、导入本机 skill、排错；纯前端，只调 `auth/verify` 与现有 key 动作，片段取自构建时打进静态资源的 `hosts.json` | P2 |
-| `/inbox` | — | 自动沉淀的草稿待整理 | P3 |
-| `/workshop` | Knowledge Workshop | wiki / codegraph | P4 |
+| `/space` | 记忆空间 | 星图 / 列表 / 时间线统一工作台、效用反馈、快速筛选与详情抽屉 | P5+ |
+| `/assets` | 资产库 | 资产管理：类型 / 可见性 / 状态 / Owner / 标签过滤；详情 = 正文、版本历史 diff、回滚、用量 | P2 |
+| `/agents` `/agents/:id` | Agent 配装 | Agent 列表（含宿主）；配装编辑：优先级、inject / tool、pin 版本、预算占用、resolve 文本预览（预算可调，用来看不同宿主下的效果） | P2 |
+| `/teams` `/teams/:id` | 团队管理 | 成员与角色、团队策略（review_mode）、默认模板 | P2 |
+| `/reviews` | 审批中心 | 待审队列：share / update 申请、diff、approve / reject | P2 |
+| `/access` | 访问控制 | 资产 ACL、我的 key；System Admin 的用户与 key 管理 | P2 |
+| `/usage` | 用量分析 | 热 / 冷资产、按 Agent 与按宿主的用量、从未被用过的资产 | P2 |
+| `/audit` | 审计日志 | 写动作与安全事件审计回溯 | P2 |
+| `/evolution` | 自进化与模型 | SA 控制台：向量/LLM/自进化/睡眠整理参数热配置、连通性探针、试算预览、一键执行与显著性排行 | P6 |
+| `/guide` | 接入指南 | 三步接入、客户端矩阵、我的 key、导入本机 skill、排错；纯前端，只调 `auth/verify` 与现有 key 动作，片段来自构建时打进静态资源的 `hosts.json` | P2 |
+| `/inbox` | 收件箱 | 自动沉淀的草稿待整理 | P3 |
+| `/workshop` | 知识工坊 | wiki / codegraph 专属浏览与编排视图 | P4 |
 
 ## 9. 部署形态
 
@@ -180,7 +172,7 @@ React SPA，构建产物由 hub 托管。登录 = 输入 User Key（存 sessionS
 | --- | --- | --- |
 | 单进程 | `cinlan-knowledge serve`：API + `/mcp` + panel + `/dl`，端口 8424 | 默认 |
 | systemd | 同上 + unit；release 目录 + symlink `current` | 服务器常驻 |
-| Docker | 一体化镜像（参照腾讯 `panel-knowledge-combined` 的形态，但单端口） | 交付 |
+| Docker | 一体化单端口镜像（内置 Hub + Panel + `/dl`） | 交付 |
 | 宿主侧 | `ck` + 宿主配置里的 MCP 条目与 hook 条目（由 `ck setup` 生成） | 每台机器、每个宿主 |
 
 数据目录只有一个 SQLite 文件（WAL）+ `backups/`。备份 = `VACUUM INTO`，恢复 = 停服换文件。

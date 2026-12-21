@@ -10,7 +10,7 @@
 | 目录 + 按需打开（`injection_mode = tool`） | 篇幅大或只偶尔用到的资产 | 注入一行摘要，模型用 `knowledge_open` 取全文 |
 | 检索（不绑定） | `atom` 层记忆、其余一切可读资产 | 模型调 `knowledge_search` |
 
-`atom` 不逐轮自动注入。理由同腾讯 Proxy 的做法（它的 L1 原子记忆经工具按需暴露）：每轮改写上文会破坏上游 KV cache。
+`atom` 不逐轮自动注入：每轮动态改写上文会破坏上游模型的 KV cache，降低命中率并拉高推理延迟。
 
 ## 2. `loadout/resolve` 算法
 
@@ -247,15 +247,15 @@ A1 给不了、A2 才有的东西：会话进行中刷新 baseline、宿主 UI �
 
 ### 8.2 A3 Proxy
 
-只给既无 MCP 也无 hook 的宿主。阶段对照腾讯 MemoryProxy 的流水线：
+只给既无 MCP 也无 hook 的宿主。若未来启用 A3 流量代理，其请求处理流水线分五个阶段：
 
-| 腾讯阶段 | 我们的实现 |
+| 代理阶段 | 我们的实现 |
 | --- | --- |
-| auth → systemUser | Bearer User Key → principal |
-| sessionInit（表单选 team → agent → task；可用 `x-team-id` / `x-agent-id` 预选） | 请求头 `x-ck-agent`，按 ensure 语义解析 |
-| injection | 调 `loadout/resolve`，文本并入 system |
-| rateLimit → forward | 按 key 限流，直通上游 |
-| extract → report | `session/report`（L0 对话层），异步抽取 |
+| 鉴权（auth） | Bearer User Key → principal |
+| 会话绑定（sessionInit） | 请求头 `x-ck-agent`，按 ensure 语义解析 |
+| 上下文注入（injection） | 调 `loadout/resolve`，文本并入 system |
+| 限流转发（rateLimit → forward） | 按 key 限流，直通上游 |
+| 事后沉淀（extract → report） | `session/report`（原始会话层），异步抽取 |
 
 注入计划在 hub 侧生成，所以加 Proxy 只是多一个调用方，注入逻辑不重写。
 
@@ -269,4 +269,4 @@ A1 给不了、A2 才有的东西：会话进行中刷新 baseline、宿主 UI �
         → 想给团队用，再走共享审批
 ```
 
-自动产物永远落在 Owner 的私有草稿里，到不了团队上下文，除非人显式采纳并共享。这是对"模型直写无门"的回答。默认关闭，按 Agent 开启。腾讯用 Proxy 做全量对话采集；我们用宿主的 hook 做，采得到的范围以各宿主 hook 提供的会话记录为准，P3 开工时逐个宿主确认。
+自动产物永远落在 Owner 的私有草稿里，到不了团队上下文，除非人显式采纳并共享。这是对"模型直写无门"的回答。默认关闭，按 Agent 开启。会话采集优先经 MCP 工具自报或宿主 hook 完成，采得到的范围以各宿主提供的会话上下文为准。

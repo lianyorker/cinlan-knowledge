@@ -1,6 +1,6 @@
 # cinlan-knowledge API
 
-约定照腾讯 MemoryPanel 的面板 API：RPC 风格、全 `POST`、统一信封、错误枚举是稳定契约。
+接口约定：RPC 风格、全 `POST`、统一信封、大写错误枚举作为稳定契约。
 
 ## 1. 约定
 

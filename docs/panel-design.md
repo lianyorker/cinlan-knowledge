@@ -1,128 +1,53 @@
-# panel 设计走查（P2 首项）
+# panel 信息架构与设计规范
 
-结论先行：腾讯 MemoryPanel 是**十个页面 + 一个应用壳**（登录、任务看板、Wiki、Code_Graph、Skill、Chat_Memory、可观测、成员管理、Agents 管理、API Key、使用说明）。我们的 panel 取其中八个落成七页 + 一页接入指导（`/guide`），页面顺序按 sop.md §C 看板：登录 → `/assets` → `/reviews` → `/agents` → `/teams` → `/access` → `/usage` → `/audit`。与腾讯相比有三个结构性差异：资产模型统一（腾讯是 skill / chat-memory / wiki / code-graph 四个页面各一套）、审批是我们独有的页面、没有 task 域与可观测的 ClickHouse 依赖。
+结论先行：`cinlan-knowledge` 控制台采用**单进程托管的统一管理后台 + 应用壳**。P2 阶段按实施优先级交付七个治理核心页与接入指南页：登录 → `/assets` → `/reviews` → `/agents` → `/teams` → `/access` → `/usage` → `/audit` + `/guide`；P3 起增补 `/inbox`（自动沉淀收件箱），P5–P6 演进补齐 `/space`（记忆空间：星图/列表/时间线）、`/search`（全局检索）与 `/evolution`（自进化与模型控台）。
 
-本文只做设计，不含实现代码。组件库按 decisions O-12 取 TDesign React；依赖清单见 §8。所有"腾讯页面清单"条目都标了出处文件，取自固定提交（见 §1.2）。
+设计核心原则：统一资产模型（一个入口按类型筛选管理 `memory / skill / wiki / codegraph`）、内建审批治理与审计、全站权限由服务端 `access.ts` 权威判定（前端只负责按角色收敛入口与展示状态），全部数据落单 SQLite 零外部观测库依赖。组件库按 decisions O-12 采用 TDesign React，依赖清单见 §8。
 
-## 1. 方法与出处
+## 1. 目标与权限读法
 
 ### 1.1 目的
 
-sop.md A.3：「先做一次 panel 设计走查（本期第一项）：逐页拆腾讯 MemoryPanel 的页面清单——含「接入指南 + 客户端矩阵」页（按宿主给 `ck setup` 命令与远端 MCP 的 JSON 片段）——对照排页面顺序。」
+依据 sop.md A.3，梳理控制台的页面清单、实施顺序、逐页信息架构、接入指南页设计、视觉令牌与组件映射、待拍决策（PD-1–PD-7）及验收要点。
 
-产出：页面清单（§2）、顺序对照（§3）、逐页信息架构（§4）、接入指南页设计（§5）、设计语言（§6）、待拍问题（§7）、组件与依赖（§8）、验收要点（§9）。
+### 1.2 前后端职责边界
 
-### 1.2 腾讯侧快照
+面板定位为**薄 UI 壳 + 前端展示态管理**：所有业务读写统一走 `POST /api/v1/<域>/<动作>`，权限判定完全集中在 hub 动作 handler（`access.ts`）。前端通过 `auth/verify` 返回的 `is_system_admin` 与团队 `role` 收敛导航入口与操作按钮，不通过前端名称猜测身份，遇到 `FORBIDDEN` 统一渲染禁用态或提示。
 
-- 仓库：`https://github.com/TencentCloud/TencentDB-Agent-Memory`
-- 分支：`feat/server_team`（默认分支；`main` 是记忆引擎分支，**不含** `MemoryPanel/`）
-- 提交：`42d4cde50c5a83182fced8c584f9ddb32a620615`，2026-11-10T13:27:08Z
-- 抓取方式：`gh api repos/TencentCloud/TencentDB-Agent-Memory/tarball/feat/server_team`，解包后只当数据读
-- 来源记录：`%TEMP%\tx-server-team-20261113\PROVENANCE.txt`（工作区外，不入库）
-
-下文 `web/src/...` 均相对快照里的 `MemoryPanel/web/src/`。抓取范围内的文件未经通读的部分在 §7.7 单列。
-
-### 1.3 读法
-
-腾讯的面板是 **RPC 透明代理 + 前端自管展示状态**：前端调 `POST /api/v1/meta/*`、`/skill/*`、`/chat-memory/*`、`/knowledge/*`，后端把请求转给内核；角色判定在前端用 `auth/verify` 返回的 `user_type` 与团队 `admin` 角色做，重点是"页面能不能进、按钮能不能点"。我们的 hub 把权限放在动作 handler 里（`access.ts`），panel 只负责按服务端返回的可见集合渲染、按 `FORBIDDEN` 渲染禁用态。因此腾讯前端里的 `ResourceGuard` / `MemberManageGuard` 一类守卫，我们只借"入口按角色收敛"这层做法，不搬守卫实现。
-
-## 2. 腾讯 MemoryPanel 页面清单
+## 2. 页面清单与实施顺序
 
 ### 2.1 登录与应用壳
 
-| 项 | 事实 | 出处 |
-| --- | --- | --- |
-| 登录态 | 应用启动先检查会话：`null` = 检测中（只显示文字），`undefined` = 未登录 → `LoginGate`，否则进 `RouterProvider` | `App.tsx` |
-| 登录表单 | 选"记忆实例" + 输入 User Key（占位符 `user_key，如 sk-mem-…`）；另有 iOA(WOA) 登录通道：首次用户建号后自动生成的 key **仅此一次完整展示** | `components/LoginGate.tsx`、`i18n` `login.*` |
-| 错误文案 | key 无效 / 已吊销、用户不存在、实例列表读取失败分别给本地化文案 | `i18n` `login.*` |
-| 全局顶栏 | 左：品牌「Memory Hub」+ 团队切换器；右：「使用说明」按钮（进 `/guide`）、语言切换、设置、用户菜单（我的资料 / 退出登录） | `layouts/GlobalHeader/index.tsx` |
-| 我的资料 | 头像 + 用户名 + 角色 Tag（admin / reviewer / member）+ User ID 可复制（提示"发给团队管理员用于邀请你加入 Team"）+ 所属实例 | 同上 `ProfileModal` |
-| 侧栏 | 分组菜单，可折叠；第一组固定"工作台" | `layouts/ConsoleLayout.tsx` |
-| 多标签页 | 有状态 TabBar，非 affix 页可关；`role="tab"` + 键盘 Enter/Space | `layouts/TabBar/index.tsx` |
-| 首次引导 | 每用户一次的高亮引导，按 admin / member 两套步骤；`/guide` 页底部可回放 | `layouts/OnboardingGuide.tsx` |
-| 旧 hash 迁移 | 旧路由 hash 映射到新 path（如 `#/chat_memory` → `/memory`） | `ConsoleLayout.tsx` |
+| 项 | 设计规格 |
+| --- | --- |
+| 登录态 | 应用启动先检验本地会话：检测中展示加载状态，未登录跳登录页，已登录进入主路由 |
+| 登录表单 | 单 Hub 单实例，展示只读 Hub 地址 + User Key 密码框（可切换显示）→ `auth/verify`；key 仅存 `sessionStorage` |
+| 错误文案 | 区分 key 无效 / 已吊销过期 / 用户禁用 / 网络不可达，明确提示原因与重试动作 |
+| 全局顶栏 | 左：品牌标识 + 团队切换器；右：全局检索入口（Ctrl+K）、深浅色主题切换、收件箱徽标、接入指南、用户菜单 |
+| 侧栏 | 分组菜单，宽 240px，支持折叠为 56px 图标栏；≤900px 窄视口自动收起 |
+| 多标签页 | **不做多标签页**：主导航结构扁平清晰，避免标签状态管理噪声 |
 
-### 2.2 页面一览（路由 → 菜单）
+### 2.2 页面清单（按实施优先级）
 
-路由定义 `routes/index.tsx`（`createHashRouter`，`ConsoleLayout` 为父级），菜单分组与顺序 `constants/menu.tsx`（`GROUP_ORDER_KEYS = ['workbench','observability','organization','assets']`）：
+sop.md §C 给出 P2 核心实施顺序：登录 → `/assets` → `/reviews` → `/agents`（配装编辑 + resolve 预览）→ `/teams` → `/access` → `/usage` → `/audit`，另配独立页 `/guide`，后续演进补齐 `/inbox`、`/space`、`/search` 与 `/evolution`：
 
-| 路由 | 菜单文案 | 分组 | 内容摘要 | 期 / 角色 |
-| --- | --- | --- | --- | --- |
-| `/` | 任务看板 | 工作台（固定） | Task 列表 / 新建 / 详情抽屉 / TAPD 导入；参与人（users/agents）与状态 | — |
-| `/wiki` | Wiki 知识库 | 资产管理 | 来源 / 图谱 / 页面 / 搜索；导入 + ingest；源文件树；知识图谱 | — |
-| `/code` | Code_Graph | 资产管理 | 仓库 / 索引 / 搜索 / 探索 | — |
-| `/skills` | Skill 技能 | 资产管理 | 三个 scope：团队资产 / Agent 资产 / 我的资产分配；详情含 Frontmatter、正文、附属资源、历史版本；导入、Fork 给 Agent、导出、删除 | — |
-| `/memory` | Chat_Memory | 资产管理 | 五个 scope：全部 / 团队资产 / Agent 资产 / 可分配资产 / 我的资产分配；L0–L3 分层；导入对话块、分配到 Agent、解绑、共享 / 私密 | — |
-| `/analytics` | 线上调用情况 | 数据分析（可观测） | KPI、用量面板、成员 / 模型表、下钻抽屉、趋势、调用明细 | 仅 admin，且 env 开关 + ClickHouse 探测 |
-| `/team/members` | 成员管理 | 组织与权限 | 成员 / 用户 / 角色；添加已有用户或（admin）新建用户并发 key | reviewer 不可见 |
-| `/team/agents` | Agents 管理 | 组织与权限 | Agent 卡片网格；创建 / 编辑 Agent（role prompt、rules prompt、原子能力）；默认 Agent 模板（admin） | — |
-| `/team/api-keys` | API Key | 组织与权限 | User_Key 管理 + 客户端接入地址（按客户端列 endpoint） | — |
-| `/guide` | （无菜单项） | — | 使用说明：快速接入三步、最佳实践、记忆指令；从顶栏按钮进入，独立页不进 TabBar | 所有登录用户 |
-
-### 2.3 逐页要点（需要借鉴/规避的具体做法）
-
-**Skill（`/skills`）**
-- 三个 scope 是同一页面的过滤维度：`团队资产` / `Agent 资产`（Fork 到 Agent 的副本）/ `我的资产分配`（"仅显示你是 owner 的资产 · 切换「共享 / 私密」决定其他 team 成员能否看到"，`i18n` `skills.personal.desc`）。
-- 详情右栏：frontmatter + 正文 Markdown + 附属资源文件树（新建/编辑/删除，每次写 `version + 1`）+ 历史版本只读查看；所有写带 `expected_version` 乐观锁（`SkillDetailPane.tsx` 头注释）。
-- 导入：两种入口——目录导入（`SKILL.md` + `files/`）与对话导入（贴 JSON → 抽取任务，`ImportSkillDialog.tsx`）；Fork 到 Agent 时要求改名且按 Agent 内唯一（`ForkSkillDialog`）。
-- 导出 skill 为压缩包；删除有二次确认。
-
-**Chat_Memory（`/memory`）**
-- 五个 scope；记忆块按 L0–L3 分层展示，L0 原文分页且支持块内语义检索；可编辑某一层内容。
-- 导入：贴 JSON messages 进 L0 → 后台蒸馏（`memory.notify.importSuccess`："导入成功 · {{count}} 条消息，tdai 后台正在蒸馏 L1/L2/L3"）。
-- 分配 / 解绑 / 共享私密切换都挂在块上，不做单独页面。
-
-**成员管理（`/team/members`）**
-- 加成员两模式：`按 user_id 邀请已有用户`；`新建用户并加入团队`（仅全局 admin），可在新建时自定义 User_Key。
-- 新建用户后弹一次性 key 显示弹窗："以下 User_Key 仅显示这一次，请立即复制并安全地发送给该用户。关闭此弹窗后无法再次查看该 Key。"（`createdUserKey.warning`）
-- 角色提示直接写在对话框里（谁能做什么）。
-
-**Agents 管理（`/team/agents`）**
-- Agent 可见性：admin / team admin 看全团队，普通成员只看自己 owner 的（`TeamManagementPanel.tsx`）。
-- 新建 / 编辑 Agent：名称、描述、role prompt、rules prompt、勾选要绑的资产（skill / chat-memory / wiki / code-graph 各自的挂载方式不同：skill 是 fork 副本，其余是引用分配）。
-- 默认 Agent 模板（仅 admin）：`新成员加入团队时，将按此模板自动创建其专属默认 Agent。仅可选用团队公共资产（visibility=team），配置只对之后加入的成员生效。`（`defaultAgent.desc`）
-- Session 默认配置（所有用户，仅配自己）：每次 Session Init 的 team/agent/task 默认值。
-- 删除 Agent 有权限文案与级联失败提示（`SKILL_DELETE_FAILED` 单独提示去 skill 面板处理）。
-
-**API Key（`/team/api-keys`）**
-- 表格列：Key ID / Key Prefix / 创建时间 / 失效时间 / 吊销；已吊销的行不展示（`ApiKeyPanel.tsx` 注释：列表只展示 4 个核心字段，新建只需选过期时间）。
-- 新建后完整 key 只在页头 Alert 里出现一次，复制成功后自动收起（防止明文久留）。
-- 页面下半是"客户端接入地址"：按客户端（CodeBuddy / Claude Code / WorkBuddy / Codex / dsh / OpenCode / OpenClaw / Hermes）列出 endpoint，带复制按钮；地址由当前实例元数据拼出，不写死。
-- admin 自己不能建 key（按钮对 admin 隐藏）。
-
-**可观测（`/analytics`）**
-- 三层收敛：仅 system_admin + 面板 env 开关 + 内核 ClickHouse 已配置，缺一即隐藏菜单（`ConsoleLayout.tsx` 注释）。
-- 内容：KPI、用量面板、成员 / 模型表、趋势、下钻明细。
-
-**资产可配置范围（`AssetScopeManager`，嵌在资源页里）**
-- 每个 owner 管理自己资产的"团队内可配置 / 仅自己私有"两档，用 Segment 切换；无权管理的条目显示 Tag 而非切换器。
-- 这是腾讯版的"可见性管理"，与我们 `asset/set-visibility` + 审批不是同一件事，见 §3.2。
-
-**使用说明（`/guide`）**——见 §5，这是接入指南页的直接参照。
-
-## 3. 对照我们的页面顺序
-
-### 3.1 权威顺序
-
-sop.md §C 226 行给出实施顺序：登录 → `/assets` → `/reviews` → `/agents`（配装编辑 + resolve 预览）→ `/teams` → `/access` → `/usage` → `/audit`。这个顺序以**实施优先级**排（先让资产与审批可走通，再做配装与治理），不以腾讯的菜单分组排。架构文档 §8 的路由表按模块列出（`/reviews` 排在 `/teams` 之后），**冲突时以看板为准**，页面本身的定义两处一致。
-
-### 3.2 映射表
-
-| 我们的页 | 腾讯对应 | 关系 | 差异与取法 |
+| 路由 | 页面名称 | 核心职责 | 权限可见性 |
 | --- | --- | --- | --- |
-| 登录 | `LoginGate` | 取形态 | 腾讯"选实例 + key"；我们单 hub 单实例，只留 User Key 输入 → `auth/verify`。不做 iOA 通道。key 存 `sessionStorage`（architecture §8）。错误态照腾讯分列：key 无效 / 吊销过期 / 用户禁用 / 网络失败。 |
-| `/assets` | `/skills` + `/memory` + `AssetScopeManager` | 合并 | 我们统一 `asset.type`（`memory` / `skill`，P4 加 `wiki` / `codegraph`），一个列表 + 类型过滤，而不是两个页面。详情 = 正文、版本历史 diff、被哪些 Agent 绑定、用量（architecture §8）。腾讯的"共享 / 私密"切换对应我们的 `asset/set-visibility`，但**提升到 `team` 可能进审批**（这是腾讯没有的）。skill 的附属文件与本地产出沿用腾讯的文件树 + 乐观锁做法。 |
-| `/reviews` | 无 | 我们独有 | 待审队列：`share` / `update` 申请、diff（浏览器算，hub 只回两份原文）、approve / reject（驳回必填 `reason`）。sop §B.4 的审批流程直接映射成本页的四个区域：队列、内容、diff、裁决。 |
-| `/agents` `/agents/:id` | `/team/agents` | 取形态 + 增强 | 腾讯的"新建 Agent 时勾资产"是创建期一次性绑定；我们的配装是持续可调的绑定表：优先级、`inject` / `tool`、pin 版本、预算占用、`loadout/resolve` 文本预览（预算可调）。**预览用同一动作出文本**，客户端不拼。腾讯的"默认 Agent 模板"对应我们的 `agent/set-default-template` + `loadout/sync-template` 下发。 |
-| `/teams` `/teams/:id` | `/team/members` + `DefaultAgentTemplate` + `AssetScopeManager` | 合并 | 成员与角色、团队策略（`review_mode` / `allow_self_approve`）、默认模板；腾讯一个页面承载"成员 + Agent + 默认模板"，把 Agent 管理拆到 `/agents` 后，`/teams` 只剩成员、策略、模板三块。 |
-| `/access` | `/team/api-keys` + `AssetScopeManager` + 成员管理的"发 key" | 取形态 | 资产 ACL（`acl/grant` / `revoke` / `list`）、我的 key（`user-key/create` / `list` / `revoke`）；System Admin 的用户与 key 管理（`user/*`、可代建 key）。腾讯的"客户端接入地址"从本页移出，进 `/guide`（见 §5）。 |
-| `/usage` | `/analytics` | 取形态，收窄 | 腾讯是通用可观测平台（依赖 ClickHouse）；我们只做 `usage/summary` 的三个视角：热 / 冷资产、按 Agent 与按宿主的用量、从未被用过的资产。数据全在 SQLite，无额外依赖。 |
-| `/audit` | 无 | 我们独有 | `audit/list`：TA 看本团队、SA 看全部；筛选按动作 / 人 / Agent / 时间窗；`/audit` 是 B.7"泄露后按 key 前缀回溯"的入口。 |
-| （新增）`/guide` | `/guide` + `ApiKeyPanel` 的接入地址区 | 取形态 | 「接入指南 + 客户端矩阵」页，见 §5。**architecture.md §8 没有这个路由**，需 Yorker 拍板（§7.1）。 |
-| （不取）`/`、`/wiki`、`/code` | 任务看板、Wiki、Code_Graph | 不取 / 后置 | task 域不在不变量里（decisions §3"task、task-agent、participation-log、instance-quota 不取"）；wiki / codegraph 是 P4 知识工坊。 |
-| （不取）设置对话框、语言切换、首次高亮引导 | `SettingsDialog`、`LanguageSwitcher`、`OnboardingGuide` | 不取（P2） | 我们无"模块开关"类设置；单语言（中文）；首次引导P2 不做，用 `/guide` 页的空态引导替代。 |
+| `/login` | 登录 | User Key 认证入场与会话校验 | 未登录 |
+| `/space` | 记忆空间 | 星图 / 列表 / 时间线三视图统一工作台、效用反馈、快速新建与详情抽屉（P5+） | 所有登录用户 |
+| `/inbox` | 收件箱 | 自动沉淀私有草稿预览、采纳（私有/申请共享）与丢弃（P3） | 所有登录用户（仅见本人草稿） |
+| `/search` | 知识检索 | 全局关键词与语义混合检索、命中片段预览（P5+） | 所有登录用户 |
+| `/assets` | 资产库 | 统一管理 `memory` / `skill` / `wiki` / `codegraph`：筛选、详情、附属文件树、版本历史 diff 与回滚、共享与状态流转 | 所有登录用户（按可读集过滤） |
+| `/reviews` | 审批 | 待审队列（`share` / `update` / `retire`）、原文并排与浏览器端行级 diff、批准与带理由驳回、申请人撤回 | TA 看全团队，成员看「我提交的」 |
+| `/agents` `/agents/:id` | Agent 配装 | Agent 生命周期管理、绑定优先级 / `inject` vs `tool` / 固定版本编辑、宿主预算预设、服务端 `loadout/resolve` 实时试算预览、团队模板下发 | TA 看全团队，成员看本人 Agent |
+| `/teams` `/teams/:id` | 团队 | 成员与角色管理、新建用户并发一次性 key（SA）、团队审批策略（`review_mode` / `allow_self_approve`）、默认 Agent 模板配置 | 所有登录用户（管理操作限 TA/SA） |
+| `/access` | 访问控制 | 资产细粒度 ACL（user / role / agent × read / manage）、个人 User Key 管理（明文仅展示一次）、SA 全局用户与 key 管理 | 所有登录用户（用户管理限 SA） |
+| `/usage` | 用量 | 热/冷资产排行、按 Agent 与宿主的消费分布、长期零用量与过载告警资产治理 | TA / SA |
+| `/audit` | 审计 | 写动作与安全事件审计回溯，支持按动作、操作人、Agent、key 前缀与时间窗过滤 | TA 看本团队，SA 看全部 |
+| `/evolution` | 自进化与模型 | SA 控制台：向量/LLM/自进化/睡眠整理热配置、连通性探针、试算预览、一键执行与 Top 显著性排行（P6） | 仅 SA |
+| `/guide` | 接入指南 | 三步安装接入、数据驱动的多宿主客户端矩阵与可复制配置片段、我的 key、本机导入与排错 | 所有登录用户 |
 
-### 3.3 页面顺序的合理性核对
+### 2.3 页面顺序的合理性核对
 
 - `/assets` 先于 `/reviews`：没有资产就没有审批单；空态下 `/reviews` 只剩"暂无待审"。
 - `/reviews` 先于 `/agents`：配装要从"已过审的团队资产"里挑，审批页先可用才能把 B.3–B.5 串起来。
@@ -136,7 +61,7 @@ sop.md §C 226 行给出实施顺序：登录 → `/assets` → `/reviews` → `
 
 通用约定，后文不再重复：
 
-- 壳层：顶栏（品牌 + 团队切换 + `/guide` 入口 + 用户菜单，含身份与 `/access` 我的 key 快捷入口）；左侧分组菜单；内容区窄版单列布局（最大宽 1200–1440 px）。**不做腾讯的多标签页**：P2 只有八页，标签栏增加状态管理成本而没有信息增量。
+- 壳层：顶栏（品牌 + 团队切换 + `/guide` 入口 + 用户菜单，含身份与 `/access` 我的 key 快捷入口）；左侧分组菜单；内容区窄版单列布局（最大宽 1200–1440 px）；不做多标签页。
 - 每页三态必做：**空态**（说明为什么空 + 下一步动作）、**加载态**（骨架或行内 loading）、**错误态**（错误枚举 + `request_id` + 重试）。`429` 按 `Retry-After` 倒计时后重试；`401` 清 `sessionStorage` 回登录。
 - 长标题与大正文：列表行标题单行截断 + `title` 悬浮全文；正文区不限高（详情页滚动），Markdown 表格允许横向滚动；skill 正文最多 `content` 上限 256 KiB（hub `limits.maxContentBytes`），超过 `PAYLOAD_TOO_LARGE` 要在表单期就拦。
 - 所有写操作成功后就地刷新所涉区域，不整页重载；`VERSION_CONFLICT` 显示 `current_version` 并要求用户重新载入对比，不自动覆盖。
@@ -149,7 +74,7 @@ sop.md §C 226 行给出实施顺序：登录 → `/assets` → `/reviews` → `
 | 会话 | 成功后写 `sessionStorage`：key + `Verification`（user / is_system_admin / teams / server_version） | — |
 | 错误 | `UNAUTHORIZED` → "key 无效、已吊销或用户已禁用"；网络错误 → 显示 hub 地址与重试 | — |
 
-角色收敛（全站）：SA 看到全部团队与系统页；TA 看到本团队的管理动作；M（成员）只看到自己的 Agent 与可读资产。判定以 `auth/verify` 的返回为准，前端不做名称推断（腾讯 `permissions.ts` 头注释同思路：只认 `user_type`，不用用户名兜底）。
+角色收敛（全站）：SA 看到全部团队与系统页；TA 看到本团队的管理动作；M（成员）只看到自己的 Agent 与可读资产。判定严格以 `auth/verify` 的返回为准，前端不做用户名推断。
 
 ### 4.2 `/assets` 资产库
 
@@ -206,7 +131,7 @@ sop.md §C 226 行给出实施顺序：登录 → `/assets` → `/reviews` → `
 | --- | --- | --- |
 | 概览 | 团队名、成员数、资产数、Agent 数 | `team/get` |
 | 成员 | 列表：名字、角色、加入时间；变更角色（保证至少一名 TA）、移除 | `team-member/list` / `set-role` / `remove` |
-| 邀请 | 按 slug / user_id 添加已有用户；SA 可"新建用户并发 key"（一次性展示，复制后自动收起，沿用腾讯 `CreatedUserKeyModal` 的做法） | `team-member/add`、`user/create-with-key` |
+| 邀请 | 按 slug / user_id 添加已有用户；SA 可"新建用户并发 key"（一次性展示，复制后自动收起，防止明文久留） | `team-member/add`、`user/create-with-key` |
 | 策略 | `review_mode`（off / share / all）、`allow_self_approve` | `team/update` |
 | 默认模板 | 指定团队模板 Agent；下发按钮与模式选择 | `agent/set-default-template`、`loadout/sync-template` |
 | 删除团队 | SA；有资产或 Agent 时禁用并给原因 | `team/delete` |
@@ -251,7 +176,7 @@ sop.md §C 226 行给出实施顺序：登录 → `/assets` → `/reviews` → `
 
 sop A.3 要求本页"按宿主给 `ck setup` 命令与远端 MCP 的 JSON/YAML/TOML 片段"。它是把 hosts.md §3–§4 的矩阵**变成可复制的操作**，而不是再写一份文档——文档是权威，页面从声明生成。
 
-入口：顶栏"接入指南"按钮；独立页（无侧栏高亮、不占菜单项），从页内"返回"回上一页。腾讯 `/guide` 同构。
+入口：顶栏"接入指南"按钮；独立页（无侧栏高亮、不占菜单项），从页内"返回"回上一页。
 
 ### 5.2 信息架构
 
@@ -277,7 +202,7 @@ sop A.3 要求本页"按宿主给 `ck setup` 命令与远端 MCP 的 JSON/YAML/T
 
 ### 5.3 关键设计规则
 
-1. **不出现真 key**。A0 片段里 `Authorization: Bearer <your-user-key>` 用占位符；页面明确写"key 在 `/access` 新建，只显示一次"。腾讯同规则：`API Key 一律使用占位符，不出现真实密钥`（`GuidePage` 头注释）。
+1. **不出现真 key**。A0 片段里 `Authorization: Bearer <your-user-key>` 一律使用占位符；页面明确写"key 在 `/access` 新建，只显示一次"，绝不在指引片段中暴露真实密钥。
 2. **片段与声明同源**。宿主差异在 `agents/<host>/host.json` 与 `templates/`，不在页面里手抄。panel 只允许 import `sdk`（不变量 10），所以页面拿宿主声明的方式要先定（§7.3）。在那之前，片段以静态表进 panel，并与 `agents/<host>/templates/` 逐字对照做一次手工核对，把差异计为缺陷。
 3. **命令参数来自当前身份**。`--hub` 取 `window.location.origin`；`--agent <team>/<name>` 给当前用户所在团队与一个占位 agent 名（如 `cc-ly`），并提示"每个宿主一个 Agent 名"。
 4. **按接入等级分两栏**：A1（装了 `ck`）与 A0（装不了 Node）。A0 片段给远端 `/mcp` + 三个请求头（`Authorization`、`x-ck-agent`、`x-ck-host`），并提示"key 会落进宿主配置，优先 A1"。
@@ -289,8 +214,7 @@ sop A.3 要求本页"按宿主给 `ck setup` 命令与远端 MCP 的 JSON/YAML/T
 ### 6.1 系统与方向
 
 - 产品形态：内部管理后台（数据密集、表单 + 表格 + 抽屉）。
-- 组件库：**TDesign React**（O-12），图标包 `tdesign-icons-react`。这是腾讯自家设计系统，「参考腾讯管理后台」观感最接近。
-- 说明：腾讯这版 MemoryPanel 实际用的是 `tea-component` 2.8 + Tailwind + Zustand（不是 TDesign），且不是腾讯当前对外推荐的后台栈；O-12 已拍 TDesign，本文按 TDesign 落。
+- 组件库：**TDesign React**（O-12），图标包 `tdesign-icons-react`。
 - 基调：中性、克制、信息优先。不新增 UI 字体、不引 Tailwind（O-2 已排除），样式用 TDesign 的 CSS 变量与少量项目 CSS。
 
 ### 6.2 令牌（用 TDesign 默认，仅列本项目的用法约定）
@@ -366,7 +290,6 @@ sop A.3 要求本页"按宿主给 `ck setup` 命令与远端 MCP 的 JSON/YAML/T
 | PD-5 | 不改 API：表格用「加载更多」或前端缓存页码化；不为此加总数字段 |
 | PD-6 | 设 64 KiB 阈值：超过降级为「并排查看 + 折叠」，不做行级 diff |
 | PD-7 | 矩阵页只列「已适配 / P2 在做 / P2 调研」三组，未验证宿主不出现 |
-| PD-8 | 不补读腾讯未通读部分，做到对应期（P4 / 不取项）再对照 |
 
 **开发约定：** 实现过程中如果发现比拍板方案更好的做法，先列出来给 Yorker 重审，拍板前不直接替换。
 
@@ -388,8 +311,6 @@ sop A.3 要求本页"按宿主给 `ck setup` 命令与远端 MCP 的 JSON/YAML/T
 **PD-6 `/reviews` 的 diff 数据量。** `review/get` 回两份原文，大资产（接近 256 KiB）在浏览器 diff 可能卡顿。建议超过 64 KiB 时降级为"并排查看 + 折叠"，不做行级 diff；阈值待 Yorker 认可。
 
 **PD-7 许可范围未覆盖的宿主在矩阵页的呈现。** hosts.md §3 有 Cursor / CodeBuddy / WorkBuddy / OpenClaw / Pi 等"按需"宿主，未验证。建议矩阵页只列"已适配 / P2 在做 / P2 调研"三组，其余不出现，避免把未验证内容呈现为可用。
-
-**PD-8 腾讯快照未通读部分。** `MemoryPanel/panel-api-doc.md`（43 KB）、`pages/AnalyticsPage` 实现、`pages/WikiPage` / `CodePage` 实现、`GuidePage` 的 i18n 全文未逐行通读——它们对应我们 P4 / 不取的部分，不影响 P2 页面 IA。若 Yorker 要求补齐某页的逐条对照，再补读。
 
 ## 8. 组件库与依赖
 
@@ -449,4 +370,4 @@ O-2 + O-12 合计的 `packages/panel` 依赖（新增任何一项都要先问 Yo
 - 本文勾掉 §C 225 行后，panel 实现（226 行）按 §3.1 的顺序落地。
 - 每页交付时对照 §4 的表格逐行检查：区域齐全、动作映射到 api.md 已注册的动作、三态齐全（空 / 加载 / 错误）、长标题与大正文有处理。
 - 验收门（sop §C 231）：不靠 CLI 仅用 panel 走完 B.1–B.6；每页的"服务的 B 步"是这条门的最小路径。
-- 本文不产出代码；§7 的 PD-1 至 PD-8 已于 2026-11-13 拍板，panel 实现按拍板结果推进（开发中发现更优方案时先报 Yorker 重审）。
+- 本文不产出代码；§7 的 PD-1 至 PD-7 已于 2026-11-13 拍板，panel 实现按拍板结果推进（开发中发现更优方案时先报 Yorker 重审）。

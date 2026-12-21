@@ -2,7 +2,7 @@
 
 ## 1. 方向变更（2026-11-12）
 
-早期文档把 cinlan-knowledge 定义为"cinlan-knowledge-sync 的分层重组"：条目同步 + 每次写入审批 + scope 授权 + JSON 文件。现改为**照腾讯 Memory Hub 的模型重做**：统一记忆资产 + 可见性 / ACL + Team / User / Agent + 配装。demo 的代码与旧文档不再是约束，只提供教训（§4）。
+早期文档把 cinlan-knowledge 定义为"cinlan-knowledge-sync 的分层重组"：条目同步 + 每次写入审批 + scope 授权 + JSON 文件。现改为**统一记忆中枢模型重做**：统一记忆资产 + 可见性 / ACL + Team / User / Agent + 配装。demo 的代码与旧文档不再是约束，只提供教训（§4）。
 
 第二轮修订（同日）：**多宿主是一等目标**。
 
@@ -23,8 +23,7 @@
 对旧文档里事实错误的更正：
 
 - 旧 decisions 写的 `baseVersion` 修法"恒为 `rec?.seq`"是错的：hub 比较的是 `existing.version`，发 `seq` 永远对不上。新设计里只有 `base_version` 对 `current_version` 一种比较，`seq` 不出现在客户端契约里。
-- 旧 comparison 把腾讯的检索写成"LLM 召回"、分发面写成"REST"。其 README 写的是 BM25 + 向量 + RRF；分发面有 REST、MCP（MemoryKnowledge）、Proxy、SDK。已在新 comparison 改正。
-- 早期文档的接入等级编号 L0–L3 与腾讯的记忆分层 L0–L3 撞名。改为 A0–A3（A = Adapter）。
+- 早期文档的接入等级编号 L0–L3 与记忆分层编号撞名，统一改为 A0–A3（A = Adapter）。
 
 ## 2. 定案
 
@@ -32,20 +31,20 @@
 | --- | --- | --- | --- |
 | D-01 | 资产注册表取代条目同步；hub 是唯一事实源 | 保留本地文件双向同步 | 同步引擎是 demo 大半缺陷的来源（§4）；"读档"需要的是服务端按身份算出来的结果，不是文件镜像 |
 | D-02 | 存储用 `node:sqlite` 单文件 | JSON 文件；better-sqlite3；Postgres | 有了用户、团队、ACL、绑定、版本、用量，关系查询是刚需；内置模块零依赖；备份是一个文件。风险：仍带 Experimental 警告 → 全部收在 `db.ts`，可换驱动 |
-| D-03 | 身份 = User Key；角色 = System Admin / Team Admin / Member；Owner 自管 | 节点 token + scope | 照腾讯；授权对象是人和 Agent，不是机器 |
-| D-04 | 可见性四档，新资产恒为 private | 默认 team | 照腾讯；默认私有才敢让模型自由写 |
+| D-03 | 身份 = User Key；角色 = System Admin / Team Admin / Member；Owner 自管 | 节点 token + scope | 授权对象是人和 Agent，不是机器节点 |
+| D-04 | 可见性四档，新资产恒为 private | 默认 team | 默认私有才敢让模型自由沉淀，避免未核实内容污染全员上下文 |
 | D-05 | 审批门挪到"提升可见性"和"他人提议修改"；`review_mode` 默认 `share`，Admin 可自批 | 每次写入都审；完全不审 | 保住 demo 的治理价值，去掉单人自用时的审批疲劳；team 可见内容会进所有成员 Agent 的上下文，这一步值得一道门。对安全敏感的团队可调成 `all`（管理者的修改也过审） |
-| D-06 | 配装 = 一张绑定表；模板拷贝到新 Agent，更新靠显式 `loadout/sync-template` | 运行期继承（团队层 + Agent 层叠加） | 照腾讯的"拷贝"；一张表可预期、可预览，下发动作可审计 |
+| D-06 | 配装 = 一张绑定表；模板拷贝到新 Agent，更新靠显式 `loadout/sync-template` | 运行期继承（团队层 + Agent 层叠加） | 拷贝式单表语义清晰、可预期、可预览，下发动作可审计 |
 | D-07 | 注入计划在 hub 生成（文本 + digest），客户端只投递 | 客户端拼装 | 所有通道（hook / `instructions` / 工具 / 以后的 Proxy）行为一致；预算、排序、降级只实现一次 |
-| D-08 | **MCP 是 P1 运行面主通道**：hub 出 `/mcp`，客户端用 `ck` 提供 stdio MCP + 会话开始 hook；宿主侧只是配置条目。原生插件（A2）与 Proxy（A3）都是 P3 可选 | 每个宿主写一套插件；照腾讯全面走 Proxy | dsh 是 DeepSeek Harness，不是自家 harness，宿主数量不可控。MCP + hook + 原生 skill 目录是各宿主的公共交集，一套实现覆盖全部。Proxy 要实现协议直通、SSE、代理内工具循环，且成为全部 LLM 流量与模型密钥的单点（腾讯为此每接一个客户端要 3–4 个工作日） |
-| D-09 | `atom` 记忆按需工具检索，不逐轮自动注入 | 每轮按用户消息召回并注入 | 照腾讯 Proxy 的注入策略（L1 走工具，避免破坏上游 KV cache）；注入只在会话开始做一次 |
-| D-10 | 预算用字符数 | token 估算 | 确定、可测；腾讯的封顶项也是条数、字符预算、超时 |
-| D-11 | 全 POST RPC + 统一信封 + 大写错误枚举 | REST 资源路由 | 照腾讯面板 API；路由退化成查表，hub 不需要框架 |
+| D-08 | **MCP 是 P1 运行面主通道**：hub 出 `/mcp`，客户端用 `ck` 提供 stdio MCP + 会话开始 hook；宿主侧只是配置条目。原生插件（A2）与 Proxy（A3）都是 P3 可选 | 每个宿主写一套插件；全面走 LLM 流量代理 | dsh 是 DeepSeek Harness，不是自家 harness，宿主数量不可控。MCP + hook + 原生 skill 目录是各宿主的公共交集，一套实现覆盖全部。流量代理要实现协议直通、SSE、代理内工具循环，且成为全部 LLM 流量与模型密钥的单点，每接一个客户端维护成本极高 |
+| D-09 | `atom` 记忆按需工具检索，不逐轮自动注入 | 每轮按用户消息召回并注入 | 每轮动态改写上文会破坏上游模型的 KV cache；注入只在会话开始做一次 |
+| D-10 | 预算用字符数 | token 估算 | 确定、可测、与模型分词器无关；配合条数、字节上限与超时做硬封顶 |
+| D-11 | 全 POST RPC + 统一信封 + 大写错误枚举 | REST 资源路由 | 路由退化成动作查表，hub 不需要 Web 框架，客户端错误分支统一 |
 | D-12 | 检索 = FTS5 trigram，少于 3 字符的词 LIKE 兜底；向量后置 | 一开始就上向量 | 本机实测 trigram 对中英文可用、2 字中文词需兜底；向量要新依赖与 embedding 通道 |
 | D-13 | skill 平铺物化到**宿主自己的用户级 skill 目录** + 标记文件 | 按团队 / 层级嵌套；物化到自定义目录 | 宿主只下探一层，且各家发现根不同：dsh / Codex / Gemini 用 `~/.agents/skills/`，Claude Code 用 `~/.claude/skills/`。用宿主自己的根才能吃到热加载，不必改宿主的 skill 配置 |
-| D-14 | id 一律服务端生成，不取自标题或文件名 | 标题转 slug | 消除中文 id 与白名单冲突、路径穿越 |
+| D-14 | id 一律服务端生成，不源自标题或文件名 | 标题转 slug | 消除中文 id 与白名单冲突、路径穿越 |
 | D-15 | hub 自身代码零第三方运行时依赖（`node:http` + `node:sqlite`）；唯一例外是 `packages/mcp` 引官方 MCP server SDK | Hono + zod；自己手写 MCP 协议 | 动作约 50 个，查表 + 手写校验足够。但 MCP 协议已到 2026-07-28 版本，手写 JSON-RPC + 传输层是在维护协议实现，得不偿失；SDK 只关在一个包里 |
-| D-16 | 单进程单端口：API + `/mcp` + panel + `/dl` | 腾讯式多服务多端口 | 团队规模用不上拆分；无跨域；`ck` 的分发包由同一个服务出，版本天然配套 |
+| D-16 | 单进程单端口：API + `/mcp` + panel + `/dl` | 拆多服务多端口 | 团队规模用不上拆分；无跨域；`ck` 的分发包由同一个服务出，版本天然配套 |
 | D-17 | 三种基线投递方式（hook / `instructions` / `tool`），文本同源（`loadout/resolve`）；每个宿主只启用一种完整投递，`brief` 可与 hook 共存 | 每宿主各写一套注入逻辑 | 文本与预算只在 hub 算一次；宿主差异变成数据（`agents/<host>/host.json`） |
 | D-18 | MCP 面用官方 server SDK，工具定义只写一次，对 `Rpc` 接口编程 | 手写协议；只为 hub 实现 | hub 的 `/mcp` 与 `ck mcp` 共用同一份工具定义，A0 与 A1 的契约必然一致 |
 | D-19 | `ck` 是宿主侧唯一可执行文件（Node ≥ 20，自包含 tarball，由 hub 的 `/dl` 分发） | 每宿主一个二进制；让用户自己 clone 仓库 | 一份代码覆盖全部宿主；升级只换一个包；key 与缓存集中在一处管理 |
@@ -55,29 +54,27 @@
 | D-23 | 预算分两层：字符数 `budget_chars`（默认 12,000）+ 字节数 `max_bytes`（A1 下按宿主声明，dsh 24,000）；Claude Code 的 hook 预算 8,000 字符；`brief` ≤ 1,500 字符 | 只按字符；只按 token | dsh 的 `instructions` 上限是 32,768 UTF-8 字节，全中文下字符数与字节数差 3 倍；Claude Code 的 hook 输出超 10,000 字符会被改存文件，注入失效。两者都必须按宿主分开定 |
 | D-24 | skill 名字的唯一性按 `(team, type, owner, name)` 计；提升可见性时在同一事务里校验团队内同类资产不重名 | 团队内全局唯一 | 多人各自导入同名私有 skill 是常态；团队级唯一会让第二个人连私有保存都失败，还会泄露"这个名字已被别人占用" |
 
-## 3. 取自腾讯的清单
+## 3. 核心架构取舍清单
 
-| 腾讯的做法 | 取舍 | 说明 |
+| 设计议题 | 取舍 | 说明 |
 | --- | --- | --- |
-| 统一记忆资产：Chat Memory / Skill / Wiki / CodeGraph，带 Owner、版本、状态、可见性、用量、Agent 绑定 | 取 | P1 做 memory + skill |
-| 可见性 `private / team / restricted / agent` | 取 | set-visibility 里的 `task` 不取 |
-| 角色：System Admin、团队 Admin / Member，Owner 自管 | 取 | |
-| 新 Chat Memory / Skill 默认 private，共享是显式动作 | 取 | 并在共享上加审批（D-05） |
-| Agent Loadout = Fixed Binding + ACL；绑定带优先级与使用方式 | 取 | `priority` + `injection_mode` |
-| 团队默认 Agent 模板，拷贝给新成员的默认 Agent | 取 | 另加显式下发 |
-| L0–L3 分层 | 取语义 | `layer` 字段；自动抽取放 P3 |
-| 检索 BM25 + 向量 + RRF；按条数、字符预算、超时封顶 | 部分取 | P1：BM25 + 封顶（条数、字符、字节）；向量与 RRF 在 P3 |
-| Proxy 流水线（auth → sessionInit → injection → rateLimit → forward → extract → report）与注入策略 | 只取策略 | 注入时机与会话级快照取；Proxy 本体不取（D-08） |
-| 面板 API 约定：全 POST、信封、大写错误枚举 | 取 | |
-| meta 动作集：user / user-key / team / team-member / agent / asset / acl / auth | 取子集 | task、task-agent、participation-log、instance-quota 不取 |
-| 六个玩法：Team Up / Asset Library / Agent Loadout / Knowledge Workshop / Access Control / Asset Usage Analytics | 取五个 | Knowledge Workshop 在 P4 |
-| 一体化镜像（Panel 8125 + KS 8424 同容器） | 取形态 | 我们单端口 |
-| `agents/<宿主>` 每端一份接入（含 setup 脚本与 asset-import） | 取形态 | 我们每端一份 `host.json` + 模板 + 手册；统一由 `ck setup` 落地 |
-| MemoryKnowledge 对外暴露 MCP（`/v3/tools/list` + `/v3/tools/call`） | 取思路，升级形态 | 直接用标准 MCP（Streamable HTTP），不走私有工具 RPC；工具集仍是同一套 |
-| MemoryKnowledge（Wiki + CodeGraph） | P4 | |
-| chat-memory 借用（allocate，上限 2） | 不取 | 没有对应需求 |
-| 多实例与配额（`meta/instances`、instance-quota） | 不取 | 单 hub |
-| Python SDK | 不取 | |
+| 统一记忆资产：`memory` / `skill` / `wiki` / `codegraph`，带 Owner、版本、状态、可见性、用量、Agent 绑定 | 采用 | 一套数据模型覆盖全类型；P1 做 memory + skill，P4 放行 wiki + codegraph |
+| 可见性四档：`private / team / restricted / agent` | 采用 | 不引入 `task` 任务域 |
+| 角色：System Admin、团队 Admin / Member，Owner 自管 | 采用 | 权限谓词统一收口于 `access.ts` |
+| 新建资产默认 `private`，共享是显式动作 | 采用 | 在提升可见性上叠加团队审批策略（D-05） |
+| Agent 配装 = 固定绑定（及可选自动调度）+ ACL；绑定带优先级与送法 | 采用 | `priority` + `injection_mode` + `pin_version` |
+| 团队默认 Agent 模板，新成员首次接入自动拷贝 | 采用 | 补显式 `loadout/sync-template` 下发动作 |
+| 记忆分层（核心 / 画像 / 原子 / 原始会话） | 采用 | 资产层落在 `layer` 字段，原始会话走 `session/report` 抽取落草稿 |
+| 混合检索（BM25 + 向量 + RRF）与多维封顶（条数、字符、字节、超时） | 分阶段采用 | P1 先做 FTS5 + 封顶；P3/P6 落地 `sqlite-vec` + RRF 双路混合检索 |
+| LLM 流量代理（Proxy）与会话级注入策略 | 只取注入策略 | 会话级快照与按需工具检索采用；默认不做 LLM 流量代理（D-08） |
+| RPC 协议约定：全 POST、统一信封、大写错误枚举 | 采用 | 简化服务端路由与多端错误处理 |
+| 组织与治理域动作：user / user-key / team / team-member / agent / asset / acl / auth / review / audit | 采用 | 不引入 task、participation-log、instance-quota |
+| 控制台模块布局 | 采用 | 资产库、配装、团队、访问控制、用量，叠加审批、审计、收件箱、记忆空间、自进化与模型 |
+| 一体化交付形态（单进程单端口托管后端 + 控制台 + `/dl`） | 采用 | 单容器单端口，零跨域 |
+| `agents/<host>` 数据驱动多宿主目录（声明 + 模板 + 导入扫描） | 采用 | 统一由 `ck setup` / `ck import` 消费，零宿主代码分支 |
+| 标准 MCP 运行面（Streamable HTTP + stdio） | 采用 | 直接使用标准 MCP 协议，工具面与 `/api/v1` 同源 |
+| Wiki / CodeGraph 知识工坊 | P4 分阶段 | P4-1 已放行存取检索，`/workshop` 专属视图按需演进 |
+| 记忆借用配额、多实例配额管理、Python SDK | 不做 | 聚焦单 Hub TypeScript 全栈极简交付 |
 
 ## 4. demo 教训 → 新设计如何处理
 
@@ -107,7 +104,7 @@
 | 编号 | 事项 | 结论 |
 | --- | --- | --- |
 | O-1 | hub 的 Node 下限 | 按推荐：**24**（`node:sqlite` + FTS5 trigram 本机 v24.9.0 实测）。`ck` 侧仍只要求 Node ≥ 20 |
-| O-2 | panel 依赖清单：`react`、`react-dom`、`vite`、`typescript`、`diff`；是否跟腾讯的 Tailwind 与 Zustand | 按推荐：**只引这五个**；样式跟现有设计系统，状态用 React 自带 |
+| O-2 | panel 依赖清单：`react`、`react-dom`、`vite`、`typescript`、`diff`；是否引入 Tailwind 与 Zustand | 按推荐：**只引这五个**；样式走组件库变量与语义 CSS，状态用 React 自带 |
 | O-3 | `review_mode` 与 `allow_self_approve` 的默认值 | 按推荐：`share` + 允许自批；对安全敏感的团队可调 `all` |
 
 默认实现（Yorker 授权按判断决定）：
@@ -122,7 +119,7 @@
 | O-9 | P3 存储与向量检索的分档方案 | **2026-11-16 研究后按最优修订拍板（LY 授权，O-43），原文缩减**：~~两套都实现，seam 适配~~→SQLite 单实现 + **sqlite-vec（v0.1.9）**向量档；Postgres/pgvector 双实现降为**远期可选**（实测 `Db = DatabaseSync` 贯穿全链路、零抽象层，双实现的成本是实打实的而千级向量规模收益为零）；~~SQLite→Postgres 迁移工具是本项范围~~→改为**导出/导入 JSON 快照**（真出现多实例/大库需求再立 PG 规格）。其余按研究建议：embedding 通道取 **A 外置 worker**（hub 零 LLM，与 O-7 同一原则）、阶段一**整条资产一个向量**不分块、RRF k=60 + KNN overfetch 4×、embedding 缺失自动退化纯 FTS。可行性本机实测过（Windows + Node 24.9 + node:sqlite + v0.1.9，vec0/落盘重开/CAST 坑），详见 [vector-search.md](vector-search.md)——本文档即当初"开工前先研究验证"要求的交付物。原方向行存档：主库做 SQLite 与 Postgres 两个驱动（同 `db.ts` 隔离手法），向量做 `sqlite-vec` 与 `pgvector` 两实现；部署档只切配置、不切代码——该方向保留为 PG 档远期落地时的参考 |
 | O-10 | 过期语义与 `acl/list` 权限口径（P1 step5 实现冲突，已拍 A） | 过期只挂 `RESOLVE_WHERE_SQL`（检索 / 配装不可见），不进 `canRead`——Owner 可读可续期；`acl/list` 放宽为有 `read` 权限即可列。stale 裁决后 `proposed` 版本行保留编号不落库；同资产同类 `pending` 只留最新，旧置 `withdrawn` |
 | O-11 | 宿主覆盖范围（2026-11-12 拍） | P1 参考宿主三个：dsh + **cinlan-harness** + Claude Code（cinlan-harness 复用 dsh 机制，模板变体，成本≈0，且自家源码在手将来升 A2 最便宜）。P2：Codex、Gemini CLI、OpenCode（先 spike）、Hermes（先调研再排档）。CodeBuddy / WorkBuddy / OpenClaw / Pi / Cursor 暂不排期，按需走 [hosts.md](hosts.md) §7 六问 |
-| O-12 | panel UI 组件库（2026-11-12 拍） | **保留 React，用 TDesign React**——腾讯自家设计系统，「参考腾讯管理后台」的观感最贴近；备选 antd（生态更大）。element-plus 是 Vue 栈，弃用。O-2 的依赖清单在 P2 开工时补加 `tdesign-react`（及其图标包）；组件库之外仍按 O-2 只引必要依赖 |
+| O-12 | panel UI 组件库（2026-11-12 拍） | **保留 React，用 TDesign React**——组件体系完整、后台表格/抽屉/表单观感中性克制；备选 antd。element-plus 是 Vue 栈，弃用。O-2 的依赖清单在 P2 开工时补加 `tdesign-react`（及其图标包）；组件库之外仍按 O-2 只引必要依赖 |
 | O-13 | `agents/` 随 `ck` 产物的分发方式（2026-11-13 拍 A） | 构建时把 `agents/` 拷进 `packages/cli/agents/` 并加进 `files`——产物自包含、改动小；不做独立 workspace 包（B），也不在 P1 用「文档级等价」搪塞（C）。`hosts.md` §6「整个 agents/ 打进 ck 产物」按此落实 |
 | O-14 | P1 验收两处文档冲突（2026-11-13 拍） | ① T7 `system/integrity` 挪 P2——`api.md` 与 A.3 补件清单本就把 `system/*` 排在 P2，P1 T 表收回到 T8/T13 为止。② `data-model.md` §3 以 `canRead`/`canManage` 规则为准修矩阵：`canRead` 补 `canManage ⇒ canRead`（Admin 对 restricted 资产此前"能管不能读"是代码缺漏，实现要补）；矩阵「团队外 / agent」列改为「绑定即授权，不限成员身份」 |
 
@@ -169,9 +166,7 @@
 | O-43 | LY 授权的批量拍板（「要我拍的就用最优方案继续拍板」，2026-11-16） | 三组：① **O-7 自动沉淀**——通道 A' 客户端抽取 + 模型自报为主/手动保底（本表 O-7 行已改）；② **O-9 向量检索**——通道 A 外置 worker、PG 双实现降远期可选、迁移工具改 JSON 快照、整条资产不分块、RRF k=60 / overfetch 4×（本表 O-9 行已改，缩减了对原方向行的承诺）；③ **v2 范围**（deep-memory.md §4 三问）——只做 reflect 提议回路 + evidence trail + PII/secrets 规则预检三条，**reflect 产物进团队资产只走 update 提议**（人审裁决），graph 臂 / bank 隔离 / cross-encoder / decision model 维持不做，PII 预检可提前立项（零 LLM 依赖）。同时**确认 P2 复核队列按现状通过**：O-38（json 原地更新 + codex 信任表重算）、O-23 至 O-26（panel 样式/路由/重定向三偏差）、O-41 后补（侧栏三修 + 列表统一）、O-42（观察项五修）——维持已实现行为即最优解，复核关闭。Yorker 后续如另有意见仍按 §5 流程重开 |
 
 
-## 6. 事实来源与未验证项
-
-腾讯部分读自官方仓库 <https://github.com/TencentCloud/TencentDB-Agent-Memory>（文档站 <https://tencentcloud.github.io/TencentDB-Agent-Memory/>）：根 `README.md`、`agents/dsh/README.md`、`agents/adapter-agent-development.md`（7 类客户端、11 项能力）、`MemoryPanel/README.md` 与面板 API 文档、`MemoryProxy/README_CN.md`、`deploy/panel-knowledge-combined/README.md`、仓库目录树。
+## 6. 宿主事实来源与未验证项
 
 宿主部分：
 
@@ -201,8 +196,7 @@ P0 §A.1 验收实测（2026-11-12，Windows 11 / Node v24.9.0 / pnpm 10.33.0）
 - Codex CLI 的 `additionalContextLimit` 具体语义与默认上限（文档样例 5000 未实机对比）；`codex exec` 之外的 hook 触发差异（TUI / Desktop 路径未逐一验）。
 - Gemini CLI 的 `instructions` 长度限制（本适配走 `brief` + hook，不受影响）；`<hook_context>` 注入后模型对其中暗号/规则的实际遵循度 → 实机验收（§7 四项）补。
 - OpenCode 的接入细节：公开文档调研已完成（[hosts.md](hosts.md) §4.7），但本机未装、未实机验证——v1 `mcp` vs v2 `mcp.servers` 兼容、Code Mode 默认下工具可用性、`instructions` 上限、prompt hook 实际形状均标注待实机确认；适配前先装机补验。Cursor 仍全部未验证，[hosts.md](hosts.md) §3 相应单元格已标注。
-- ~~Hermes（Nous Research 开源 `hermes_agent`，**非腾讯系**）适配前置四拍~~ → 2026-11-13 全拍并落地 `agents/hermes/`：① 嵌套键用 `yamlcfg.ts` 行级结构化合并（不引 YAML 库，`mcp_servers`/`hooks` 两处并入一条 config.yaml 变更），不用 `hermes mcp add`（它只写 MCP，hook 与同意仍要手写同文件）；`skills.external_dirs` 不合并——skill 直接物化到 `~/.hermes/skills`。② 注入点 `pre_llm_call` 已定（`extra.is_first_turn` 门控、`{"context"}` 进 user 消息）。③ shell hook 同意代写 `shell-hooks-allowlist.json` 的 `{event, command}`（与 config.yaml 里命令行逐字符一致，`script_mtime_at_approval` 只是元数据），不启用 `hooks_auto_accept` 等全局豁免。④ home 用 `platforms.win32` 声明 `%LOCALAPPDATA%/hermes/...` + `expandHome` `%VAR%` 展开。剩余：实机验收（install.md §7 四项）。详见 [hosts.md](hosts.md) §4.6。2026-11-14 更正 ③：allowlist 的根是 `{"approvals": [...]}`，条目在 `approvals` 列表里（之前代写成顶层列表，hermes 读作不可读）；`script_mtime_at_approval` 不是纯元数据，hermes 拿它判「批准后脚本是否改过」（只告警，不拦执行），格式要与 hermes 自己写的同串。
-- 腾讯侧未通读的部分：MemoryCore v3 API、MemoryKnowledge README、`agents/README.md`、资产记录的完整字段与状态枚举、MemoryCore 的存储后端、是否存在审批流（已读文档中未见）。本方案不依赖这些。
+- ~~Hermes（`hermes_agent`）适配前置四拍~~ → 2026-11-13 全拍并落地 `agents/hermes/`：① 嵌套键用 `yamlcfg.ts` 行级结构化合并（不引 YAML 库，`mcp_servers`/`hooks` 两处并入一条 config.yaml 变更），不用 `hermes mcp add`（它只写 MCP，hook 与同意仍要手写同文件）；`skills.external_dirs` 不合并——skill 直接物化到 `~/.hermes/skills`。② 注入点 `pre_llm_call` 已定（`extra.is_first_turn` 门控、`{"context"}` 进 user 消息）。③ shell hook 同意代写 `shell-hooks-allowlist.json` 的 `{event, command}`（与 config.yaml 里命令行逐字符一致，`script_mtime_at_approval` 只是元数据），不启用 `hooks_auto_accept` 等全局豁免。④ home 用 `platforms.win32` 声明 `%LOCALAPPDATA%/hermes/...` + `expandHome` `%VAR%` 展开。剩余：实机验收（install.md §7 四项）。详见 [hosts.md](hosts.md) §4.6。2026-11-14 更正 ③：allowlist 的根是 `{"approvals": [...]}`，条目在 `approvals` 列表里（之前代写成顶层列表，hermes 读作不可读）；`script_mtime_at_approval` 不是纯元数据，hermes 拿它判「批准后脚本是否改过」（只告警，不拦执行），格式要与 hermes 自己写的同串。
 
 观察项（2026-11-17，e2e-gate E 段实跑发现，代码未动）：
 

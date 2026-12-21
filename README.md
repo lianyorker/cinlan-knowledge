@@ -2,7 +2,7 @@
 
 团队 Agent 的**记忆中枢（Memory Hub）**。记忆、技能、Wiki 和代码图统一登记为资产，按权限共享，再为指定 Agent 选择固定绑定。未绑定的可读资产仍可按需检索。
 
-参考 [TencentDB Agent Memory](https://github.com/TencentCloud/TencentDB-Agent-Memory) 的 Memory Hub。Hub、控制台、`ck` 与 MCP 工具已有实现。接入方式和能力取决于宿主，不要求绑定某一种客户端。
+自研单进程记忆中枢，覆盖 Hub、控制台、`ck` CLI 与 MCP 工具链。接入方式和能力取决于宿主，不要求绑定某一种客户端。
 
 ## 使用指南
 
@@ -59,16 +59,16 @@ node scripts/e2e-gate.mjs --sharing
 
 ## 六个概念
 
-| 概念 | 一句话 | 腾讯对应 |
-| --- | --- | --- |
-| User / User Key | 人与其访问密钥；key 只存摘要，可多把、可吊销 | user / user-key |
-| Team | 协作与授权边界；角色 Admin / Member | team / team-member |
-| Agent | 某人在某团队里的一个 Agent 实例（如 `cc-ly`），配装挂在它身上；可跨宿主复用同名 | agent |
-| Asset | 记忆资产：`memory` / `skill` / `wiki` / `codegraph`；Owner + 版本 + 状态 + 可见性 | 统一记忆资产 |
-| Loadout | 配装 = 固定绑定 + ACL：先按权限收窄，再按优先级与预算注入 | Agent Loadout |
-| Review | 提升可见性（共享）与他人提议修改时的审批单 | 我们加的治理层 |
+| 概念 | 一句话 |
+| --- | --- |
+| User / User Key | 人与其访问密钥；key 只存摘要，可多把、可吊销 |
+| Team | 协作与授权边界；角色 Admin / Member |
+| Agent | 某人在某团队里的一个 Agent 实例（如 `cc-ly`），配装挂在它身上；可跨宿主复用同名 |
+| Asset | 记忆资产：`memory` / `skill` / `wiki` / `codegraph`；Owner + 版本 + 状态 + 可见性 |
+| Loadout | 配装 = 固定绑定（及可选自动工作记忆调度）+ ACL：先按权限收窄，再按优先级与预算注入 |
+| Review | 提升可见性（共享）与他人提议修改时的审批单 |
 
-可见性四档（同腾讯）：`private`（仅 Owner）/ `team`（成员可读，Owner 与 Admin 管理）/ `restricted`（按 User / Role / Agent 精确授权）/ `agent`（定向配给某些 Agent）。新资产一律 `private`，共享是显式动作。
+可见性四档：`private`（仅 Owner）/ `team`（成员可读，Owner 与 Admin 管理）/ `restricted`（按 User / Role / Agent 精确授权）/ `agent`（定向配给某些 Agent）。新资产一律 `private`，共享是显式动作。
 
 ## 运行面：一套客户端，多种宿主
 
@@ -133,5 +133,5 @@ cinlan-knowledge/
 - [docs/api.md](docs/api.md) —— API 约定、MCP 端点、错误枚举、动作目录、关键请求示例
 - [docs/install.md](docs/install.md) —— hub 部署、`ck` 安装、各宿主接入、验收与排错
 - [docs/sop.md](docs/sop.md) —— 实现 SOP（分期任务 + 验收门）与运营 SOP
-- [docs/decisions.md](docs/decisions.md) —— 决策记录、取自腾讯的清单、demo 教训、已定与待定项、新依赖、未验证项
-- [docs/comparison.md](docs/comparison.md) —— 与腾讯 / MCP 记忆生态的对比
+- [docs/decisions.md](docs/decisions.md) —— 决策记录、核心架构取舍清单、demo 教训、已定与待定项、新依赖、未验证项
+- [docs/comparison.md](docs/comparison.md) —— 架构定位、能力边界与演进路线

@@ -4,25 +4,25 @@
 
 结论先行：**运行面主通道是 MCP**；读档靠宿主的"会话开始 hook"或 MCP `instructions`；本机能力（stdio MCP、hook、skill 物化、导入、写宿主配置）收在一个客户端 CLI `ck` 里。每个宿主的适配是 `agents/<host>/` 下的一份声明加几个配置模板，不写业务代码。
 
-## 1. 为什么不照搬腾讯的 Proxy
+## 1. 为什么不采用 LLM 流量代理（Proxy）作为默认方案
 
-腾讯靠 Memory Proxy 兼容多宿主：宿主把 LLM `baseURL` 指到代理，代理在流量里做注入与抽取。其 `agents/README.md` 写"目前适配了 7 类 AI Agent 客户端"；`agents/adapter-agent-development.md` 列出每接一个客户端要实现的 11 项能力、一份 20 步清单与"3–4 个工作日"的估时。
+在 LLM 流量路径上插入反向代理（让宿主把 `baseURL` 指向代理，由代理在请求里注入记忆并抽取对话）虽然能实现宿主零感知和全量对话采集，但工程代价很高：每个客户端都要维护独立的协议适配器、流式转发与请求分类逻辑，且代理会成为全部 LLM 流量与模型密钥的单点。
 
-| 腾讯 Proxy 每个客户端要做的 | 我们的对应 |
+| 流量代理方案每个客户端要做的 | 我们的对应（MCP + `ck`） |
 | --- | --- |
 | 路由与白名单、会话 ID 解析、请求分类（main / aux / headless）、用户文本提取、wire 字段回传 | 不需要：不在 LLM 流量路径上 |
 | 会话初始化表单（选 team → agent） | 配置期定一次：`--agent <team>/<name>` |
-| header 预选（`x-team-id` / `x-agent-id`） | `x-ck-agent` / `x-ck-agent-id` |
+| 请求头预选团队与 Agent | `x-ck-agent` / `x-ck-agent-id` |
 | 逐轮把资产注入 system | 会话级 baseline：hook 或 MCP `instructions`（[loadout.md](loadout.md) §4） |
-| `mem:` 命令拦截 | 五个工具 |
-| L0 归档与 skill 抽取 | P3：`SessionEnd` / `Stop` hook → `session/report` |
+| 专用命令拦截 | MCP 工具面（`knowledge_*`） |
+| 原始会话归档与抽取 | `knowledge_session_report` / 会话尾 hook → `session/report` |
 | 可观测 | hub 请求日志 + 用量 + 审计 |
 
-Proxy 换来的是宿主零感知与全量对话采集；代价是每个宿主一个协议适配器，全部 LLM 流量与模型密钥过一个单点。我们取它的**多宿主目标、setup 工具、本机资产导入**，不取 Proxy 本体，把它留作 A3 后手。
+因此我们将多宿主目标、一键 `setup` 工具与本机资产导入全部收进无代理的 `ck` 运行时，只把流量代理保留为 A3 后手（仅在既无 MCP 也无 hook 的宿主上启用）。
 
 ## 2. 接入等级
 
-等级用 A0–A3 编号（A = Adapter），与腾讯记忆分层的 L0–L3 无关。
+等级用 A0–A3 编号（A = Adapter），与记忆资产分层无关。
 
 | 等级 | 组成 | 得到什么 | 适用 |
 | --- | --- | --- | --- |
@@ -186,7 +186,7 @@ Codex 的 hook 条目已定稿（见 `agents/codex/`）：`~/.codex/hooks.json` 
 
 ### 4.6 Hermes（P2，已适配 `agents/hermes/`）
 
-这里说的 Hermes 是 **Nous Research 的开源 Hermes**（`nousresearch.com` 遥测域名可证；本地 `%LOCALAPPDATA%\hermes` 实装，Python 包 `hermes_agent`），**不是腾讯系 CLI**——§3 矩阵旧行的"腾讯系"假设已更正。home 解析：POSIX `~/.hermes`、Windows `%LOCALAPPDATA%\hermes`（无点前缀，`HERMES_HOME` 可覆盖）；ck 声明若写 `~/.hermes` 在 Windows 会指到错的目录，适配时需要 env 展开或按平台声明。
+这里说的 Hermes 是本地 `%LOCALAPPDATA%\hermes` 实装的 Python Agent CLI（`hermes_agent` 包）。home 解析：POSIX `~/.hermes`、Windows `%LOCALAPPDATA%\hermes`（无点前缀，`HERMES_HOME` 可覆盖）；ck 声明若写 `~/.hermes` 在 Windows 会指到错的目录，适配时需要 env 展开或按平台声明。
 
 `ck setup` 要动的三处都在同一个 `config.yaml`，且全是**嵌套键**（`mcp_servers` / `hooks` / `skills.external_dirs`）——ck 现有 YAML 能力是"尾部追加标记块"，追加第二个顶层 `mcp_servers:` 会造成重复键遮蔽（PyYAML 后者盖前者），所以接入前要补结构化 YAML 深合并，或者：
 
@@ -269,7 +269,7 @@ agents/
 
 ## 8. 本机资产导入（P2）
 
-做法取自腾讯的 `agents/asset-import.ts --source <host>`：新成员把已有积累带进来。
+通过 `ck import --source <host>` 扫描本机宿主的已有 skill 目录，让新成员把已有积累一键带入私有资产库：
 
 ```bash
 ck import --source claude-code            # 交互：列出候选 → 全部 / 部分 / 不导入
