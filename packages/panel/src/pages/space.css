@@ -10,11 +10,6 @@
 .sp-card header .sp-link + .sp-icon,.sp-card header .sp-link + .sp-cosmos-tools { margin-left:0; }
 .sp-cosmos-tools { display:inline-flex; align-items:center; gap:5px; min-width:0; }
 .sp-cosmos-tools .sp-icon { margin-left:0; }
-.sp-engine-switch { display:inline-flex; align-items:center; gap:2px; padding:2px; border-radius:8px; background:rgb(255 255 255 / 5%); border:1px solid rgb(156 142 255 / 22%); }
-.sp-engine-btn { border:0; background:transparent; color:#9faad1; border-radius:6px; padding:3px 8px; font-size:11.5px; line-height:1.35; cursor:pointer; white-space:nowrap; transition:background-color .16s ease, color .16s ease, box-shadow .16s ease; }
-.sp-engine-btn:hover { color:#f2f5ff; background:rgb(142 125 255 / 16%); }
-.sp-engine-btn[aria-pressed=true] { background:linear-gradient(135deg, rgb(123 77 255 / 55%), rgb(214 118 240 / 42%)); color:#ffffff; font-weight:580; box-shadow:0 0 12px rgb(138 100 255 / 35%), inset 0 1px 0 rgb(255 255 255 / 24%); }
-.sp-eng-short { display:none; }
 .sp-count { padding:1px 7px; font-weight:500; border-radius:6px; background:var(--ck-tint); color:var(--ck-muted); font-size:12px; }
 .sp-primary,.sp-icon,.sp-link,.sp-scale button { border-radius:8px; display:inline-flex; flex:none; align-items:center; justify-content:center; gap:6px; white-space:nowrap; }
 button.sp-primary { background:var(--ck-ink); color:var(--ck-card); padding:8px 13px; font:550 13px/1.6 var(--td-font-family); }
@@ -78,25 +73,21 @@ button.sp-link { padding:4px 3px; font-size:12.5px; }
 .sp-excerpt { display:-webkit-box; -webkit-line-clamp:6; -webkit-box-orient:vertical; line-height:1.85; white-space:pre-wrap; overflow-wrap:anywhere; overflow:hidden; margin:0; }
 .sp-receipt { padding:12px; border-radius:9px; background:var(--ck-tint); overflow-wrap:anywhere; font-size:13px; }
 
-/* ---------- 深空星云 × 3D 莫比乌斯环主题星图 ---------- */
+/* ---------- 统一 3D 立体旋涡星云记忆空间 ---------- */
 .space-atlas,.space-atlas-inner { display:flex; flex-direction:column; flex:1; min-width:0; }
-.space-atlas { background:#070811; border-color:color-mix(in srgb,#7b4dff 28%,var(--ck-line)); box-shadow:0 14px 40px rgb(8 10 28 / 22%); }
-html[data-theme="dark"] .space-atlas { background:#060710; border-color:#262b46; box-shadow:0 16px 46px rgb(0 0 0 / 50%); }
-.sp-cosmos-shell { container-type:inline-size; min-height:490px; color:#edf1ff; background:linear-gradient(180deg,rgb(12 14 30 / 94%) 0%,rgb(7 8 17 / 98%) 100%); }
-.sp-cosmos-shell header { padding:12px 16px 10px; border-bottom:1px solid rgb(148 134 255 / 14%); flex-wrap:wrap; row-gap:6px; }
+.space-atlas { background:#04020b; border-color:color-mix(in srgb,#7b4dff 24%,var(--ck-line)); box-shadow:0 16px 46px rgb(6 4 20 / 28%); }
+html[data-theme="dark"] .space-atlas { background:#04020b; border-color:#22203b; box-shadow:0 18px 52px rgb(0 0 0 / 56%); }
+.sp-cosmos-shell { container-type:inline-size; min-height:500px; color:#edf1ff; background:linear-gradient(180deg,rgb(8 6 20 / 96%) 0%,rgb(4 2 11 / 99%) 100%); }
+.sp-cosmos-shell header { padding:11px 16px 9px; border-bottom:1px solid rgb(148 134 255 / 11%); flex-wrap:wrap; row-gap:6px; }
 @container (width < 580px) {
-  .sp-cosmos-shell header { padding:10px 12px 8px; gap:6px; }
+  .sp-cosmos-shell header { padding:9px 12px 8px; gap:6px; }
   .sp-cosmos-shell header small,.sp-tool-rot { display:none; }
-  .sp-eng-full { display:none; }
-  .sp-eng-short { display:inline; }
-  .sp-engine-btn { padding:2px 6px; font-size:11px; }
   .sp-cosmos-tools { gap:3px; }
   .sp-cosmos-tools .sp-icon { width:26px; height:26px; }
 }
 @container (width < 370px) {
   .sp-cosmos-title { font-size:14px; gap:5px; }
   .sp-cosmos-title svg { width:14px; height:14px; }
-  .sp-engine-btn { padding:2px 5px; font-size:10.5px; }
   .sp-cosmos-tools .sp-icon { width:24px; height:24px; }
 }
 .sp-cosmos-title { display:inline-flex; align-items:center; gap:7px; color:#f4f6ff; white-space:nowrap; }
@@ -151,112 +142,116 @@ html[data-theme="dark"] .space-atlas { background:#060710; border-color:#262b46;
 .sp-cosmos-legend .lg-catalog { background:#8e7dff; box-shadow:0 0 0 2px #090d1f, 0 0 0 3.2px rgb(142 125 255 / 72%); }
 .sp-cosmos-legend .lg-pool { background:#8aa2d8; opacity:.75; }
 
+/* 极简星云主题微标：零厚重色块与硬边框，融入三维星云流光 */
 .sp-cosmos-topic {
   position:absolute;
   transform:translate(-50%,-50%) scale(var(--depth, 1));
   display:inline-flex;
   align-items:center;
   gap:5px;
-  max-width:152px;
-  padding:5px 10px;
+  max-width:136px;
+  padding:2px 6px;
   border-radius:999px;
-  background:color-mix(in srgb,#0d132c 78%,var(--cosmos));
-  color:#f5f7ff;
-  font-size:12.5px;
-  font-weight:560;
+  background:rgb(6 4 18 / 26%);
+  color:rgb(238 242 255 / 88%);
+  font-size:11.5px;
+  font-weight:520;
+  letter-spacing:.01em;
   line-height:1.25;
-  border:1px solid color-mix(in srgb,var(--cosmos) calc(36% + var(--mass,.5) * 34%),rgb(255 255 255 / 14%));
-  box-shadow:
-    0 0 calc(12px + var(--mass,.5) * 18px) color-mix(in srgb,var(--cosmos) calc(18% + var(--mass,.5) * 24%),transparent),
-    inset 0 1px 0 rgb(255 255 255 / 18%);
-  backdrop-filter:blur(8px);
+  border:none;
+  text-shadow:0 1px 10px rgb(3 2 12 / 96%), 0 0 14px color-mix(in srgb,var(--cosmos) 68%,transparent);
+  opacity:var(--fade, .82);
   z-index:2;
-  transition:border-color .18s ease, box-shadow .18s ease, transform .18s ease, background-color .18s ease;
+  transition:opacity .18s ease, color .18s ease, background-color .18s ease, text-shadow .18s ease;
 }
-.sp-cosmos-topic svg { color:var(--cosmos); width:12.5px; height:12.5px; flex:none; filter:drop-shadow(0 0 4px var(--cosmos)); }
+.sp-cosmos-topic span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sp-topic-pin {
+  width:5px;
+  height:5px;
+  border-radius:50%;
+  flex:none;
+  background:var(--cosmos);
+  box-shadow:0 0 8px var(--cosmos), 0 0 3px #ffffff;
+}
 .sp-cosmos-topic b {
   flex:none;
-  font-size:11px;
-  font-weight:650;
-  color:#ffffff;
-  background:color-mix(in srgb,var(--cosmos) 34%,rgb(12 18 42 / 75%));
-  padding:1px 6px;
-  border-radius:999px;
-  line-height:1.3;
+  font-size:10px;
+  font-weight:600;
+  color:color-mix(in srgb,var(--cosmos) 55%,#ffffff);
+  opacity:.82;
 }
-.sp-cosmos-topic:hover,.sp-cosmos-topic:focus-visible {
+.sp-cosmos-topic:is(:hover,:focus-visible,[data-active=true]) {
   z-index:4;
-  border-color:#ffffff;
-  background:color-mix(in srgb,#151e45 72%,var(--cosmos));
-  box-shadow:
-    0 0 26px color-mix(in srgb,var(--cosmos) 64%,transparent),
-    inset 0 1px 0 rgb(255 255 255 / 32%);
-  transform:translate(-50%,-50%) scale(calc(var(--depth, 1) * 1.07));
+  opacity:1;
+  color:#ffffff;
+  background:rgb(10 8 28 / 62%);
+  backdrop-filter:blur(6px);
+  text-shadow:0 0 12px var(--cosmos), 0 0 22px color-mix(in srgb,var(--cosmos) 75%,transparent);
 }
 
+/* 透明记忆星粒命中区：视觉由 WebGL2 三维 HDR 星粒着色器直接呈现，悬停/选中时浮现极细星环 */
 .sp-cosmos-star {
   position:absolute;
-  width:24px;
-  height:24px;
+  width:22px;
+  height:22px;
   border-radius:50%;
   display:grid;
   place-items:center;
   transform:translate(-50%,-50%);
-  z-index:3;
+  background:transparent;
+  border:none;
+  padding:0;
+  z-index:5;
 }
 .sp-cosmos-star span {
-  width:calc(8.5px + var(--heat, .5) * 3px);
-  height:calc(8.5px + var(--heat, .5) * 3px);
+  width:18px;
+  height:18px;
   border-radius:50%;
-  background:radial-gradient(circle at 35% 35%, #ffffff 0%, var(--cosmos) 58%, color-mix(in srgb,var(--cosmos) 80%,#000) 100%);
-  border:1px solid rgb(255 255 255 / 66%);
-  opacity:calc(.68 + var(--heat, .5) * .32);
-  box-shadow:
-    0 0 calc(6px + var(--heat, .5) * 8px) var(--cosmos),
-    0 0 14px color-mix(in srgb,var(--cosmos) 45%,transparent);
-  transform:scale(var(--depth, 1));
-  transition:transform .16s ease;
-}
-.sp-cosmos-star[data-tier=direct] span {
-  width:13px;
-  height:13px;
-  opacity:1;
-  background:radial-gradient(circle at 38% 38%, #ffffff 18%, color-mix(in srgb,var(--cosmos) 70%,#fff) 64%, var(--cosmos) 100%);
-  border:1.5px solid #ffffff;
-  box-shadow:
-    0 0 10px #ffffff,
-    0 0 20px var(--cosmos);
-}
-.sp-cosmos-star[data-tier=catalog] span {
-  width:11.5px;
-  height:11.5px;
-  opacity:.95;
-  box-shadow:
-    0 0 0 2px rgb(9 13 31 / 85%),
-    0 0 0 3.5px color-mix(in srgb,var(--cosmos) 82%,#fff),
-    0 0 14px var(--cosmos);
-}
-.sp-cosmos-star[data-tier=warn] span {
-  background:radial-gradient(circle at 35% 35%, #fff7e6 0%, #ffa448 60%, #d95b16 100%);
-  border-color:#ffe0b2;
-  opacity:1;
-  box-shadow:0 0 12px #ffa448, 0 0 22px rgb(255 130 40 / 60%);
+  background:transparent;
+  border:1px solid transparent;
+  opacity:0;
+  transform:scale(.68);
+  transition:opacity .16s ease, transform .18s ease, border-color .16s ease, box-shadow .16s ease;
 }
 .sp-cosmos-star[data-linked=true] span {
-  opacity:1;
-  transform:scale(calc(var(--depth, 1) * 1.3));
-  box-shadow:0 0 12px #ffffff, 0 0 22px var(--cosmos);
+  opacity:.72;
+  border-color:color-mix(in srgb,var(--cosmos) 70%,#ffffff);
+  transform:scale(.95);
+  box-shadow:0 0 12px color-mix(in srgb,var(--cosmos) 60%,transparent);
 }
-.sp-cosmos-star:is([aria-pressed=true],:hover,:focus-visible) { z-index:5; }
+.sp-cosmos-star:is([aria-pressed=true],:hover,:focus-visible) { z-index:7; }
 .sp-cosmos-star:is([aria-pressed=true],:hover,:focus-visible) span {
   opacity:1;
-  transform:scale(calc(var(--depth, 1) * 1.48));
-  outline:2px solid #ffffff;
-  outline-offset:2px;
+  transform:scale(1.12);
+  border-color:rgb(255 255 255 / 88%);
   box-shadow:
-    0 0 14px #ffffff,
-    0 0 26px var(--cosmos);
+    0 0 10px rgb(255 255 255 / 65%),
+    0 0 22px var(--cosmos),
+    inset 0 0 8px color-mix(in srgb,var(--cosmos) 50%,transparent);
 }
+
+/* 悬停星粒的轻量玻璃浮标（直接跟随星粒三维投影坐标） */
+.sp-star-tip {
+  position:absolute;
+  z-index:8;
+  transform:translate(-50%, calc(-100% - 16px));
+  max-width:min(248px, 68vw);
+  padding:8px 11px;
+  border-radius:10px;
+  background:rgb(8 6 22 / 84%);
+  border:1px solid rgb(172 158 255 / 26%);
+  box-shadow:0 10px 28px rgb(0 0 0 / 55%);
+  backdrop-filter:blur(10px);
+  color:#f3f5ff;
+  pointer-events:none;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.sp-star-tip-head { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.sp-star-tip-head small { color:#9da8cc; font-size:10.5px; }
+.sp-star-tip strong { font-size:12.5px; font-weight:600; line-height:1.35; overflow-wrap:anywhere; }
+.sp-star-tip p { margin:0; font-size:11px; line-height:1.45; color:#bac4e6; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 
 .sp-cosmos-shell footer { padding:9px 16px 12px; border-top:1px solid rgb(138 154 255 / 12%); }
 .sp-map-caption { min-width:0; overflow-wrap:anywhere; }
@@ -322,15 +317,11 @@ html[data-theme="dark"] .space-atlas { background:#060710; border-color:#262b46;
   .ck-space [data-slot=tabs-trigger] { flex:1; padding-inline:3px; }
   .sp-cosmos-shell { min-height:420px; }
   .space-sky.sp-cosmos-sky { height:380px; min-height:340px; }
-  .sp-cosmos-topic { padding:4px 7px; font-size:11.5px; max-width:112px; gap:4px; }
-  .sp-cosmos-topic svg { display:none; }
+  .sp-cosmos-topic { padding:1px 5px; font-size:10.5px; max-width:96px; gap:3px; }
   .sp-cosmos-star { width:20px; height:20px; }
-  .sp-cosmos-star span { width:9px; height:9px; }
-  .sp-cosmos-shell header { padding:10px 10px 8px; gap:4px; }
+  .sp-cosmos-star span { width:16px; height:16px; }
+  .sp-cosmos-shell header { padding:9px 10px 8px; gap:4px; }
   .sp-cosmos-shell header small,.sp-tool-rot { display:none; }
-  .sp-eng-full { display:none; }
-  .sp-eng-short { display:inline; }
-  .sp-engine-btn { padding:2px 6px; font-size:11px; }
   .sp-cosmos-tools { gap:2px; }
   .sp-cosmos-tools .sp-icon { width:26px; height:26px; }
   .sp-cosmos-shell footer { padding:7px 12px 10px; }
