@@ -8,6 +8,7 @@ import {
   createUser,
   createUserKey,
   ensureVec0,
+  evolutionTick,
   openDatabase,
 } from "@cinlan/knowledge-core";
 import { createHubServer, SERVER_VERSION } from "./server.js";
@@ -96,6 +97,20 @@ async function serve(argv: string[]): Promise<void> {
       }
     }, hours * 3600_000);
   }
+  // 自进化闭环（v1）：配置了 evolution.every 才开定时 tick（自动采纳带实证草稿 + 归档陈旧草稿）
+  let evolutionTimer: ReturnType<typeof setInterval> | null = null;
+  if (config.evolution !== undefined) {
+    const evo = config.evolution;
+    const hours = Number(evo.every.slice(0, -1));
+    evolutionTimer = setInterval(() => {
+      try {
+        const out = evolutionTick(db, { adoptAfterHours: evo.adoptAfterHours, archiveAfterDays: evo.archiveAfterDays });
+        process.stderr.write(JSON.stringify({ level: "info", msg: "evolution tick", ...out }) + "\n");
+      } catch (err) {
+        process.stderr.write(JSON.stringify({ level: "error", msg: "evolution tick failed", error: (err as Error).message }) + "\n");
+      }
+    }, hours * 3600_000);
+  }
   const server = createHubServer({ db, config, panelDir: PANEL_DIR });
   if (!existsSync(join(PANEL_DIR, "index.html"))) {
     process.stderr.write(
@@ -120,6 +135,7 @@ async function serve(argv: string[]): Promise<void> {
   });
   const shutdown = () => {
     if (backupTimer !== null) clearInterval(backupTimer);
+    if (evolutionTimer !== null) clearInterval(evolutionTimer);
     server.close(() => {
       closeDatabase(db);
       process.exit(0);

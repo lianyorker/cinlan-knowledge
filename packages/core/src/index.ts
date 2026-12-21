@@ -18,3 +18,4 @@ export * from "./embedding.js";
 export * from "./inbox.js";
 export * from "./capture.js";
 export * from "./pii.js";
+export * from "./evolution.js";

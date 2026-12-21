@@ -808,6 +808,15 @@ register("audit/list", (ctx, body) => core.listAudit(ctx.db, ctx.user, body));
 register("system/stats", (ctx) => core.systemStats(ctx.db, ctx.user));
 register("system/integrity", (ctx) => core.checkIntegrity(ctx.db, ctx.user));
 
+// 自进化闭环（v1）：自动采纳带实证的草稿 + 归档无实证的陈旧草稿。
+// SA 手动触发；hub 定时器（config.evolution）走 core 直调，不经过 HTTP。
+register("evolution/tick", (ctx, body) => {
+  rejectUnknownKeys(body, ["adopt_after_hours", "archive_after_days"]);
+  const adoptAfterHours = optNumber(body, "adopt_after_hours") ?? 24;
+  const archiveAfterDays = optNumber(body, "archive_after_days") ?? 14;
+  return core.evolutionTickAsAdmin(ctx.db, ctx.user, { adoptAfterHours, archiveAfterDays });
+});
+
 // VACUUM 不能在事务里跑，所以不经 write()：先出备份，再单独记一条审计。
 // 落点固定在 <dataDir>/backups/，请求体里不收路径。
 register("system/backup", (ctx) => {

@@ -20,6 +20,9 @@ export interface HubConfig {
   /** P5（optimization-analysis §1.4）：自动备份。interval 格式 `every: 24h`（小时为单位）；
    *  不写则不自动备份（历史行为）。备份落 `<dataDir>/backups/`。 */
   backup?: { every: string };
+  /** 自进化闭环（v1）：定时自动采纳带实证的草稿 + 归档无实证的陈旧草稿。
+   *  every 格式 `Nh`（小时）；不写则不自动跑（历史行为）。 */
+  evolution?: { every: string; adoptAfterHours: number; archiveAfterDays: number };
 }
 
 export interface ConfigLoadResult {
@@ -118,6 +121,33 @@ export function loadConfig(file: string): ConfigLoadResult {
     }
   }
 
+  let evolution: { every: string; adoptAfterHours: number; archiveAfterDays: number } | undefined;
+  if (src.evolution !== undefined) {
+    const given = src.evolution as Record<string, unknown> | null;
+    if (given === null || typeof given !== "object" || Array.isArray(given)) {
+      problems.push("evolution: object { every, adopt_after_hours?, archive_after_days? }");
+    } else {
+      const every = given.every;
+      if (typeof every !== "string" || !/^\d+h$/.test(every)) {
+        problems.push("evolution.every: \"Nh\" format (e.g. \"6h\")");
+      } else {
+        const hours = Number(every.slice(0, -1));
+        if (hours < 1 || hours > 8760) problems.push("evolution.every: 1..8760 hours");
+        else {
+          const adoptAfterHours = given.adopt_after_hours === undefined ? 24 : given.adopt_after_hours;
+          const archiveAfterDays = given.archive_after_days === undefined ? 14 : given.archive_after_days;
+          const validAdopt = typeof adoptAfterHours === "number" && Number.isInteger(adoptAfterHours) && adoptAfterHours >= 1;
+          const validArchive = typeof archiveAfterDays === "number" && Number.isInteger(archiveAfterDays) && archiveAfterDays >= 1;
+          if (!validAdopt) problems.push("evolution.adopt_after_hours: positive integer");
+          if (!validArchive) problems.push("evolution.archive_after_days: positive integer");
+          if (validAdopt && validArchive) {
+            evolution = { every, adoptAfterHours, archiveAfterDays };
+          }
+        }
+      }
+    }
+  }
+
   if (problems.length > 0) return { config: null, problems };
 
   return {
@@ -128,6 +158,7 @@ export function loadConfig(file: string): ConfigLoadResult {
       log: { level: level as HubConfig["log"]["level"] },
       ...(embedding ? { embedding } : {}),
       ...(backup ? { backup } : {}),
+      ...(evolution ? { evolution } : {}),
     },
     problems: [],
   };

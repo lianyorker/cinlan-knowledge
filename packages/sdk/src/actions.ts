@@ -566,6 +566,12 @@ export interface RpcActions {
     req: { asset_id: Id; visibility?: Visibility; note?: string; acl?: AclEntry[]; snapshot?: string };
     res: { asset_id: Id; status: AssetStatus; visibility: Visibility; review_id: Id | null };
   };
+  /** 自进化闭环（v1）：自动采纳带实证标记的草稿（draft→active，仍 private）+ 归档无实证的陈旧草稿。
+   *  SA 手动触发或 hub 定时器（config.evolution）调用；每步写 audit 留痕。 */
+  "evolution/tick": {
+    req: { adopt_after_hours?: number; archive_after_days?: number };
+    res: { scanned: number; adopted: Id[]; archived: Id[] };
+  };
 }
 
 export type ActionName = keyof RpcActions;
