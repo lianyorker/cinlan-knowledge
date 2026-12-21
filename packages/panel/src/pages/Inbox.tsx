@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Button, Input, Popconfirm, Select, Table, MessagePlugin } from "tdesign-react";
+import { Button, Input, Popconfirm, Select, Table, Textarea, MessagePlugin } from "tdesign-react";
+import { Sparkles } from "lucide-react";
+import type { ExtractedCandidate } from "@cinlan/knowledge-sdk";
 import { useDrafts } from "../app/drafts.js";
 import { buildPath, useApp, useNavigate } from "../app/context.js";
 import { isTeamAdmin } from "../lib/roles.js";
@@ -42,13 +44,23 @@ export function InboxPage() {
 
 function DraftQueue({ conflicts }: { conflicts: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
   const state = useDrafts();
   const rows = conflicts ? state.items.filter((item) => item.conflict) : state.items;
   const emptyTitle = conflicts ? "暂无待核对的冲突" : "收件箱是空的";
 
   return (
     <>
-      <PageHeader title={DRAFT_TITLE} description={DRAFT_HINT} />
+      <PageHeader
+        title={DRAFT_TITLE}
+        description={DRAFT_HINT}
+        actions={
+          <Button variant="outline" onClick={() => setExtracting(true)}>
+            <Sparkles size={14} style={{ marginRight: 5 }} />
+            从对话提炼草稿
+          </Button>
+        }
+      />
       {state.loading ? <LoadingState /> : null}
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : null}
 
@@ -94,7 +106,101 @@ function DraftQueue({ conflicts }: { conflicts: boolean }) {
           state.reload();
         }}
       />}
+      {extracting && (
+        <ExtractDrawer
+          onClose={() => setExtracting(false)}
+          onDone={() => {
+            setExtracting(false);
+            state.reload();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function ExtractDrawer(props: { onClose(): void; onDone(): void }) {
+  const app = useApp();
+  const [transcript, setTranscript] = useState("");
+  const [busy, setBusy] = useState<"preview" | "save" | null>(null);
+  const [mode, setMode] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<ExtractedCandidate[]>([]);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  const runExtract = async (save: boolean) => {
+    if (!app.currentTeam) {
+      MessagePlugin.warning("请先选择当前团队");
+      return;
+    }
+    if (transcript.trim().length < 16) {
+      MessagePlugin.warning("请粘贴至少 16 字的对话、排障或会议记录");
+      return;
+    }
+    setBusy(save ? "save" : "preview");
+    setError(null);
+    try {
+      const res = await app.call("session/extract", {
+        team: app.currentTeam,
+        transcript: transcript.trim(),
+        save_drafts: save,
+      });
+      setMode(res.mode === "llm" ? `LLM · ${res.model}` : "规则分段提炼");
+      setCandidates(res.candidates);
+      if (save) {
+        MessagePlugin.success(`已提炼并写入 ${res.created_draft_ids.length} 条草稿到收件箱${res.skipped ? `（跳过重复 ${res.skipped} 条）` : ""}`);
+        props.onDone();
+      } else if (res.candidates.length === 0) {
+        MessagePlugin.info("未发现值得长期沉淀的独立知识点");
+      }
+    } catch (err) {
+      setError(toApiError(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <WorkDrawer context="收件箱 · 自动沉淀" title="从原始对话记录提炼记忆草稿" onClose={props.onClose}>
+      <div className="ck-drawer-body" style={{ display: "grid", gap: 14 }}>
+        <p className="ck-muted" style={{ margin: 0 }}>
+          粘贴一段排障过程、会议纪要或 Agent 会话日志；大脑会自动抽取可独立复用的原子知识，并做敏感凭据与相似记忆预检，最终落为仅自己可见的私有草稿。
+        </p>
+        {error && <ErrorBlock error={error} onRetry={() => setError(null)} />}
+        <Textarea
+          value={transcript}
+          autosize={{ minRows: 6, maxRows: 12 }}
+          placeholder="粘贴原始对话、报错排查总结或评审结论…"
+          onChange={(v) => setTranscript(String(v))}
+        />
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <Button variant="outline" loading={busy === "preview"} disabled={busy !== null} onClick={() => void runExtract(false)}>
+            预览提炼结果
+          </Button>
+          <Button theme="primary" loading={busy === "save"} disabled={busy !== null} onClick={() => void runExtract(true)}>
+            提炼并写入收件箱草稿
+          </Button>
+        </div>
+        {candidates.length > 0 && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <div className="ck-muted">
+              共提炼 {candidates.length} 条候选（{mode}）：
+            </div>
+            {candidates.map((c, idx) => (
+              <section key={idx} className="ck-inbox-choice">
+                <div style={{ fontWeight: 600 }}>{c.title} <span className="ck-muted">· {c.layer}{c.tags.length ? ` · #${c.tags.join(" #")}` : ""}</span></div>
+                <ReadonlyContent text={c.content} />
+                {c.warnings?.similar && c.warnings.similar.length > 0 && (
+                  <div className="ck-muted">相似预警：已有高度相关记忆「{c.warnings.similar[0]!.title}」</div>
+                )}
+                {c.warnings?.pii && c.warnings.pii.length > 0 && (
+                  <div style={{ color: "var(--ck-danger)", fontSize: 12 }}>凭据预警：疑似包含 {c.warnings.pii.map((p) => p.kind).join(", ")}</div>
+                )}
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </WorkDrawer>
   );
 }
 

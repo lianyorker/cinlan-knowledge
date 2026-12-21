@@ -19,5 +19,6 @@ export * from "./inbox.js";
 export * from "./capture.js";
 export * from "./pii.js";
 export * from "./similarity.js";
+export * from "./link.js";
 export * from "./feedback.js";
 export * from "./evolution.js";

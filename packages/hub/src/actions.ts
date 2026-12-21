@@ -12,7 +12,10 @@ import * as core from "@cinlan/knowledge-core";
 import type { Db, Principal, UpdateAssetInput } from "@cinlan/knowledge-core";
 import type { HubConfig } from "./config.js";
 import {
+  askKnowledge,
+  backfillEmbeddings,
   embedQuerySafe,
+  extractSessionMemories,
   refreshAutoLoadoutIfEnabled,
   runConsolidation,
   schedulePostWriteEmbed,
@@ -975,7 +978,12 @@ write("cognitive/config-set", (ctx, body) => {
   if (!ctx.config) throw core.invalid("hub config unavailable");
   const out = applyRuntimeConfig(ctx.db, ctx.config, body as Record<string, unknown>);
   return {
-    data: { saved: out.saved, config: out.config },
+    data: {
+      saved: out.saved,
+      config: out.config,
+      ...(out.rebuilt_index ? { rebuilt_index: true } : {}),
+      ...(out.backfill_triggered ? { backfill_triggered: true } : {}),
+    },
     target: { type: "system", id: "cognitive" },
     detail: out.detail,
   };
@@ -990,6 +998,78 @@ register("cognitive/test-connection", async (ctx, body) => {
     ctx.config,
     body as Parameters<typeof testCognitiveConnection>[1],
   );
+});
+
+// SA 控制面：重建 vec0 索引（若维度变更或 force_rebuild=true）并同步执行全量向量回填
+register("cognitive/rebuild-embeddings", async (ctx, body) => {
+  core.requireSystemAdmin(ctx.user);
+  rejectUnknownKeys(body, ["force_rebuild", "limit"]);
+  if (!ctx.config?.embedding?.provider) {
+    throw core.invalid("embedding provider is not enabled");
+  }
+  const force = optBoolean(body, "force_rebuild") === true;
+  const limit = optNumber(body, "limit") ?? 200;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    throw core.invalid("invalid argument", ["limit must be an integer in 1..500"]);
+  }
+  const dims = ctx.config.embedding.dims;
+  const curDims = core.getVecDims(ctx.db);
+  let rebuilt = false;
+  if (force || (curDims !== null && curDims !== dims)) {
+    rebuilt = core.rebuildVec0(ctx.db, dims);
+  } else {
+    core.ensureVec0(ctx.db, dims);
+  }
+  const out = await backfillEmbeddings(ctx.db, ctx.config.embedding, { limit });
+  core.writeAudit(ctx.db, {
+    request_id: ctx.request_id,
+    actor_user_id: ctx.user.id,
+    actor_agent_id: ctx.principal.agent?.id ?? null,
+    action: "cognitive/rebuild-embeddings",
+    target_type: "system",
+    target_id: "embedding",
+    detail: { provider: ctx.config.embedding.provider, dims, rebuilt, embedded: out.embedded, errors: out.errors.length },
+  });
+  return {
+    rebuilt,
+    dims,
+    provider: ctx.config.embedding.provider,
+    embedded: out.embedded,
+    errors: out.errors,
+  };
+});
+
+// ---------------------------------------------------------------------------
+// 知识图谱关联（link/create, link/delete, link/list）
+// ---------------------------------------------------------------------------
+
+register("link/create", (ctx, body) => {
+  rejectUnknownKeys(body, ["from_asset_id", "to_asset_id", "relation", "weight", "note"]);
+  return core.createAssetLink(ctx.db, ctx.principal, body, ctx.request_id);
+});
+
+register("link/delete", (ctx, body) => {
+  rejectUnknownKeys(body, ["link_id", "from_asset_id", "to_asset_id", "relation"]);
+  return core.deleteAssetLink(ctx.db, ctx.principal, body, ctx.request_id);
+});
+
+register("link/list", (ctx, body) => {
+  rejectUnknownKeys(body, ["asset_id", "team_id", "team", "relation", "limit"]);
+  return core.listAssetLinks(ctx.db, ctx.principal, body);
+});
+
+// ---------------------------------------------------------------------------
+// AI 综合问答（asset/ask）与对话自动提炼（session/extract）
+// ---------------------------------------------------------------------------
+
+register("asset/ask", async (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "question", "types", "tags", "limit"]);
+  return await askKnowledge(ctx.db, ctx.principal, ctx.config, body);
+});
+
+register("session/extract", async (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "transcript", "session_id", "host", "save_drafts"]);
+  return await extractSessionMemories(ctx.db, ctx.principal, ctx.config, body, ctx.request_id);
 });
 
 // VACUUM 不能在事务里跑，所以不经 write()：先出备份，再单独记一条审计。

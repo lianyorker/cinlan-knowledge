@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { User } from "@cinlan/knowledge-sdk";
+import type { AskCitation, AssetLink, ExtractedCandidate, MemoryLayer, User } from "@cinlan/knowledge-sdk";
 import * as core from "@cinlan/knowledge-core";
 import type { Db, Principal } from "@cinlan/knowledge-core";
 import type { CognitiveConfig, CognitiveLlmConfig, EmbeddingConfig, HubConfig } from "./config.js";
@@ -158,16 +158,84 @@ export function resolveSecret(opts: { apiKeyEnv?: string; apiKeyFile?: string })
 }
 
 // ---------------------------------------------------------------------------
-// M2：服务端向量化（支持 local & openai-compatible）
+// M2：服务端向量化（支持 local & openai-compatible、自动 dimensions 协商、多段分块）
 // ---------------------------------------------------------------------------
 
-export async function embedText(
+const CHUNK_MAX_CHARS = 1200;
+const CHUNK_OVERLAP_CHARS = 160;
+const CHUNK_MAX_COUNT = 12;
+
+/**
+ * Markdown 感知分块器：
+ * - 短资产（≤1400 字）保持单块，零额外开销；
+ * - 长 SOP / 架构文档按标题与段落切分，每块带标题+小节面包屑前缀与 160 字重叠，最多 12 块，彻底消除 6000 字硬截断。
+ */
+export function chunkAssetForEmbedding(title: string, summary: string, tagsText: string, content: string): string[] {
+  const header = [title.trim(), tagsText.trim(), summary.trim()].filter(Boolean).join("\n");
+  const body = content.trim();
+  if (!body) return [header || title || "empty"];
+  if (header.length + body.length <= 1400) {
+    return [`${header}\n${body}`.trim()];
+  }
+
+  // 先按 Markdown 二/三级标题切小节
+  const lines = body.split(/\r?\n/);
+  const sections: { heading: string; text: string }[] = [];
+  let curHeading = "";
+  let buf: string[] = [];
+  const flushSection = () => {
+    const joined = buf.join("\n").trim();
+    if (joined) sections.push({ heading: curHeading, text: joined });
+    buf = [];
+  };
+  for (const line of lines) {
+    if (/^#{1,3}\s+/.test(line)) {
+      flushSection();
+      curHeading = line.replace(/^#{1,3}\s+/, "").trim().slice(0, 80);
+    } else {
+      buf.push(line);
+    }
+  }
+  flushSection();
+
+  const chunks: string[] = [];
+  for (const sec of sections) {
+    const prefix = [title.trim(), sec.heading ? `## ${sec.heading}` : "", chunks.length === 0 ? tagsText.trim() : ""]
+      .filter(Boolean)
+      .join("\n");
+    const budget = Math.max(400, CHUNK_MAX_CHARS - prefix.length - 2);
+    if (sec.text.length <= budget) {
+      chunks.push(`${prefix}\n${sec.text}`.trim());
+    } else {
+      let start = 0;
+      while (start < sec.text.length && chunks.length < CHUNK_MAX_COUNT) {
+        const end = Math.min(sec.text.length, start + budget);
+        let slice = sec.text.slice(start, end);
+        // 尽量在换行或句末对齐断点
+        if (end < sec.text.length) {
+          const nl = slice.lastIndexOf("\n");
+          const punc = Math.max(slice.lastIndexOf("。"), slice.lastIndexOf(". "));
+          const cut = Math.max(nl, punc);
+          if (cut > budget * 0.55) slice = slice.slice(0, cut + 1);
+        }
+        chunks.push(`${prefix}\n${slice.trim()}`.trim());
+        const step = Math.max(200, slice.length - CHUNK_OVERLAP_CHARS);
+        start += step;
+      }
+    }
+    if (chunks.length >= CHUNK_MAX_COUNT) break;
+  }
+  return chunks.length > 0 ? chunks.slice(0, CHUNK_MAX_COUNT) : [`${header}\n${body.slice(0, CHUNK_MAX_CHARS)}`.trim()];
+}
+
+export async function embedTexts(
   cfg: EmbeddingConfig,
-  text: string,
-  opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
-): Promise<{ model: string; vector: number[] }> {
+  texts: string[],
+  opts: { fetchImpl?: typeof fetch; timeoutMs?: number; allowAnyDims?: boolean } = {},
+): Promise<{ model: string; vectors: number[][] }> {
+  if (texts.length === 0) return { model: cfg.provider === "local" ? LOCAL_EMBED_MODEL : (cfg.model ?? ""), vectors: [] };
   if (cfg.provider === "local") {
-    return { model: LOCAL_EMBED_MODEL, vector: computeLocalEmbedding(text, cfg.dims) };
+    return { model: LOCAL_EMBED_MODEL, vectors: texts.map((t) => computeLocalEmbedding(t, cfg.dims)) };
   }
   if (cfg.provider !== "openai" || !cfg.url || !cfg.model) {
     throw new Error("embedding provider is not configured for server-side vectorization");
@@ -177,23 +245,67 @@ export async function embedText(
   const timeoutMs = opts.timeoutMs ?? cfg.timeoutMs ?? 2500;
   const rawBase = cfg.url.replace(/\/+$/, "");
   const endpoint = rawBase.endsWith("/embeddings") ? rawBase : `${rawBase}/embeddings`;
-  const res = await fetchImpl(endpoint, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
-    },
-    body: JSON.stringify({ model: cfg.model, input: text }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  const raw = await res.text();
-  if (!res.ok) throw new Error(`embeddings endpoint ${res.status}: ${raw.slice(0, 200)}`);
-  const parsed = JSON.parse(raw) as { data?: { embedding?: unknown }[] };
-  const vec = parsed.data?.[0]?.embedding;
-  if (!Array.isArray(vec) || vec.length !== cfg.dims || !vec.every((x) => typeof x === "number" && Number.isFinite(x))) {
-    throw new Error(`embeddings endpoint returned invalid vector (expected dims=${cfg.dims})`);
+
+  const callOnce = async (withDimensions: boolean): Promise<{ ok: boolean; status: number; raw: string }> => {
+    const payload: Record<string, unknown> = {
+      model: cfg.model,
+      input: texts.length === 1 ? texts[0]! : texts,
+      ...(withDimensions ? { dimensions: cfg.dims } : {}),
+    };
+    const res = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return { ok: res.ok, status: res.status, raw: await res.text() };
+  };
+
+  // 先尝试携带 dimensions（支持 OpenAI / Gemini Matryoshka 降维）；若上游不支持该参数则自动回退不带 dimensions 重试一次。
+  let attempt = await callOnce(true);
+  if (!attempt.ok && (attempt.status === 400 || attempt.status === 422) && /dimension/i.test(attempt.raw)) {
+    attempt = await callOnce(false);
   }
-  return { model: cfg.model, vector: vec as number[] };
+  if (!attempt.ok) {
+    const openRouterHint =
+      /openrouter\.ai/i.test(endpoint) && !cfg.model.includes("/")
+        ? "（提示：OpenRouter 模型名须带厂商前缀，例如 baai/bge-m3 或 google/gemini-embedding-001）"
+        : "";
+    throw new Error(`embeddings endpoint ${attempt.status}: ${attempt.raw.slice(0, 200)}${openRouterHint}`);
+  }
+
+  const parsed = JSON.parse(attempt.raw) as { data?: { index?: number; embedding?: unknown }[] };
+  const items = Array.isArray(parsed.data) ? [...parsed.data] : [];
+  items.sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  if (items.length !== texts.length) {
+    throw new Error(`embeddings endpoint returned ${items.length} vectors for ${texts.length} inputs`);
+  }
+  const vectors: number[][] = [];
+  for (const item of items) {
+    const vec = item.embedding;
+    if (!Array.isArray(vec) || vec.length === 0 || !vec.every((x) => typeof x === "number" && Number.isFinite(x))) {
+      throw new Error("embeddings endpoint returned non-numeric vector");
+    }
+    if (!opts.allowAnyDims && vec.length !== cfg.dims) {
+      throw new Error(
+        `embeddings endpoint returned ${vec.length} dims (expected dims=${cfg.dims}); 请在控制台测试端点并保存以自动对齐维度并重建索引`,
+      );
+    }
+    vectors.push(vec as number[]);
+  }
+  return { model: cfg.model, vectors };
+}
+
+export async function embedText(
+  cfg: EmbeddingConfig,
+  text: string,
+  opts: { fetchImpl?: typeof fetch; timeoutMs?: number; allowAnyDims?: boolean } = {},
+): Promise<{ model: string; vector: number[] }> {
+  const { model, vectors } = await embedTexts(cfg, [text], opts);
+  return { model, vector: vectors[0]! };
 }
 
 /** 查询侧服务端自动向量化：失败返回 undefined，调用方优雅降级为纯 FTS。 */
@@ -205,6 +317,8 @@ export async function embedQuerySafe(
 ): Promise<number[] | undefined> {
   if (!cfg?.provider) return undefined;
   if (!core.vecAvailable(db) || !core.vecTableExists(db)) return undefined;
+  const tableDims = core.getVecDims(db);
+  if (tableDims !== null && tableDims !== cfg.dims) return undefined;
   try {
     const out = await embedText(cfg, query, { fetchImpl, timeoutMs: cfg.timeoutMs ?? 2500 });
     return out.vector;
@@ -225,7 +339,7 @@ interface AssetForEmbedRow {
   content: string;
 }
 
-/** 为单条活跃资产补算并写入现行版本的向量。 */
+/** 为单条活跃资产补算并写入现行版本的多分块向量。 */
 export async function embedAssetById(
   db: Db,
   cfg: EmbeddingConfig,
@@ -233,7 +347,12 @@ export async function embedAssetById(
   fetchImpl?: typeof fetch,
 ): Promise<boolean> {
   if (!cfg.provider) return false;
-  if (!core.ensureVec0(db, cfg.dims)) return false;
+  const tableDims = core.getVecDims(db);
+  if (tableDims !== null && tableDims !== cfg.dims) {
+    core.rebuildVec0(db, cfg.dims);
+  } else if (!core.ensureVec0(db, cfg.dims)) {
+    return false;
+  }
 
   const row = db
     .prepare(
@@ -258,16 +377,16 @@ export async function embedAssetById(
   } catch {
     // ignore
   }
-  const input = `${row.title}\n${tagsText}\n${row.summary}\n${row.content.slice(0, 6000)}`.trim();
-  const { model, vector } = await embedText(cfg, input, {
+  const chunks = chunkAssetForEmbedding(row.title, row.summary, tagsText, row.content);
+  const { model, vectors } = await embedTexts(cfg, chunks, {
     fetchImpl,
-    timeoutMs: Math.max(cfg.timeoutMs ?? 2500, 15_000),
+    timeoutMs: Math.max(cfg.timeoutMs ?? 2500, 20_000),
   });
   core.putEmbeddings(db, {
     asset_id: row.id,
     version: row.current_version,
     model,
-    vectors: [vector],
+    vectors,
   });
   return true;
 }
@@ -279,7 +398,12 @@ export async function backfillEmbeddings(
   options: { limit?: number; fetchImpl?: typeof fetch } = {},
 ): Promise<{ embedded: number; errors: string[] }> {
   if (!cfg.provider) return { embedded: 0, errors: [] };
-  if (!core.ensureVec0(db, cfg.dims)) return { embedded: 0, errors: ["sqlite-vec unavailable"] };
+  const tableDims = core.getVecDims(db);
+  if (tableDims !== null && tableDims !== cfg.dims) {
+    core.rebuildVec0(db, cfg.dims);
+  } else if (!core.ensureVec0(db, cfg.dims)) {
+    return { embedded: 0, errors: ["sqlite-vec unavailable"] };
+  }
 
   const limit = options.limit ?? 50;
   const targetModel = cfg.provider === "local" ? LOCAL_EMBED_MODEL : (cfg.model ?? "");
@@ -650,6 +774,17 @@ export async function autoReflectTopics(
           tags: [cluster.topic, "mental-model"],
           layer: "core",
         });
+        for (const item of cluster.items) {
+          core.upsertAutoLink(db, {
+            teamId: cluster.team_id,
+            fromAssetId: created.asset.id,
+            toAssetId: item.id,
+            relation: "derived_from",
+            weight: 1.0,
+            note: `auto-reflect:${cluster.topic}`,
+            createdBy: cluster.owner_user_id,
+          });
+        }
         core.writeAudit(db, {
           action: "evolution/auto-reflect",
           actor_user_id: cluster.owner_user_id,
@@ -666,6 +801,17 @@ export async function autoReflectTopics(
           content,
           change_note: `evolution/auto-reflect (${cluster.items.length} atoms)`,
         });
+        for (const item of cluster.items) {
+          core.upsertAutoLink(db, {
+            teamId: cluster.team_id,
+            fromAssetId: asset.id,
+            toAssetId: item.id,
+            relation: "derived_from",
+            weight: 1.0,
+            note: `auto-reflect:${cluster.topic}`,
+            createdBy: cluster.owner_user_id,
+          });
+        }
         core.writeAudit(db, {
           action: "evolution/auto-reflect",
           actor_user_id: cluster.owner_user_id,
@@ -756,6 +902,11 @@ export async function runConsolidation(
     errors.push(...embOut.errors);
   }
 
+  // 基于语义向量自动发现同团队高相似资产的 relates_to 图谱边（严守可见性隔离：仅 team↔team 或同 owner private）
+  if (options.dryRun !== true && core.vecAvailable(db) && core.vecTableExists(db)) {
+    autoLinkSimilarAssets(db, actor.id, { limit: Math.min(options.limit ?? 40, 80) });
+  }
+
   // 如果启用了自动配装且整理产出了新 core 或新标签，顺手刷新受影响的自动工作记忆
   if (config.evolution?.autoLoadout === true && options.dryRun !== true && (tagged.length > 0 || reflected.length > 0)) {
     core.autoScheduleLoadouts(db, {
@@ -800,4 +951,407 @@ export function refreshAutoLoadoutIfEnabled(
       `${JSON.stringify({ level: "warn", msg: "auto-loadout refresh failed", error: (err as Error).message })}\n`,
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// 知识图谱自动连边（基于 sqlite-vec 高相似度近邻，严守团队与私有可见性隔离）
+// ---------------------------------------------------------------------------
+
+export function autoLinkSimilarAssets(
+  db: Db,
+  actorUserId: string,
+  options: { limit?: number; maxDistance?: number } = {},
+): number {
+  if (!core.vecAvailable(db) || !core.vecTableExists(db)) return 0;
+  const maxDist = options.maxDistance ?? 0.24; // cosine >= 0.76
+  const cap = options.limit ?? 50;
+
+  const seeds = db
+    .prepare(
+      `SELECT ec.id AS chunk_id, ec.asset_id, a.team_id, a.visibility, a.owner_user_id
+         FROM embedding_chunk ec
+         JOIN asset a ON a.id = ec.asset_id AND ec.version = a.current_version
+        WHERE ec.seq_in_asset = 0 AND a.status = 'active' AND (a.expires_at IS NULL OR a.expires_at > ?)
+        ORDER BY a.updated_at DESC
+        LIMIT CAST(? AS INTEGER)`,
+    )
+    .all(core.nowIso(), cap) as unknown as {
+    chunk_id: number;
+    asset_id: string;
+    team_id: string;
+    visibility: string;
+    owner_user_id: string;
+  }[];
+
+  let added = 0;
+  for (const s of seeds) {
+    try {
+      const vecRow = db
+        .prepare("SELECT embedding FROM embedding_vec WHERE rowid = CAST(? AS INTEGER)")
+        .get(s.chunk_id) as { embedding?: Uint8Array } | undefined;
+      if (!vecRow?.embedding) continue;
+
+      const neighbors = db
+        .prepare(
+          `SELECT ec.asset_id, a.team_id, a.visibility, a.owner_user_id, v.distance
+             FROM (SELECT rowid, distance FROM embedding_vec WHERE embedding MATCH ? AND k = 8) v
+             JOIN embedding_chunk ec ON ec.id = v.rowid
+             JOIN asset a ON a.id = ec.asset_id AND ec.version = a.current_version
+            WHERE a.team_id = ? AND a.id != ? AND a.status = 'active'
+            ORDER BY v.distance`,
+        )
+        .all(vecRow.embedding, s.team_id, s.asset_id) as unknown as {
+        asset_id: string;
+        team_id: string;
+        visibility: string;
+        owner_user_id: string;
+        distance: number;
+      }[];
+
+      const seen = new Set<string>();
+      for (const n of neighbors) {
+        if (n.distance > maxDist || seen.has(n.asset_id)) continue;
+        // 隔离：仅在两条均 team 可见，或同一 owner 之间自动连边，绝不跨用户混连 private
+        const safePair =
+          (s.visibility === "team" && n.visibility === "team") ||
+          s.owner_user_id === n.owner_user_id;
+        if (!safePair) continue;
+        seen.add(n.asset_id);
+        const [a, b] = s.asset_id < n.asset_id ? [s.asset_id, n.asset_id] : [n.asset_id, s.asset_id];
+        const created = core.upsertAutoLink(db, {
+          teamId: s.team_id,
+          fromAssetId: a,
+          toAssetId: b,
+          relation: "relates_to",
+          weight: Math.max(0.5, Math.min(1, 1 - n.distance)),
+          note: `semantic-cosine:${(1 - n.distance).toFixed(2)}`,
+          createdBy: actorUserId,
+        });
+        if (created) added++;
+        if (seen.size >= 2) break;
+      }
+    } catch {
+      // 忽略单条损坏向量，不中断全库整理
+    }
+  }
+  return added;
+}
+
+// ---------------------------------------------------------------------------
+// AI 记忆综合问答（RAG：混合检索 + 1-hop 知识图谱扩展 + LLM 溯源综合回答）
+// ---------------------------------------------------------------------------
+
+async function callLlmText(
+  llm: CognitiveLlmConfig,
+  system: string,
+  user: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  const apiKey = resolveSecret(llm);
+  const rawBase = llm.url.replace(/\/+$/, "");
+  const endpoint = rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`;
+  const res = await fetchImpl(endpoint, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+    },
+    body: JSON.stringify({
+      model: llm.model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      temperature: 0.2,
+    }),
+    signal: AbortSignal.timeout(llm.timeoutMs ?? 45_000),
+  });
+  const bodyText = await res.text();
+  if (!res.ok) throw new Error(`llm endpoint ${res.status}: ${bodyText.slice(0, 200)}`);
+  const parsed = JSON.parse(bodyText) as { choices?: { message?: { content?: string } }[] };
+  const raw = parsed.choices?.[0]?.message?.content?.trim();
+  if (!raw) throw new Error("llm returned empty text");
+  return raw;
+}
+
+export async function askKnowledge(
+  db: Db,
+  principal: Principal,
+  config: HubConfig | undefined,
+  body: Record<string, unknown>,
+  fetchImpl?: typeof fetch,
+): Promise<{
+  answer: string;
+  mode: "llm" | "extractive";
+  model: string | null;
+  citations: AskCitation[];
+  related_links: AssetLink[];
+}> {
+  const question = typeof body["question"] === "string" ? body["question"].trim() : "";
+  if (!question) throw core.invalid("question is required", ["question: non-empty string"]);
+  if (question.length > 500) throw core.invalid("question too long", ["question: max 500 chars"]);
+  const limit =
+    typeof body["limit"] === "number" && Number.isInteger(body["limit"])
+      ? Math.max(1, Math.min(12, body["limit"]))
+      : 6;
+
+  // 1) 混合检索（FTS + 服务端语义向量 + 效用乘子）
+  const qv = await embedQuerySafe(db, config?.embedding, question, fetchImpl);
+  const searchBody: Record<string, unknown> = {
+    query: question.slice(0, 180),
+    limit,
+    ...(body["team_id"] !== undefined ? { team_id: body["team_id"] } : {}),
+    ...(body["team"] !== undefined ? { team: body["team"] } : {}),
+    ...(body["types"] !== undefined ? { types: body["types"] } : {}),
+    ...(body["tags"] !== undefined ? { tags: body["tags"] } : {}),
+    ...(qv !== undefined ? { query_embedding: qv } : {}),
+  };
+  const { hits } = core.searchAssets(db, principal, searchBody);
+
+  // 2) 读取命中全文片段 + 1-hop 知识图谱关联边
+  const citations: AskCitation[] = [];
+  const contextBlocks: string[] = [];
+  const relatedLinksMap = new Map<string, AssetLink>();
+  const neighborIds = new Set<string>();
+  const hitIds = new Set(hits.map((h) => h.asset_id));
+
+  hits.forEach((h, idx) => {
+    citations.push({
+      index: idx + 1,
+      asset_id: h.asset_id,
+      title: h.title,
+      type: h.type,
+      version: h.version,
+      visibility: h.visibility,
+      score: h.score,
+      snippet: h.snippet || h.summary,
+    });
+    const contentRow = db
+      .prepare("SELECT content FROM asset_version WHERE asset_id = ? AND version = ?")
+      .get(h.asset_id, h.version) as { content?: string } | undefined;
+    const excerpt = (contentRow?.content ?? h.snippet ?? h.summary).slice(0, 1600);
+    contextBlocks.push(`[${idx + 1}] 《${h.title}》（${h.type} v${h.version}，${h.visibility}）\n${excerpt}`);
+
+    if (idx < 3) {
+      try {
+        const { links } = core.listAssetLinks(db, principal, { asset_id: h.asset_id, limit: 10 });
+        for (const lnk of links) {
+          relatedLinksMap.set(lnk.id, lnk);
+          const other = lnk.from_asset_id === h.asset_id ? lnk.to_asset_id : lnk.from_asset_id;
+          if (!hitIds.has(other)) neighborIds.add(other);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  // 把 1-hop 关联记忆摘要一并补入图谱上下文（最多 3 条）
+  let graphExtra = "";
+  const extraIds = [...neighborIds].slice(0, 3);
+  if (extraIds.length > 0) {
+    const extraBlocks: string[] = [];
+    for (const nid of extraIds) {
+      const row = db
+        .prepare(
+          `SELECT a.id, a.title, a.summary, v.content
+             FROM asset a JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
+            WHERE a.id = ? AND a.status = 'active'`,
+        )
+        .get(nid) as { id: string; title: string; summary: string; content: string } | undefined;
+      if (row) {
+        extraBlocks.push(`- 关联记忆《${row.title}》：${(row.summary || row.content).slice(0, 400)}`);
+      }
+    }
+    if (extraBlocks.length > 0) {
+      graphExtra = `\n\n## 1-hop 知识图谱关联上下文\n${extraBlocks.join("\n")}`;
+    }
+  }
+
+  const relatedLinks = [...relatedLinksMap.values()];
+
+  if (citations.length === 0) {
+    return {
+      answer: "当前团队可读记忆库中暂未检索到与该问题直接相关的记录，请尝试换一组关键词或先沉淀相关记忆。",
+      mode: "extractive",
+      model: null,
+      citations: [],
+      related_links: [],
+    };
+  }
+
+  // 3) 若已配置 LLM，走严格溯源综合回答；否则优雅降级抽取式汇总
+  const llm = config?.cognitive?.llm;
+  if (llm?.url && llm.model) {
+    try {
+      const system =
+        "你是星澜团队记忆大脑。请仅依据下方编号记忆片段（以及 1-hop 图谱关联）用中文简洁、准确地回答用户问题。" +
+        "关键结论后必须用 [1]、[2] 标明出处；若记忆库未覆盖某些细节，必须如实说明缺口，严禁臆造命令、路径或数字。";
+      const userPrompt = `问题：${question}\n\n## 检索到的记忆片段\n${contextBlocks.join("\n\n---\n\n")}${graphExtra}`;
+      const answer = await callLlmText(llm, system, userPrompt, fetchImpl);
+      return { answer, mode: "llm", model: llm.model, citations, related_links: relatedLinks };
+    } catch {
+      // LLM 暂时不可用时无感降级抽取式汇总，保证问答不断
+    }
+  }
+
+  const extractiveLines = citations.map((c) => `- **[${c.index}] ${c.title}**：${c.snippet.slice(0, 220)}`);
+  return {
+    answer: `根据记忆库检索到 ${citations.length} 条相关记录（当前为抽取式汇总模式）：\n\n${extractiveLines.join("\n")}`,
+    mode: "extractive",
+    model: null,
+    citations,
+    related_links: relatedLinks,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 原始对话/记录自动提炼记忆草稿（session/extract）
+// ---------------------------------------------------------------------------
+
+function normalizeLayer(raw: unknown): MemoryLayer {
+  return raw === "core" || raw === "profile" || raw === "atom" ? raw : "atom";
+}
+
+function heuristicExtract(transcript: string): ExtractedCandidate[] {
+  const blocks = transcript
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter((b) => b.length >= 24);
+  const out: ExtractedCandidate[] = [];
+  for (const b of blocks.slice(0, 5)) {
+    const firstLine = (b.split(/\r?\n/)[0] ?? "").replace(/^[-*#>\s]+/, "").trim();
+    const title = (firstLine || b).slice(0, 48);
+    out.push({
+      title,
+      summary: b.slice(0, 140),
+      content: b.slice(0, 2000),
+      layer: "atom",
+      tags: [],
+    });
+  }
+  return out;
+}
+
+export async function extractSessionMemories(
+  db: Db,
+  principal: Principal,
+  config: HubConfig | undefined,
+  body: Record<string, unknown>,
+  requestId?: string,
+  fetchImpl?: typeof fetch,
+): Promise<{
+  mode: "llm" | "heuristic";
+  model: string | null;
+  candidates: ExtractedCandidate[];
+  created_draft_ids: string[];
+  skipped: number;
+}> {
+  const transcript = typeof body["transcript"] === "string" ? body["transcript"].trim() : "";
+  if (transcript.length < 16) {
+    throw core.invalid("transcript must be at least 16 chars", ["transcript: min 16 chars"]);
+  }
+  if (transcript.length > 60_000) {
+    throw core.invalid("transcript too long (max 60000 chars)", ["transcript: max 60000 chars"]);
+  }
+  const team = core.resolveTeam(db, { team_id: body["team_id"], team: body["team"] });
+  core.requireTeamRole(db, team.id, principal.user.id, "member");
+  const saveDrafts = body["save_drafts"] === true;
+  const sessionId = typeof body["session_id"] === "string" && body["session_id"].trim() ? body["session_id"].trim().slice(0, 120) : `extract-${Date.now()}`;
+
+  const llm = config?.cognitive?.llm;
+  let mode: "llm" | "heuristic" = "heuristic";
+  let model: string | null = null;
+  let rawCandidates: ExtractedCandidate[] = [];
+
+  if (llm?.url && llm.model) {
+    try {
+      const system =
+        "你是团队工程记忆提炼专家。请从原始对话/排障日志中提取 1~5 条值得长期复用的独立知识点（根因、规矩、架构结论、操作红线、决策依据）。\n" +
+        "严格输出 JSON：{\"candidates\":[{\"title\":\"简短标题(<=40字)\",\"summary\":\"一句摘要\",\"content\":\"脱离原对话也能独立看懂的完整正文，若含验证结果请保留实证说明\",\"layer\":\"core|profile|atom\",\"tags\":[\"最多3个小写短标签\"]}]}\n" +
+        "不要提取闲聊、临时状态或明文密钥。";
+      const parsed = await callLlmJson(llm, system, transcript.slice(0, 18_000), fetchImpl);
+      const arr = Array.isArray(parsed["candidates"]) ? parsed["candidates"] : [];
+      rawCandidates = arr
+        .map((item) => {
+          const obj = (item ?? {}) as Record<string, unknown>;
+          const title = typeof obj["title"] === "string" ? obj["title"].trim().slice(0, 80) : "";
+          const content = typeof obj["content"] === "string" ? obj["content"].trim().slice(0, 4000) : "";
+          const summary = typeof obj["summary"] === "string" ? obj["summary"].trim().slice(0, 240) : content.slice(0, 140);
+          const tags = Array.isArray(obj["tags"])
+            ? obj["tags"].filter((t): t is string => typeof t === "string" && t.trim() !== "").map((t) => t.trim().slice(0, 32)).slice(0, 5)
+            : [];
+          return { title, summary, content, layer: normalizeLayer(obj["layer"]), tags };
+        })
+        .filter((c) => c.title.length >= 2 && c.content.length >= 8)
+        .slice(0, 5);
+      mode = "llm";
+      model = llm.model;
+    } catch {
+      rawCandidates = heuristicExtract(transcript);
+    }
+  } else {
+    rawCandidates = heuristicExtract(transcript);
+  }
+
+  // 为每条候选附加 PII 脱敏扫描 + 已有相似记忆预警
+  const candidates: ExtractedCandidate[] = rawCandidates.map((c) => {
+    const pii = core.scanAssetPii({ title: c.title, summary: c.summary, content: c.content });
+    const similar = core.findSimilarAssets(db, principal, {
+      team_id: team.id,
+      title: c.title,
+      content: c.content,
+    });
+    const warnings =
+      pii.length > 0 || similar.length > 0
+        ? {
+            ...(pii.length > 0 ? { pii: pii.map((p) => ({ kind: p.kind, count: 1, sample: p.kind })) } : {}),
+            ...(similar.length > 0 ? { similar } : {}),
+          }
+        : undefined;
+    return { ...c, ...(warnings ? { warnings } : {}) };
+  });
+
+  const createdDraftIds: string[] = [];
+  let skipped = 0;
+
+  if (saveDrafts && candidates.length > 0) {
+    for (const c of candidates) {
+      const before = db
+        .prepare("SELECT id FROM asset WHERE team_id = ? AND owner_user_id = ? AND title = ? AND status IN ('draft', 'active') LIMIT 1")
+        .get(team.id, principal.user.id, c.title) as { id: string } | undefined;
+      const asset = core.captureCandidate(
+        db,
+        principal,
+        team.id,
+        {
+          type: "memory",
+          title: c.title,
+          summary: c.summary,
+          content: c.content,
+          layer: c.layer,
+          tags: c.tags,
+        },
+        sessionId,
+      );
+      if (before && before.id === asset.id) {
+        skipped++;
+      } else {
+        createdDraftIds.push(asset.id);
+      }
+    }
+    if (createdDraftIds.length > 0) {
+      core.writeAudit(db, {
+        request_id: requestId,
+        actor_user_id: principal.user.id,
+        actor_agent_id: principal.agent?.id ?? null,
+        action: "session/extract",
+        target_type: "asset",
+        target_id: createdDraftIds[0]!,
+        detail: { team: team.id, mode, count: createdDraftIds.length, skipped },
+      });
+    }
+  }
+
+  return { mode, model, candidates, created_draft_ids: createdDraftIds, skipped };
 }

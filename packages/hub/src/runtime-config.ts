@@ -4,7 +4,7 @@ import type { ActionReq, ActionRes, AssetType, AuditRecord, MemoryLayer, Visibil
 import * as core from "@cinlan/knowledge-core";
 import type { Db } from "@cinlan/knowledge-core";
 import type { CognitiveConfig, EmbeddingConfig, EvolutionConfig, HubConfig } from "./config.js";
-import { computeLocalEmbedding, embedText, LOCAL_EMBED_MODEL, resolveSecret } from "./cognitive.js";
+import { backfillEmbeddings, computeLocalEmbedding, embedText, LOCAL_EMBED_MODEL, resolveSecret } from "./cognitive.js";
 
 /**
  * 认知与自进化控制面（SA 专属热配置 + 运行时状态总览 + 端点连通测试）。
@@ -148,7 +148,13 @@ export function applyRuntimeConfig(
   db: Db,
   config: HubConfig,
   body: ConfigSetReq,
-): { saved: true; config: StatusConfigView; detail: Record<string, unknown> } {
+): {
+  saved: true;
+  config: StatusConfigView;
+  rebuilt_index?: boolean;
+  backfill_triggered?: boolean;
+  detail: Record<string, unknown>;
+} {
   const detail: Record<string, unknown> = {};
 
   if (body.evolution !== undefined) {
@@ -186,6 +192,9 @@ export function applyRuntimeConfig(
     };
   }
 
+  let rebuiltIndex = false;
+  let backfillTriggered = false;
+
   if (body.embedding !== undefined) {
     const prev = config.embedding;
     const g = body.embedding;
@@ -216,6 +225,10 @@ export function applyRuntimeConfig(
         writeSecretFile(kfile, g.api_key);
         apiKeyFile = kfile;
       }
+      const changed =
+        prev?.provider !== provider ||
+        prev?.dims !== dims ||
+        (provider === "openai" && (prev?.url !== url || prev?.model !== model));
       config.embedding = {
         dims,
         provider: provider as "local" | "openai",
@@ -224,13 +237,29 @@ export function applyRuntimeConfig(
         ...(apiKeyFile ? { apiKeyFile } : {}),
         timeoutMs,
       };
-      // 若维度和已建 vec0 表不同，允许安全跳过不炸库；否则确保表已存在
-      try {
+      // 维度变更时自动重建 vec0 虚表并清空旧维度分块；否则确保表已就绪
+      const curDims = core.getVecDims(db);
+      if (curDims !== null && curDims !== dims) {
+        rebuiltIndex = core.rebuildVec0(db, dims);
+      } else {
         core.ensureVec0(db, dims);
-      } catch {
-        // vec0 维度变更需重建索引，由状态页提示
       }
-      detail["embedding"] = { provider, dims, model: provider === "local" ? LOCAL_EMBED_MODEL : model };
+      if ((changed || rebuiltIndex) && core.vecAvailable(db)) {
+        backfillTriggered = true;
+        const embCfg = config.embedding;
+        void backfillEmbeddings(db, embCfg, { limit: 200 }).catch((err) => {
+          process.stderr.write(
+            `${JSON.stringify({ level: "warn", msg: "post-config embedding backfill failed", error: (err as Error).message })}\n`,
+          );
+        });
+      }
+      detail["embedding"] = {
+        provider,
+        dims,
+        model: provider === "local" ? LOCAL_EMBED_MODEL : model,
+        rebuilt_index: rebuiltIndex,
+        backfill_triggered: backfillTriggered,
+      };
     }
   }
 
@@ -306,7 +335,13 @@ export function applyRuntimeConfig(
     });
   }
 
-  return { saved: true, config: sanitizedConfigView(config), detail };
+  return {
+    saved: true,
+    config: sanitizedConfigView(config),
+    ...(rebuiltIndex ? { rebuilt_index: true } : {}),
+    ...(backfillTriggered ? { backfill_triggered: true } : {}),
+    detail,
+  };
 }
 
 /** 采集全库认知引擎遥测、显著性 Top 15 预览与最近 20 条自进化审计流水。 */
@@ -506,6 +541,7 @@ export function buildCognitiveStatus(
     telemetry: {
       sqlite_vec_available: core.vecAvailable(db),
       vec_table_ready: core.vecTableExists(db),
+      vec_dims: core.getVecDims(db),
       active_assets: activeAssets,
       embedded_assets: embeddedAssets,
       pending_embeddings: Math.max(0, activeAssets - embeddedAssets),
@@ -513,6 +549,7 @@ export function buildCognitiveStatus(
       drafts_total: draftRows.length,
       drafts_with_evidence: draftsWithEvidence,
       mental_models: mentalModels,
+      links_total: core.countAssetLinks(db, teamId),
       bindings,
       feedback_90d: feedback90d,
     },
@@ -561,17 +598,24 @@ export async function testCognitiveConnection(
             return fetchImpl(input, { ...init, headers });
           },
           timeoutMs: body.timeout_ms ?? 10000,
+          allowAnyDims: true,
         },
       );
+      const actualDims = res.vector.length;
+      const mismatch = actualDims !== dims;
       return {
         ok: true,
         latency_ms: Date.now() - start,
-        detail: `端点连通成功，返回 ${res.vector.length} 维向量`,
+        detail: mismatch
+          ? `端点连通成功，但模型实际返回 ${actualDims} 维（表单当前为 ${dims} 维，已自动探测对齐；点「保存向量配置」将自动重建向量索引）`
+          : `端点连通成功，返回 ${actualDims} 维向量`,
         model: res.model,
-        dims: res.vector.length,
+        dims: actualDims,
+        dims_mismatch: mismatch,
+        requested_dims: dims,
       };
     } catch (err) {
-      return { ok: false, latency_ms: Date.now() - start, detail: (err as Error).message.slice(0, 240) };
+      return { ok: false, latency_ms: Date.now() - start, detail: (err as Error).message.slice(0, 260) };
     }
   }
 

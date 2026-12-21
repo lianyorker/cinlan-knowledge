@@ -171,7 +171,7 @@ export function EvolutionPage() {
 
   const saveEmbedding = () =>
     runAction("save-emb", async () => {
-      await app.call("cognitive/config-set", {
+      const res = await app.call("cognitive/config-set", {
         embedding: {
           provider: embProvider,
           dims: Number(embDims),
@@ -186,9 +186,35 @@ export function EvolutionPage() {
             : {}),
         },
       });
-      MessagePlugin.success("语义向量脑配置已热生效保存");
+      if (res.rebuilt_index) {
+        MessagePlugin.success(`已切换至 ${embDims}d 向量索引，正在后台全量重算向量`);
+      } else if (res.backfill_triggered) {
+        MessagePlugin.success("语义向量脑配置已保存，已触发后台向量回填");
+      } else {
+        MessagePlugin.success("语义向量脑配置已热生效保存");
+      }
       refresh();
     });
+
+  const rebuildEmbeddingsNow = () =>
+    runAction("rebuild-emb", async () => {
+      const res = await app.call("cognitive/rebuild-embeddings", { force_rebuild: true, limit: 200 });
+      if (res.errors.length > 0) {
+        MessagePlugin.warning(`重算完成 ${res.embedded} 条（${res.dims}d），另有 ${res.errors.length} 条报错：${res.errors[0]}`);
+      } else {
+        MessagePlugin.success(`向量索引已重建（${res.provider} · ${res.dims}d），共完成 ${res.embedded} 条资产重算`);
+      }
+      refresh();
+    });
+
+  const applyEmbPreset = (preset: { provider: "local" | "openai"; dims: string; url?: string; model?: string; timeout?: string }) => {
+    setEmbProvider(preset.provider);
+    setEmbDims(preset.dims);
+    if (preset.url !== undefined) setEmbUrl(preset.url);
+    if (preset.model !== undefined) setEmbModel(preset.model);
+    if (preset.timeout !== undefined) setEmbTimeout(preset.timeout);
+    setEmbProbe(null);
+  };
 
   const testEmbedding = () =>
     runAction("test-emb", async () => {
@@ -206,8 +232,16 @@ export function EvolutionPage() {
           : {}),
       });
       setEmbProbe(res);
-      if (res.ok) MessagePlugin.success(`向量端点就绪（${res.latency_ms} ms）`);
-      else MessagePlugin.error(`向量端点失败：${res.detail}`);
+      if (res.ok) {
+        if (res.dims_mismatch && res.dims) {
+          setEmbDims(String(res.dims));
+          MessagePlugin.success(`端点连通成功！模型实测 ${res.dims} 维已自动填入，点击保存即可重建索引`);
+        } else {
+          MessagePlugin.success(`向量端点就绪（${res.latency_ms} ms，${res.dims ?? embDims}d）`);
+        }
+      } else {
+        MessagePlugin.error(`向量端点失败：${res.detail}`);
+      }
     });
 
   const saveEvolution = () =>
@@ -329,6 +363,9 @@ export function EvolutionPage() {
               <div className="evo-kpi-val">{tel.bindings.auto_inject + tel.bindings.auto_tool}</div>
               <div className="evo-kpi-sub">
                 自动注入 {tel.bindings.auto_inject} · 自动目录 {tel.bindings.auto_tool}；受保护手工 {tel.bindings.manual} / 模板 {tel.bindings.template}
+                {cfg.evolution.auto_loadout && tel.bindings.auto_inject === 0 && tel.bindings.manual > 0
+                  ? "（手工绑定已占满自动注入预算，调大下方预算或精简手工项可激活自动注入）"
+                  : ""}
               </div>
             </article>
 
@@ -344,7 +381,7 @@ export function EvolutionPage() {
                 <i style={{ width: `${embedRatio}%` }} />
               </div>
               <div className="evo-kpi-sub">
-                已向量化 {tel.embedded_assets} / {tel.active_assets} 条活跃资产（待补算 {tel.pending_embeddings}）
+                已向量化 {tel.embedded_assets} / {tel.active_assets} 条活跃资产（待补算 {tel.pending_embeddings} · 索引 {tel.vec_dims ?? "未建"}d）
               </div>
             </article>
 
@@ -357,7 +394,7 @@ export function EvolutionPage() {
               </div>
               <div className="evo-kpi-val">{tel.untagged_memories} 条未分类</div>
               <div className="evo-kpi-sub">
-                心智模型 {tel.mental_models} 份 · 草稿 {tel.drafts_total} 条（含实证 {tel.drafts_with_evidence} 条）
+                心智模型 {tel.mental_models} 份 · 图谱边 {tel.links_total} 条 · 草稿 {tel.drafts_total} 条（含实证 {tel.drafts_with_evidence} 条）
               </div>
             </article>
 
@@ -466,6 +503,57 @@ export function EvolutionPage() {
                 <Switch value={autoReflect} onChange={(v) => setAutoReflect(Boolean(v))} />
               </div>
 
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+                <Button size="small" variant="outline" onClick={() => applyEmbPreset({ provider: "local", dims: "256" })}>
+                  预设：本地双语 (256d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "1024",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "baai/bge-m3",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · bge-m3 (1024d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "256",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "google/gemini-embedding-001",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · gemini-embed (256d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "256",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "openai/text-embedding-3-small",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · embed-3-small (256d)
+                </Button>
+              </div>
+
               <div className="evo-form-grid">
                 <label className="evo-field evo-span-2">
                   <span>Base URL（OpenAI 兼容，如 http://127.0.0.1:8080/v1）</span>
@@ -538,6 +626,57 @@ export function EvolutionPage() {
                 </Tag>
               </div>
 
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+                <Button size="small" variant="outline" onClick={() => applyEmbPreset({ provider: "local", dims: "256" })}>
+                  预设：本地双语 (256d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "1024",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "baai/bge-m3",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · bge-m3 (1024d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "256",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "google/gemini-embedding-001",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · gemini-embed (256d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "256",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "openai/text-embedding-3-small",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · embed-3-small (256d)
+                </Button>
+              </div>
+
               <div className="evo-form-grid">
                 <label className="evo-field">
                   <span>向量引擎模式（Provider）</span>
@@ -605,7 +744,16 @@ export function EvolutionPage() {
                   onClick={() => void testEmbedding()}
                 >
                   <Play size={14} style={{ marginRight: 5 }} />
-                  测试向量端点
+                  测试并探测维度
+                </Button>
+                <Button
+                  variant="outline"
+                  loading={busy === "rebuild-emb"}
+                  disabled={busy !== null || cfg.embedding.provider === "none"}
+                  onClick={() => void rebuildEmbeddingsNow()}
+                >
+                  <RefreshIcon style={{ marginRight: 4 }} />
+                  重算全部向量
                 </Button>
                 <Button theme="primary" loading={busy === "save-emb"} disabled={busy !== null} onClick={() => void saveEmbedding()}>
                   保存向量配置
@@ -631,6 +779,57 @@ export function EvolutionPage() {
                   <small>新建记忆、采纳草稿或收到效用反馈后自动刷新各 Agent 的注入与目录槽位，无需人工逐条绑定。</small>
                 </div>
                 <Switch value={autoLoadout} onChange={(v) => setAutoLoadout(Boolean(v))} />
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+                <Button size="small" variant="outline" onClick={() => applyEmbPreset({ provider: "local", dims: "256" })}>
+                  预设：本地双语 (256d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "1024",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "baai/bge-m3",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · bge-m3 (1024d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "256",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "google/gemini-embedding-001",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · gemini-embed (256d)
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    applyEmbPreset({
+                      provider: "openai",
+                      dims: "256",
+                      url: "https://openrouter.ai/api/v1",
+                      model: "openai/text-embedding-3-small",
+                      timeout: "5000",
+                    })
+                  }
+                >
+                  OpenRouter · embed-3-small (256d)
+                </Button>
               </div>
 
               <div className="evo-form-grid">

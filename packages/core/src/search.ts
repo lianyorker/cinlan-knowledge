@@ -261,8 +261,9 @@ export function searchAssets(
   }
   let vecRows: (HitRow & { distance: number })[] = [];
   if (queryVector !== undefined) {
-    const knnK = Math.min(Math.max(limit * 4, 16), 256);
-    vecRows = db
+    // 多分块资产在 embedding_vec 中占多行：先 overfetch，再按 asset_id 去重取最近分块，避免单条长文挤占多个名额或重复计分。
+    const knnK = Math.min(Math.max(limit * 8, 32), 256);
+    const rawVecRows = db
       .prepare(
         `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
                 a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name, a.source,
@@ -273,12 +274,18 @@ export function searchAssets(
            JOIN asset a ON a.id = ec.asset_id
            JOIN user u ON u.id = a.owner_user_id
           WHERE ec.version = a.current_version AND ${baseWhere.join(" AND ")}
-          ORDER BY v.distance
-          LIMIT CAST(:vlimit AS INTEGER)`,
+          ORDER BY v.distance`,
       )
-      .all({ ...baseParams, qv: Buffer.from(new Float32Array(queryVector).buffer), qk: knnK, vlimit: limit }) as unknown as (HitRow & {
+      .all({ ...baseParams, qv: Buffer.from(new Float32Array(queryVector).buffer), qk: knnK }) as unknown as (HitRow & {
       distance: number;
     })[];
+    const seenAsset = new Set<string>();
+    for (const r of rawVecRows) {
+      if (seenAsset.has(r.id)) continue;
+      seenAsset.add(r.id);
+      vecRows.push(r);
+      if (vecRows.length >= limit) break;
+    }
   }
 
   // 批量加载候选集的 30 天打开热度与 90 天效用反馈，驱动排序质量加权

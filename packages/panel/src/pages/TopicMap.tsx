@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Expand, Minimize, Minus, Orbit, Pause, Play, Plus, RotateCw, Tag } from "lucide-react";
-import type { Asset } from "@cinlan/knowledge-sdk";
+import type { Asset, AssetLink } from "@cinlan/knowledge-sdk";
 import BinaryOrbits, { type BinaryOrbitsHandle } from "../components/cosmos/BinaryOrbits.js";
 import PhotonKnot, { type PhotonKnotHandle } from "../components/cosmos/PhotonKnot.js";
 import { assetTypeLabel } from "../lib/format.js";
@@ -38,6 +38,7 @@ function loadEngine(): CosmosEngine {
 interface MapProps {
   topics: Topic[];
   rows: Asset[];
+  links?: AssetLink[];
   receipt?: Receipt | null;
   topic?: string;
   selected?: string;
@@ -69,6 +70,7 @@ interface StageCanvasProps {
   shown: Topic[];
   topics: Topic[];
   groupedRows: Map<string, Asset[]>;
+  links: AssetLink[];
   receipt: Receipt | null;
   grouped: boolean;
   compact: boolean;
@@ -87,7 +89,7 @@ interface StageCanvasProps {
 }
 
 function CosmosViewport({
-  large, engine, shown, topics, groupedRows, receipt, grouped, compact, perTopic, zoom, yaw, pitch,
+  large, engine, shown, topics, groupedRows, links, receipt, grouped, compact, perTopic, zoom, yaw, pitch,
   onOrbitDrag, flowing, pulseSeq, selected, hover, setHover, onSelect, onTopicClick,
 }: StageCanvasProps) {
   const skyRef = useRef<HTMLDivElement>(null);
@@ -174,6 +176,11 @@ function CosmosViewport({
     return map;
   }, [groupedRows]);
 
+  const graphLinks = useMemo(
+    () => links.map((l) => ({ from: l.from_asset_id, to: l.to_asset_id, relation: l.relation })),
+    [links],
+  );
+
   const layout = useMemo(
     () =>
       computeConstellationLayout({
@@ -184,8 +191,9 @@ function CosmosViewport({
         pitchOffset: pitch,
         grouped,
         compact,
+        graphLinks,
       }),
-    [stageW, stageH, topicInputs, yaw, pitch, grouped, compact],
+    [stageW, stageH, topicInputs, yaw, pitch, grouped, compact, graphLinks],
   );
 
   const linkedStars = useMemo(() => {
@@ -482,7 +490,7 @@ function CosmosViewport({
 }
 
 /** Three.js WebGL2 HDR 星图：旋涡星系（Binary Orbits）× 光子莫比乌斯环 / 三叶结（Photon Knot）× 跨主题神经突触。 */
-export function TopicMap({ topics, rows, receipt = null, topic, selected, select, filter, toList }: MapProps) {
+export function TopicMap({ topics, rows, links = [], receipt = null, topic, selected, select, filter, toList }: MapProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [engine, setEngine] = useState<CosmosEngine>(loadEngine);
   const [zoom, setZoom] = useState(1);
@@ -593,6 +601,7 @@ export function TopicMap({ topics, rows, receipt = null, topic, selected, select
         shown={shown}
         topics={topics}
         groupedRows={groupedRows}
+        links={links}
         receipt={receipt}
         grouped={grouped}
         compact={compact}

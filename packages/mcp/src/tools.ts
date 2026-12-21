@@ -37,6 +37,10 @@ const TOOL_DESCRIPTIONS = {
     "把本轮对话里有沉淀价值的内容报给知识库（自动沉淀）。候选须独立成句、脱离对话也能看懂；落为仅自己可见的草稿，在面板收件箱采纳后才进入检索。单次最多 5 条。",
   knowledge_feedback:
     "对一条可读记忆给出效用反馈（helpful 有用 / outdated 已过时 / wrong 有误），驱动自进化工作记忆自动加权或降权淘汰。",
+  knowledge_ask:
+    "基于当前团队可读记忆库（混合检索 + 1-hop 知识图谱关联）进行溯源综合问答，返回带 [1][2] 出处编号的答案与关联边。",
+  knowledge_link:
+    "在同团队两条可读记忆间建立或查询知识图谱语义关联（derived_from / supersedes / relates_to / contradicts / depends_on）。",
 } as const;
 
 export interface ToolDeps {
@@ -459,6 +463,81 @@ export const feedbackTool = {
   },
 };
 
+export const askTool = {
+  name: "knowledge_ask",
+  description: TOOL_DESCRIPTIONS.knowledge_ask,
+  inputSchema: z.object({
+    question: z.string().min(1).max(500).describe("要向记忆库提问的问题"),
+    types: z.array(z.enum(["memory", "skill", "wiki", "codegraph"])).optional().describe("限定资产类型"),
+    tags: z.array(z.string()).optional().describe("按标签收窄"),
+    limit: z.number().int().min(1).max(12).optional().describe("参与综合的最多记忆条数，默认 6"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: { question: string; types?: string[]; tags?: string[]; limit?: number },
+  ): Promise<Record<string, unknown>> {
+    const body: Record<string, unknown> = {
+      question: input.question,
+      ...(input.types !== undefined ? { types: input.types } : {}),
+      ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      ...(deps.ctx.team_id !== null ? { team_id: deps.ctx.team_id } : {}),
+    };
+    return await call(deps, "asset/ask", body);
+  },
+};
+
+export const linkTool = {
+  name: "knowledge_link",
+  description: TOOL_DESCRIPTIONS.knowledge_link,
+  inputSchema: z.object({
+    action: z.enum(["list", "create", "delete"]).describe("操作：list 查关联 / create 建关联 / delete 删关联"),
+    asset_id: assetId.optional().describe("list 时必填（要查询其图谱邻居的资产 ID）"),
+    from_asset_id: assetId.optional().describe("create/delete 时的起点资产 ID"),
+    to_asset_id: assetId.optional().describe("create/delete 时的终点资产 ID"),
+    relation: z
+      .enum(["derived_from", "supersedes", "relates_to", "contradicts", "depends_on"])
+      .optional()
+      .describe("关系类型"),
+    note: z.string().max(500).optional().describe("关系备注（可选）"),
+    link_id: z.string().min(1).max(64).optional().describe("delete 时可直接传 link_id"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: {
+      action: "list" | "create" | "delete";
+      asset_id?: string;
+      from_asset_id?: string;
+      to_asset_id?: string;
+      relation?: string;
+      note?: string;
+      link_id?: string;
+    },
+  ): Promise<Record<string, unknown>> {
+    if (input.action === "list") {
+      return await call(deps, "link/list", {
+        ...(input.asset_id ? { asset_id: input.asset_id } : {}),
+        ...(deps.ctx.team_id !== null ? { team_id: deps.ctx.team_id } : {}),
+        ...(input.relation ? { relation: input.relation } : {}),
+      });
+    }
+    if (input.action === "create") {
+      return await call(deps, "link/create", {
+        from_asset_id: input.from_asset_id,
+        to_asset_id: input.to_asset_id,
+        relation: input.relation,
+        ...(input.note !== undefined ? { note: input.note } : {}),
+      });
+    }
+    return await call(deps, "link/delete", {
+      ...(input.link_id ? { link_id: input.link_id } : {}),
+      ...(input.from_asset_id ? { from_asset_id: input.from_asset_id } : {}),
+      ...(input.to_asset_id ? { to_asset_id: input.to_asset_id } : {}),
+      ...(input.relation ? { relation: input.relation } : {}),
+    });
+  },
+};
+
 export const TOOLS = [
   searchTool,
   openTool,
@@ -470,4 +549,6 @@ export const TOOLS = [
   statusTool,
   sessionReportTool,
   feedbackTool,
+  askTool,
+  linkTool,
 ] as const;

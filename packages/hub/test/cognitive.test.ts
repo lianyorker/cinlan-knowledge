@@ -357,6 +357,83 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
       },
     );
     assert.equal(seenUrl, "https://example.invalid/api/v1/embeddings");
+
+    // 长文档分块器 + 维度切换自动重建索引 + 图谱 CRUD + asset/ask + session/extract
+    const { chunkAssetForEmbedding, askKnowledge, extractSessionMemories } = await import("../src/cognitive.js");
+    const longDoc = Array.from({ length: 6 }, (_, i) => `## 小节 ${i + 1}\n${"部署规范与灰度回滚步骤说明。".repeat(35)}`).join("\n\n");
+    const chunks = chunkAssetForEmbedding("超长发布手册", "摘要", "deploy ops", longDoc);
+    assert.ok(chunks.length >= 2 && chunks.length <= 12, `expected multi chunks, got ${chunks.length}`);
+    assert.ok(chunks[0]!.includes("超长发布手册"));
+
+    // 切换本地向量维度 128 -> 64，应自动重建 vec0 并成功回填
+    const switchDim = await callRpc("cognitive/config-set", saKey, {
+      embedding: { provider: "local", dims: 64 },
+    });
+    assert.equal(switchDim.status, 200);
+    assert.equal(switchDim.env.data["rebuilt_index"], true);
+
+    const rebuilt = await callRpc("cognitive/rebuild-embeddings", saKey, { force_rebuild: true, limit: 50 });
+    assert.equal(rebuilt.status, 200);
+    assert.equal(rebuilt.env.data["dims"], 64);
+
+    // 建团队与两条记忆，测试 link/create -> link/list -> asset/ask（抽取降级 + 图谱扩展）-> session/extract
+    const gTeam = await callRpc("team/create", saKey, { name: "gdemo", title: "图谱演示" });
+    const gTeamId = (gTeam.env.data["team"] as { id: string }).id;
+    const gA1 = await callRpc("asset/create", saKey, {
+      team_id: gTeamId,
+      type: "memory",
+      title: "165 防火墙操作红线",
+      content: "在 165 上绝对禁止执行 firewall-cmd --reload，必须单条增删规则。",
+      layer: "core",
+      tags: ["ops"],
+    });
+    const gA2 = await callRpc("asset/create", saKey, {
+      team_id: gTeamId,
+      type: "memory",
+      title: "165 SSH 主通道说明",
+      content: "日常连 165 走 22022 端口与 id_ed25519_ops 密钥。",
+      layer: "atom",
+      tags: ["ops"],
+    });
+    const a1Id = (gA1.env.data["asset"] as { id: string }).id;
+    const a2Id = (gA2.env.data["asset"] as { id: string }).id;
+
+    const lnk = await callRpc("link/create", saKey, {
+      from_asset_id: a1Id,
+      to_asset_id: a2Id,
+      relation: "relates_to",
+      note: "同属 165 运维规范",
+    });
+    assert.equal(lnk.status, 200);
+    assert.equal(lnk.env.data["created"], true);
+
+    const lnkList = await callRpc("link/list", saKey, { asset_id: a1Id });
+    assert.equal(lnkList.status, 200);
+    assert.equal((lnkList.env.data["links"] as unknown[]).length, 1);
+
+    // asset/ask（mock LLM 不可达时应优雅降级为 extractive 且保留 1-hop 关联边）
+    const askOut = await askKnowledge(db, { user: { id: sa.id } }, config, {
+      team_id: gTeamId,
+      question: "165 防火墙操作红线是什么",
+    });
+    assert.ok(askOut.citations.length >= 1);
+    assert.equal(askOut.citations[0]!.asset_id, a1Id);
+    assert.ok(askOut.related_links.length >= 1);
+
+    // session/extract（启发式提炼 + 直接落收件箱草稿）
+    const extOut = await extractSessionMemories(
+      db,
+      { user: { id: sa.id } },
+      { ...config, cognitive: undefined },
+      {
+        team_id: gTeamId,
+        transcript: "线上排障总结：切勿在生产库直接修改表结构，所有变更必须通过带版本号的迁移脚本执行并提前 VACUUM INTO 备份。\n\nNginx 反代配置要点：upstream 必须开启 keepalive 并设置 60 秒读取超时。",
+        save_drafts: true,
+      },
+    );
+    assert.equal(extOut.mode, "heuristic");
+    assert.equal(extOut.candidates.length, 2);
+    assert.equal(extOut.created_draft_ids.length, 2);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     closeDatabase(db);

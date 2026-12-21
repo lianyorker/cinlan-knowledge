@@ -220,6 +220,12 @@ export function computeStarHeat(input: {
  * - 记忆星点按认知层级（direct 靠内亮环 / pool 外环）环绕各自主题，再经防重叠解算器保障 320~1920px 全宽零遮挡；
  * - 提取共享次级标签的跨主题突触（star → topic 或 star ↔ star）。
  */
+export interface LayoutGraphLinkInput {
+  from: string;
+  to: string;
+  relation: string;
+}
+
 export function computeConstellationLayout(input: {
   width: number;
   height: number;
@@ -228,6 +234,7 @@ export function computeConstellationLayout(input: {
   pitchOffset?: number;
   grouped: boolean;
   compact: boolean;
+  graphLinks?: LayoutGraphLinkInput[];
 }): ConstellationLayout {
   const width = Math.max(260, input.width);
   const height = Math.max(300, input.height);
@@ -565,6 +572,43 @@ export function computeConstellationLayout(input: {
           ctrlY: my + (mobius.cy - my) * 0.28,
           rgb1: a.color.rgb,
           rgb2: b.color.rgb,
+        });
+      }
+    }
+
+    // 情况 C：显式知识图谱关联边（asset_link：derived_from / supersedes / contradicts / depends_on / relates_to）
+    if (input.graphLinks && input.graphLinks.length > 0) {
+      const starById = new Map(stars.map((s) => [s.id, s]));
+      const relColor = (rel: string): readonly [number, number, number] => {
+        if (rel === "derived_from") return [255, 206, 86];
+        if (rel === "supersedes") return [255, 134, 96];
+        if (rel === "contradicts") return [255, 84, 112];
+        if (rel === "depends_on") return [76, 232, 188];
+        return [104, 212, 255];
+      };
+      for (const gl of input.graphLinks) {
+        const a = starById.get(gl.from);
+        const b = starById.get(gl.to);
+        if (!a || !b || a.id === b.id) continue;
+        const key = `G:${a.id}->${b.id}:${gl.relation}`;
+        if (seenEdge.has(key)) continue;
+        seenEdge.add(key);
+        const mx = (a.x + b.x) * 0.5;
+        const my = (a.y + b.y) * 0.5;
+        const rgb = relColor(gl.relation);
+        synapses.push({
+          kind: "star-bridge",
+          fromStarId: a.id,
+          toStarId: b.id,
+          tag: gl.relation,
+          x1: a.x,
+          y1: a.y,
+          x2: b.x,
+          y2: b.y,
+          ctrlX: mx + (mobius.cx - mx) * 0.18,
+          ctrlY: my + (mobius.cy - my) * 0.18,
+          rgb1: rgb,
+          rgb2: rgb,
         });
       }
     }

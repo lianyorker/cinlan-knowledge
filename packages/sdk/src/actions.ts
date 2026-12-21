@@ -3,15 +3,18 @@ import type {
   AclPermission,
   AclSubjectType,
   Agent,
+  AskCitation,
   Asset,
   AssetFeedback,
   AssetHit,
+  AssetLink,
   AssetStatus,
   AssetType,
   AssetVersion,
   AssetWarnings,
   AuditRecord,
   BackupInfo,
+  ExtractedCandidate,
   FeedbackOutcome,
   FeedbackSummary,
   Id,
@@ -19,6 +22,7 @@ import type {
   ImportStatus,
   InjectionMode,
   IntegrityReport,
+  LinkRelation,
   LoadoutBinding,
   MemoryLayer,
   ResolveResult,
@@ -655,6 +659,7 @@ export interface RpcActions {
       telemetry: {
         sqlite_vec_available: boolean;
         vec_table_ready: boolean;
+        vec_dims: number | null;
         active_assets: number;
         embedded_assets: number;
         pending_embeddings: number;
@@ -662,6 +667,7 @@ export interface RpcActions {
         drafts_total: number;
         drafts_with_evidence: number;
         mental_models: number;
+        links_total: number;
         bindings: { manual: number; template: number; auto_inject: number; auto_tool: number };
         feedback_90d: { helpful: number; outdated: number; wrong: number };
       };
@@ -718,6 +724,8 @@ export interface RpcActions {
     res: {
       saved: true;
       config: RpcActions["cognitive/status"]["res"]["config"];
+      rebuilt_index?: boolean;
+      backfill_triggered?: boolean;
     };
   };
   /** SA 控制面：测试 LLM 或 Embedding 端点连通性（支持传入未保存草稿参数或复用已保存密钥）。 */
@@ -737,6 +745,90 @@ export interface RpcActions {
       detail: string;
       model?: string;
       dims?: number;
+      dims_mismatch?: boolean;
+      requested_dims?: number;
+    };
+  };
+  /** SA 控制面：按当前配置重建 vec0 索引（若维度变更或 force_rebuild=true）并同步执行全量向量回填。 */
+  "cognitive/rebuild-embeddings": {
+    req: {
+      force_rebuild?: boolean;
+      limit?: number;
+    };
+    res: {
+      rebuilt: boolean;
+      dims: number;
+      provider: string;
+      embedded: number;
+      errors: string[];
+    };
+  };
+  /** 知识图谱关联：在同团队两条可读资产间建立有向语义关系。 */
+  "link/create": {
+    req: {
+      from_asset_id: Id;
+      to_asset_id: Id;
+      relation: LinkRelation;
+      weight?: number;
+      note?: string;
+    };
+    res: { link: AssetLink; created: boolean };
+  };
+  /** 知识图谱关联：删除一条关联边。 */
+  "link/delete": {
+    req: {
+      link_id?: Id;
+      from_asset_id?: Id;
+      to_asset_id?: Id;
+      relation?: LinkRelation;
+    };
+    res: { deleted: boolean };
+  };
+  /** 知识图谱关联：按资产或团队列出当前主体可读的关联边（两端均过 ACCESSIBLE_SQL）。 */
+  "link/list": {
+    req: {
+      asset_id?: Id;
+      team_id?: Id;
+      team?: string;
+      relation?: LinkRelation;
+      limit?: number;
+    };
+    res: { links: AssetLink[] };
+  };
+  /** AI 记忆综合问答（RAG）：混合检索 + 1-hop 知识图谱扩展 + LLM 溯源综合回答（无 LLM 自动降级抽取式汇总）。 */
+  "asset/ask": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      question: string;
+      types?: AssetType[];
+      tags?: string[];
+      limit?: number;
+    };
+    res: {
+      answer: string;
+      mode: "llm" | "extractive";
+      model: string | null;
+      citations: AskCitation[];
+      related_links: AssetLink[];
+    };
+  };
+  /** 原始对话/记录自动提炼记忆草稿（LLM 抽取 + PII/查重预警 + 可选直接落收件箱草稿）。 */
+  "session/extract": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      transcript: string;
+      session_id?: string;
+      host?: string;
+      save_drafts?: boolean;
+    };
+    res: {
+      mode: "llm" | "heuristic";
+      model: string | null;
+      candidates: ExtractedCandidate[];
+      created_draft_ids: Id[];
+      skipped: number;
     };
   };
 }

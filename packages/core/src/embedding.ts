@@ -36,6 +36,34 @@ export function vecTableExists(db: Db): boolean {
   }
 }
 
+/** 解析当前 vec0 虚表定义的向量维度；表不存在或无法解析返回 null。 */
+export function getVecDims(db: Db): number | null {
+  try {
+    const row = db.prepare(`SELECT sql FROM sqlite_master WHERE name = ?`).get(VEC_TABLE) as { sql?: string } | undefined;
+    const sql = row?.sql;
+    if (typeof sql !== "string") return null;
+    const m = /float\[(\d+)\]/i.exec(sql);
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 重建 vec0 虚表以切换向量维度或清空历史索引：
+ * 同步清空 embedding_chunk 与 embedding_vec，并按新 dims 重建虚表（随后由回填写入新向量）。
+ */
+export function rebuildVec0(db: Db, dims: number): boolean {
+  if (!Number.isInteger(dims) || dims < 1 || dims > 4096) {
+    throw new DomainError("INVALID_ARGUMENT", `dims must be an integer in [1, 4096], got ${dims}`);
+  }
+  if (!vecAvailable(db)) return false;
+  db.exec(`DROP TABLE IF EXISTS ${VEC_TABLE}`);
+  db.exec(`DELETE FROM embedding_chunk`);
+  db.exec(`CREATE VIRTUAL TABLE ${VEC_TABLE} USING vec0(embedding float[${dims}] distance_metric=cosine)`);
+  return true;
+}
+
 export interface PutEmbeddingInput {
   asset_id: string;
   version: number;

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ArrowRight, ChevronRight, FileClock, Inbox, TriangleAlert, X } from "lucide-react";
-import type { Agent, Asset } from "@cinlan/knowledge-sdk";
+import { ArrowRight, ChevronRight, FileClock, Inbox, Link2, Plus, TriangleAlert, X } from "lucide-react";
+import type { Agent, Asset, AssetLink, LinkRelation } from "@cinlan/knowledge-sdk";
 import { buildPath, useApp, useNavigate } from "../app/context.js";
 import { ErrorBlock, LoadingState, useAsync } from "../app/ui.js";
 import { BUDGET_PRESETS, type BudgetPreset } from "../lib/loadout.js";
@@ -110,13 +110,70 @@ export function PreviewCard({ preview, change }: { preview: ReturnType<typeof us
   </section>;
 }
 
-export function StarDetail({ asset, preview, onChanged, open, close }: { asset: Asset; preview: ReturnType<typeof useAgentPreview>; onChanged?(): void; open(): void; close(): void }) {
+const RELATION_LABELS: Record<LinkRelation, string> = {
+  relates_to: "关联",
+  derived_from: "提炼自",
+  supersedes: "替代",
+  depends_on: "依赖",
+  contradicts: "冲突",
+};
+
+export function StarDetail({
+  asset,
+  allAssets = [],
+  links = [],
+  onJump,
+  preview,
+  onChanged,
+  open,
+  close,
+}: {
+  asset: Asset;
+  allAssets?: Asset[];
+  links?: AssetLink[];
+  onJump?(id: string): void;
+  preview: ReturnType<typeof useAgentPreview>;
+  onChanged?(): void;
+  open(): void;
+  close(): void;
+}) {
   const { call } = useApp();
   const body = useAsync((signal) => call("asset/get", { asset_id: asset.id }, { signal }), [asset.id, asset.current_version]);
   const delivery = deliveryStatus(preview.receipt, asset);
   const [fbState, setFbState] = useState<{ busy: boolean; sent?: "helpful" | "outdated" | "wrong"; error?: string }>({ busy: false });
   const [bindState, setBindState] = useState<{ busy: boolean; note?: string; error?: string }>({ busy: false });
+  const [addingLink, setAddingLink] = useState(false);
+  const [linkRel, setLinkRel] = useState<LinkRelation>("relates_to");
+  const [linkTarget, setLinkTarget] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
   const proofCount = asset.source.proof_count ?? asset.source.session_ids?.length ?? (asset.source.session_id ? 1 : 0);
+  const assetLinks = links.filter((l) => l.from_asset_id === asset.id || l.to_asset_id === asset.id);
+  const linkCandidates = allAssets.filter((a) => a.id !== asset.id);
+
+  const addLink = async () => {
+    if (!linkTarget) return;
+    setLinkBusy(true);
+    try {
+      await call("link/create", { from_asset_id: asset.id, to_asset_id: linkTarget, relation: linkRel });
+      setLinkTarget("");
+      setAddingLink(false);
+      onChanged?.();
+    } catch {
+      // ignore error quietly
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
+  const removeLink = async (linkId: string) => {
+    setLinkBusy(true);
+    try {
+      await call("link/delete", { link_id: linkId });
+      onChanged?.();
+    } finally {
+      setLinkBusy(false);
+    }
+  };
 
   const sendFeedback = async (outcome: "helpful" | "outdated" | "wrong") => {
     setFbState({ busy: true });
@@ -184,6 +241,52 @@ export function StarDetail({ asset, preview, onChanged, open, close }: { asset: 
         </div>
       </div>
     )}
+    <div className="sp-links-box">
+      <div className="sp-links-head">
+        <span><Link2 size={13} />知识图谱关联 ({assetLinks.length})</span>
+        {linkCandidates.length > 0 && (
+          <button type="button" className="sp-fb-btn" onClick={() => setAddingLink((v) => !v)}>
+            <Plus size={12} />{addingLink ? "收起" : "关联"}
+          </button>
+        )}
+      </div>
+      {addingLink && (
+        <div className="sp-link-add">
+          <select aria-label="关联类型" value={linkRel} onChange={(e) => setLinkRel(e.target.value as LinkRelation)}>
+            {(Object.keys(RELATION_LABELS) as LinkRelation[]).map((r) => (
+              <option key={r} value={r}>{RELATION_LABELS[r]}</option>
+            ))}
+          </select>
+          <select aria-label="目标知识" value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)}>
+            <option value="">选择目标记忆…</option>
+            {linkCandidates.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+          </select>
+          <button type="button" className="sp-fb-btn" disabled={!linkTarget || linkBusy} onClick={() => void addLink()}>保存</button>
+        </div>
+      )}
+      {assetLinks.length > 0 ? (
+        <div className="sp-links-list">
+          {assetLinks.map((l) => {
+            const outgoing = l.from_asset_id === asset.id;
+            const peerId = outgoing ? l.to_asset_id : l.from_asset_id;
+            const peerTitle = (outgoing ? l.to_title : l.from_title) || allAssets.find((a) => a.id === peerId)?.title || peerId;
+            return (
+              <div key={l.id} className="sp-link-chip" data-rel={l.relation}>
+                <button type="button" className="sp-link-jump" onClick={() => onJump?.(peerId)}>
+                  <small>{outgoing ? RELATION_LABELS[l.relation] : `被${RELATION_LABELS[l.relation]}`}</small>
+                  <span>{peerTitle}</span>
+                </button>
+                <button type="button" className="sp-link-del" aria-label="删除关联" disabled={linkBusy} onClick={() => void removeLink(l.id)}>
+                  <X size={11} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : !addingLink ? (
+        <small className="sp-quiet">暂无显式关联边；点击右上角可手动串联知识，或通过睡眠整理自动发现。</small>
+      ) : null}
+    </div>
     <div className="sp-fb-row" role="group" aria-label="效用反馈">
       <span>效用反馈</span>
       <button className="sp-fb-btn" data-active={fbState.sent === "helpful"} disabled={fbState.busy} onClick={() => void sendFeedback("helpful")}>有用</button>

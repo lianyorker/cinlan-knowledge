@@ -217,7 +217,7 @@ test("T10 双面：握手一致，都自称 ck", () => {
 test("T10 双面：tools/list 逐字段一致", async () => {
   const viaHub = (await hubClient.listTools()).tools;
   const viaCk = (await ckClient.listTools()).tools;
-  assert.equal(viaHub.length, 10);
+  assert.equal(viaHub.length, 12);
   assert.deepEqual(viaCk, viaHub);
 });
 

@@ -18,6 +18,8 @@ export type AclPermission = "read" | "manage";
 export type UsageKind = "injected" | "opened";
 export type AssetOrigin = "tool" | "panel" | "import" | "capture";
 export type FeedbackOutcome = "helpful" | "outdated" | "wrong";
+export type LinkRelation = "derived_from" | "supersedes" | "relates_to" | "contradicts" | "depends_on";
+export type LinkSource = "manual" | "auto";
 
 export interface User {
   id: Id;
@@ -406,4 +408,39 @@ export interface Verification {
   is_system_admin: boolean;
   teams: { team_id: Id; team: Slug; role: TeamRole }[];
   server_version: string;
+}
+
+export interface AssetLink {
+  id: Id;
+  team_id: Id;
+  from_asset_id: Id;
+  to_asset_id: Id;
+  relation: LinkRelation;
+  weight: number;
+  source: LinkSource;
+  note: string;
+  created_by: Id;
+  created_at: string;
+  from_title?: string;
+  to_title?: string;
+}
+
+export interface AskCitation {
+  index: number;
+  asset_id: Id;
+  title: string;
+  type: AssetType;
+  version: number;
+  visibility: Visibility;
+  score: number;
+  snippet: string;
+}
+
+export interface ExtractedCandidate {
+  title: string;
+  summary: string;
+  content: string;
+  layer: MemoryLayer;
+  tags: string[];
+  warnings?: AssetWarnings;
 }

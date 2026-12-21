@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ChevronRightIcon, SearchIcon, ViewOrganizationIcon } from "tdesign-icons-react";
-import type { AssetHit, AssetOrigin, AssetType } from "@cinlan/knowledge-sdk";
+import { Sparkles } from "lucide-react";
+import type { ActionRes, AssetHit, AssetOrigin, AssetType } from "@cinlan/knowledge-sdk";
 import { buildPath, useApp } from "../app/context.js";
 import {
   AssetMark, AssetStatusTag, EmptyState, ErrorBlock, LoadingState, UserMark, VisibilityTag, useAsync,
@@ -38,16 +39,53 @@ export function SearchPage() {
 const initial: SearchFields = { query: "", type: "", tags: "" };
 
 function SearchWorkspace({ member }: { member: Membership }) {
+  const { call } = useApp();
   const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const [fields, setFields] = useState(initial);
   const [request, setRequest] = useState<TeamSearch | null>(null);
   const [error, setError] = useState("");
+  const [askBusy, setAskBusy] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+  const [askRes, setAskRes] = useState<ActionRes<"asset/ask"> | null>(null);
 
   function change(patch: Partial<SearchFields>) {
     setFields({ ...fields, ...patch });
     setError("");
     setRequest(null);
+    setAskRes(null);
+    setAskError(null);
+  }
+
+  async function runAsk() {
+    const q = fields.query.trim();
+    if (!q) {
+      setError("请先输入要向记忆库提问的问题或关键词。");
+      return;
+    }
+    const prepared = prepareSearch(member.team_id, fields);
+    if (!("error" in prepared)) setRequest(prepared.request);
+    setAskBusy(true);
+    setAskError(null);
+    setAskRes(null);
+    try {
+      const tagList = fields.tags
+        .split(/[,，]/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const res = await call("asset/ask", {
+        team_id: member.team_id,
+        question: q,
+        ...(fields.type ? { types: [fields.type] } : {}),
+        ...(tagList.length > 0 ? { tags: tagList } : {}),
+        limit: 6,
+      });
+      setAskRes(res);
+    } catch (err) {
+      setAskError(err instanceof Error ? err.message : "AI 问答失败");
+    } finally {
+      setAskBusy(false);
+    }
   }
 
   return (
@@ -79,11 +117,48 @@ function SearchWorkspace({ member }: { member: Membership }) {
           <input aria-label="标签" placeholder="标签，用逗号分隔" value={fields.tags}
             onChange={(event) => change({ tags: event.target.value })} />
           <button type="submit" className="ck-lookup-submit">检索</button>
+          <button type="button" className="ck-lookup-ask" disabled={askBusy} onClick={() => void runAsk()}>
+            <Sparkles size={14} aria-hidden="true" />
+            {askBusy ? "思考中…" : "AI 问答"}
+          </button>
           <button type="button" className="ck-lookup-reset" onClick={() => { change(initial); input.current?.focus(); }}>重置</button>
         </div>
         {error && <p role="alert">{error}</p>}
-        <p>只检索当前账号在此团队可读的知识。命中结果不代表 Agent 会注入或已读取。</p>
+        <p>只检索当前账号在此团队可读的知识。「AI 问答」会结合混合语义检索与 1-hop 知识图谱关联生成带出处的综合回答。</p>
       </form>
+      {(askBusy || askError || askRes) && (
+        <section className="ck-lookup-panel ck-ask-card" aria-label="AI 记忆综合回答">
+          <header className="ck-ask-head">
+            <h2><Sparkles size={15} aria-hidden="true" />AI 记忆综合回答</h2>
+            {askRes && (
+              <span className="ck-lookup-score">
+                {askRes.mode === "llm" ? `LLM · ${askRes.model}` : "抽取式溯源汇总"} · 引用 {askRes.citations.length} 条
+                {askRes.related_links.length > 0 ? ` · 扩展 ${askRes.related_links.length} 条图谱关联` : ""}
+              </span>
+            )}
+          </header>
+          {askBusy && <LoadingState text="正在检索记忆库与知识图谱并综合回答…" />}
+          {askError && <p role="alert" style={{ color: "var(--ck-danger)", margin: 0 }}>{askError}</p>}
+          {askRes && (
+            <>
+              <div className="ck-ask-answer">{askRes.answer}</div>
+              {askRes.citations.length > 0 && (
+                <div className="ck-ask-cites">
+                  {askRes.citations.map((c) => (
+                    <a
+                      key={c.asset_id}
+                      className="ck-ask-cite"
+                      href={buildPath({ name: "assets", query: { team: member.team, id: c.asset_id } })}
+                    >
+                      <b>[{c.index}]</b> {c.title}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
       <div className="ck-lookup-panel" ref={results} onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Escape") input.current?.focus();

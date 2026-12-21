@@ -122,14 +122,18 @@ function Workspace({ teamId }: { teamId: string }) {
   const requestKey = JSON.stringify([teamId, type, visibility, topic, keyword, cursor, choice, revision]);
   const limit = topic === undefined && (!choice || choice === "map") ? MAX_STARS : PAGE_SIZE;
   const state = useAsync(async (signal) => {
-    const list = await call("asset/list", { team_id: teamId, type, visibility, topic, status: "active",
-      query: keyword || undefined, include_topics: true, cursor, limit }, { signal });
+    const [list, linkRes] = await Promise.all([
+      call("asset/list", { team_id: teamId, type, visibility, topic, status: "active",
+        query: keyword || undefined, include_topics: true, cursor, limit }, { signal }),
+      call("link/list", { team_id: teamId, limit: 200 }, { signal }).catch(() => ({ links: [] })),
+    ]);
     const topics = list.topics ?? [];
     const view = preferredView(topics, choice);
-    return { requestKey, topics, view, list };
+    return { requestKey, topics, view, list, links: linkRes.links };
   }, [requestKey]);
   const data = state.data?.requestKey === requestKey && !state.error ? state.data : null;
   const rows = data?.list.items ?? [];
+  const links = data?.links ?? [];
   const topics = data?.topics ?? [];
   const count = topic === undefined ? total(topics) : topics.find((t) => t.topic === topic)?.count ?? 0;
   const view = data?.view ?? preferredView(topics, choice);
@@ -185,13 +189,13 @@ function Workspace({ teamId }: { teamId: string }) {
           <div className="sp-main">
             {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : !data ? <LoadingState /> :
               !rows.length ? empty : view === "map" ?
-              <TopicMap key={requestKey} topics={topics} rows={rows} receipt={preview.receipt} topic={topic} selected={visible?.id}
+              <TopicMap key={requestKey} topics={topics} rows={rows} links={links} receipt={preview.receipt} topic={topic} selected={visible?.id}
                 select={setPicked} filter={chooseTopic} toList={() => selectView("list")} /> :
               view === "timeline" ? <Timeline {...rowProps} /> : <section className="sp-card"><KnowledgeRows {...rowProps} /></section>}
             {(view !== "map" || topic !== undefined || !rows.length) && data && controls}
           </div>
           <aside ref={side} className="sp-side">
-            {visible && view === "map" ? <StarDetail key={visible.id} asset={visible} preview={preview} onChanged={reload} close={() => setPicked(undefined)} open={() => open(visible.id)} /> : <>
+            {visible && view === "map" ? <StarDetail key={visible.id} asset={visible} allAssets={rows} links={links} onJump={setPicked} preview={preview} onChanged={reload} close={() => setPicked(undefined)} open={() => open(visible.id)} /> : <>
               <InboxCard teamId={teamId} reload={reload} />
               <PreviewCard preview={preview} change={change} />
             </>}
