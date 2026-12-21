@@ -1,21 +1,22 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useApp } from "./context.js";
 import { Shell } from "./Shell.js";
 import { LoginPage } from "../pages/Login.js";
 import { SpacePage } from "../pages/Space.js";
-import { SearchPage } from "../pages/Search.js";
 import { AssetsPage } from "../pages/Assets.js";
 import { InboxPage } from "../pages/Inbox.js";
 import { ReviewsPage } from "../pages/Reviews.js";
-import { AgentsPage } from "../pages/Agents.js";
-import { AgentDetailPage } from "../pages/AgentDetail.js";
-import { TeamsPage } from "../pages/Teams.js";
-import { TeamDetailPage } from "../pages/TeamDetail.js";
-import { AccessPage } from "../pages/Access.js";
-import { UsagePage } from "../pages/Usage.js";
-import { AuditPage } from "../pages/Audit.js";
-import { GuidePage } from "../pages/Guide.js";
-import { EmptyState } from "./ui.js";
+import { EmptyState, LoadingState } from "./ui.js";
+
+const SearchPage = lazy(() => import("../pages/Search.js").then((m) => ({ default: m.SearchPage })));
+const AgentsPage = lazy(() => import("../pages/Agents.js").then((m) => ({ default: m.AgentsPage })));
+const AgentDetailPage = lazy(() => import("../pages/AgentDetail.js").then((m) => ({ default: m.AgentDetailPage })));
+const TeamsPage = lazy(() => import("../pages/Teams.js").then((m) => ({ default: m.TeamsPage })));
+const TeamDetailPage = lazy(() => import("../pages/TeamDetail.js").then((m) => ({ default: m.TeamDetailPage })));
+const AccessPage = lazy(() => import("../pages/Access.js").then((m) => ({ default: m.AccessPage })));
+const UsagePage = lazy(() => import("../pages/Usage.js").then((m) => ({ default: m.UsagePage })));
+const AuditPage = lazy(() => import("../pages/Audit.js").then((m) => ({ default: m.AuditPage })));
+const GuidePage = lazy(() => import("../pages/Guide.js").then((m) => ({ default: m.GuidePage })));
 
 /** 顶层路由（lib/router.ts）：没有会话一律进登录页；详情页可深链。 */
 export function App() {
@@ -59,22 +60,24 @@ export function App() {
 
   return (
     <Shell dark={dark} toggleTheme={toggleTheme}>
-      {route.name === "space" && <SpacePage key={app.currentTeam} />}
-      {route.name === "search" && <SearchPage key={app.currentTeam} />}
-      {route.name === "assets" && <AssetsPage key={app.currentTeam} />}
-      {route.name === "inbox" && <InboxPage key={app.currentTeam} />}
-      {route.name === "reviews" && <ReviewsPage key={app.currentTeam} />}
-      {route.name === "agents" && <AgentsPage key={app.currentTeam} />}
-      {route.name === "agent" && <AgentDetailPage key={route.id} agentId={route.id} />}
-      {route.name === "teams" && <TeamsPage />}
-      {route.name === "team" && <TeamDetailPage key={route.id} teamId={route.id} />}
-      {route.name === "access" && <AccessPage />}
-      {route.name === "usage" && <UsagePage />}
-      {route.name === "audit" && <AuditPage key={app.currentTeam} />}
-      {route.name === "guide" && <GuidePage />}
-      {route.name === "notFound" && (
-        <EmptyState title="页面不存在" hint="检查地址，或从左侧菜单进入。" />
-      )}
+      <Suspense fallback={<LoadingState />}>
+        {route.name === "space" && <SpacePage key={app.currentTeam} />}
+        {route.name === "search" && <SearchPage key={app.currentTeam} />}
+        {route.name === "assets" && <AssetsPage key={app.currentTeam} />}
+        {route.name === "inbox" && <InboxPage key={app.currentTeam} />}
+        {route.name === "reviews" && <ReviewsPage key={app.currentTeam} />}
+        {route.name === "agents" && <AgentsPage key={app.currentTeam} />}
+        {route.name === "agent" && <AgentDetailPage key={route.id} agentId={route.id} />}
+        {route.name === "teams" && <TeamsPage />}
+        {route.name === "team" && <TeamDetailPage key={route.id} teamId={route.id} />}
+        {route.name === "access" && <AccessPage />}
+        {route.name === "usage" && <UsagePage />}
+        {route.name === "audit" && <AuditPage key={app.currentTeam} />}
+        {route.name === "guide" && <GuidePage />}
+        {route.name === "notFound" && (
+          <EmptyState title="页面不存在" hint="检查地址，或从左侧菜单进入。" />
+        )}
+      </Suspense>
     </Shell>
   );
 }

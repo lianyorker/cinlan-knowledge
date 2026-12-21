@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties } from "react";
 import { Expand, Minimize, Minus, Plus, Tag } from "lucide-react";
 import type { Asset } from "@cinlan/knowledge-sdk";
-import { MAX_STARS, orbit, primaryTopic, topicName, total, type Topic } from "../lib/space.js";
+import { MAX_STARS, ORBIT_INNER, ORBIT_OUTER, orbit, primaryTopic, topicMass, topicName, total, type Topic } from "../lib/space.js";
 
 interface MapProps {
   topics: Topic[];
@@ -18,7 +18,7 @@ export function hue(index: number): CSSProperties {
   return { "--topic": colors[Math.max(0, index) % colors.length] } as CSSProperties;
 }
 
-/** 标签是唯一关系依据。没有足够空间时显示聚合数，打开主题再看具体节点。 */
+/** 标签是唯一关系依据。每格嵌正方形舞台保持正圆轨道；超过 80 条时聚合展示，打开主题再看具体节点。 */
 export function TopicMap({ topics, rows, topic, selected, select, filter, toList }: MapProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -35,8 +35,10 @@ export function TopicMap({ topics, rows, topic, selected, select, filter, toList
     groupedRows.get(key)!.push(a);
   }
   const compact = shown.length > 6;
-  const perTopic = shown.length === 1 ? 20 : 10;
-  const displayed = shown.reduce((n, t) => n + Math.min(groupedRows.get(t.topic)?.length ?? 0, perTopic), 0);
+  const perTopic = shown.length === 1 ? 20 : compact ? 8 : 10;
+  const displayed = grouped ? 0 : shown.reduce((n, t) => n + Math.min(groupedRows.get(t.topic)?.length ?? 0, perTopic), 0);
+  const maxSize = Math.max(1, ...shown.map((t) => t.count));
+  const layoutMode = shown.length === 1 ? "one" : shown.length === 2 || shown.length === 4 ? "pair" : compact ? "compact" : "multi";
   const onSelect = (asset: Asset) => {
     if (expanded) dialog.current?.close();
     select(asset.id);
@@ -65,33 +67,39 @@ export function TopicMap({ topics, rows, topic, selected, select, filter, toList
           event.currentTarget.scrollTo(start.left + start.x - event.clientX, start.top + start.y - event.clientY);
         }}
         onLostPointerCapture={() => { pan.current = null; }}>
-        <div className={`space-clusters${shown.length === 1 ? " is-one" : ""}${compact ? " is-compact" : ""}`}
-          style={{ width: `${zoom * 100}%`, minHeight: `${zoom * 100}%` }}>
+        <div className={`space-clusters is-${layoutMode}${shown.length === 1 ? " is-one" : ""}${compact ? " is-compact" : ""}`}
+          style={{ width: `${zoom * 100}%`, minHeight: `${zoom * 100}%`, "--zoom": zoom } as CSSProperties}>
           {shown.map(({ topic: tag, count: size }) => {
             const entries = groupedRows.get(tag) ?? [];
-            const dots = grouped || compact ? [] : entries.slice(0, perTopic);
+            const dots = grouped ? [] : entries.slice(0, perTopic);
             const points = dots.map((_, i) => orbit(dots.length, i));
-            return <section className="sp-group" key={tag} style={hue(topics.findIndex((x) => x.topic === tag))}>
-              <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
-                <ellipse cx="50" cy="50" rx="40" ry="41" />
-                <ellipse cx="50" cy="50" rx="29" ry="28" />
-                {points.map(({ x, y }, i) => <path key={i} className={hover === dots[i] || selected === dots[i]?.id ? "lit" : ""}
-                  d={`M50 50 Q${(50 + x) / 2 + (y - 50) * 0.1} ${(50 + y) / 2 - (x - 50) * 0.1} ${x} ${y}`} />)}
-              </svg>
-              <button type="button" className="sp-topic" title={topicName(tag)} onClick={() => {
-                if (large) dialog.current?.close();
-                if (topic === tag) toList(); else filter(tag);
-              }}><Tag /><span>{topicName(tag)}</span><b>{size}</b></button>
-              {dots.map((a, i) => <button key={a.id} type="button" className="sp-star"
-                style={{ left: `${points[i]!.x}%`, top: `${points[i]!.y}%` }}
-                aria-label={a.title} aria-pressed={a.id === selected} onClick={() => onSelect(a)}
-                onMouseEnter={() => setHover(a)} onMouseLeave={() => setHover(undefined)}
-                onFocus={() => setHover(a)} onBlur={() => setHover(undefined)}><span /></button>)}
+            const mass = topicMass(size, maxSize);
+            const hasInner = dots.length > 10;
+            const hasLit = dots.some((d) => hover === d || selected === d.id);
+            const groupStyle = { ...hue(topics.findIndex((x) => x.topic === tag)), "--mass": mass } as CSSProperties;
+            return <section className="sp-group" key={tag} style={groupStyle}>
+              <div className={`sp-stage${grouped ? " is-grouped" : ""}`}>
+                <svg aria-hidden="true" viewBox="0 0 100 100" className={hasLit ? "has-lit" : undefined}>
+                  <circle className="sp-ring sp-ring-outer" cx="50" cy="50" r={ORBIT_OUTER} />
+                  <circle className={`sp-ring sp-ring-inner${hasInner ? " is-active" : ""}`} cx="50" cy="50" r={ORBIT_INNER} />
+                  {points.map(({ x, y }, i) => <path key={dots[i]!.id} className={hover === dots[i] || selected === dots[i]?.id ? "lit" : ""}
+                    d={`M50 50 Q${(50 + x) / 2 + (y - 50) * 0.12} ${(50 + y) / 2 - (x - 50) * 0.12} ${x} ${y}`} />)}
+                </svg>
+                <button type="button" className="sp-topic" title={topicName(tag)} onClick={() => {
+                  if (large) dialog.current?.close();
+                  if (topic === tag) toList(); else filter(tag);
+                }}><Tag /><span>{topicName(tag)}</span><b>{size}</b></button>
+                {dots.map((a, i) => <button key={a.id} type="button" className="sp-star" data-kind={a.type}
+                  style={{ left: `${points[i]!.x}%`, top: `${points[i]!.y}%` }}
+                  aria-label={a.title} aria-pressed={a.id === selected} onClick={() => onSelect(a)}
+                  onMouseEnter={() => setHover(a)} onMouseLeave={() => setHover(undefined)}
+                  onFocus={() => setHover(a)} onBlur={() => setHover(undefined)}><span /></button>)}
+              </div>
             </section>;
           })}
         </div>
       </div>
-      <footer><div className="sp-map-caption">{hover ? `${hover.title} · v${hover.current_version}` : grouped || compact
+      <footer><div className="sp-map-caption">{hover ? `${hover.title} · v${hover.current_version}` : grouped
         ? "已按首个标签聚合，点击主题查看知识"
         : `按首个标签分组，展示 ${displayed} 个星点${displayed < count && topic === undefined ? "，点击主题查看更多" : ""}`}</div>
         <div className="sp-scale">

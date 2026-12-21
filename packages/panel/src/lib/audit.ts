@@ -1,0 +1,55 @@
+export const auditActions: Record<string, string> = {
+  "asset/create": "新建资产",
+  "asset/update": "更新资产",
+  "asset/set-visibility": "变更可见范围",
+  "asset/set-status": "变更资产状态",
+  "asset/rollback": "回滚资产",
+  "asset/import": "导入资产",
+  "asset/purge": "永久删除资产",
+  "review/decide": "审批申请",
+  "review/withdraw": "撤回申请",
+  "agent/ensure": "接入 Agent",
+  "agent/create": "新建 Agent",
+  "agent/update": "更新 Agent",
+  "agent/archive": "归档 Agent",
+  "agent/set-default-template": "设置默认模板",
+  "loadout/bind": "绑定资产",
+  "loadout/unbind": "解除绑定",
+  "loadout/set": "保存配装",
+  "loadout/sync-template": "同步模板",
+  "team/create": "新建团队",
+  "team/update": "更新团队设置",
+  "team/delete": "删除团队",
+  "team-member/add": "添加团队成员",
+  "team-member/remove": "移除团队成员",
+  "team-member/set-role": "调整成员角色",
+  "acl/grant": "授予访问权限",
+  "acl/revoke": "撤销访问权限",
+  "user/create": "新建用户",
+  "user/create-with-key": "新建用户并签发密钥",
+  "user/disable": "禁用用户",
+  "user-key/create": "签发密钥",
+  "user-key/revoke": "吊销密钥",
+  "system/backup": "备份系统",
+  "embedding/put": "更新检索向量",
+  "session/report": "提交会话草稿",
+  "inbox/adopt": "采纳草稿",
+};
+
+export const auditTargets: Record<string, string> = {
+  asset: "资产", agent: "Agent", review: "审批单", team: "团队", user: "用户", "user-key": "用户密钥",
+};
+
+export function auditWindow(since: string, until: string) {
+  const start = since ? Date.parse(since) : -Infinity;
+  const end = until ? Date.parse(until) + 59_999 : Infinity;
+  if (!(start <= end)) return null;
+  return {
+    since: since ? new Date(start).toISOString() : undefined,
+    until: until ? new Date(end).toISOString() : undefined,
+  };
+}
+
+export function shortId(id: string) {
+  return id.length > 16 ? `${id.slice(0, 5)}…${id.slice(-6)}` : id;
+}
