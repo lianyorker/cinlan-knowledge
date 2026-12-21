@@ -503,57 +503,6 @@ export function EvolutionPage() {
                 <Switch value={autoReflect} onChange={(v) => setAutoReflect(Boolean(v))} />
               </div>
 
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-                <Button size="small" variant="outline" onClick={() => applyEmbPreset({ provider: "local", dims: "256" })}>
-                  预设：本地双语 (256d)
-                </Button>
-                <Button
-                  size="small"
-                  variant="outline"
-                  onClick={() =>
-                    applyEmbPreset({
-                      provider: "openai",
-                      dims: "1024",
-                      url: "https://openrouter.ai/api/v1",
-                      model: "baai/bge-m3",
-                      timeout: "5000",
-                    })
-                  }
-                >
-                  OpenRouter · bge-m3 (1024d)
-                </Button>
-                <Button
-                  size="small"
-                  variant="outline"
-                  onClick={() =>
-                    applyEmbPreset({
-                      provider: "openai",
-                      dims: "256",
-                      url: "https://openrouter.ai/api/v1",
-                      model: "google/gemini-embedding-001",
-                      timeout: "5000",
-                    })
-                  }
-                >
-                  OpenRouter · gemini-embed (256d)
-                </Button>
-                <Button
-                  size="small"
-                  variant="outline"
-                  onClick={() =>
-                    applyEmbPreset({
-                      provider: "openai",
-                      dims: "256",
-                      url: "https://openrouter.ai/api/v1",
-                      model: "openai/text-embedding-3-small",
-                      timeout: "5000",
-                    })
-                  }
-                >
-                  OpenRouter · embed-3-small (256d)
-                </Button>
-              </div>
-
               <div className="evo-form-grid">
                 <label className="evo-field evo-span-2">
                   <span>Base URL（OpenAI 兼容，如 http://127.0.0.1:8080/v1）</span>
@@ -779,57 +728,6 @@ export function EvolutionPage() {
                   <small>新建记忆、采纳草稿或收到效用反馈后自动刷新各 Agent 的注入与目录槽位，无需人工逐条绑定。</small>
                 </div>
                 <Switch value={autoLoadout} onChange={(v) => setAutoLoadout(Boolean(v))} />
-              </div>
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-                <Button size="small" variant="outline" onClick={() => applyEmbPreset({ provider: "local", dims: "256" })}>
-                  预设：本地双语 (256d)
-                </Button>
-                <Button
-                  size="small"
-                  variant="outline"
-                  onClick={() =>
-                    applyEmbPreset({
-                      provider: "openai",
-                      dims: "1024",
-                      url: "https://openrouter.ai/api/v1",
-                      model: "baai/bge-m3",
-                      timeout: "5000",
-                    })
-                  }
-                >
-                  OpenRouter · bge-m3 (1024d)
-                </Button>
-                <Button
-                  size="small"
-                  variant="outline"
-                  onClick={() =>
-                    applyEmbPreset({
-                      provider: "openai",
-                      dims: "256",
-                      url: "https://openrouter.ai/api/v1",
-                      model: "google/gemini-embedding-001",
-                      timeout: "5000",
-                    })
-                  }
-                >
-                  OpenRouter · gemini-embed (256d)
-                </Button>
-                <Button
-                  size="small"
-                  variant="outline"
-                  onClick={() =>
-                    applyEmbPreset({
-                      provider: "openai",
-                      dims: "256",
-                      url: "https://openrouter.ai/api/v1",
-                      model: "openai/text-embedding-3-small",
-                      timeout: "5000",
-                    })
-                  }
-                >
-                  OpenRouter · embed-3-small (256d)
-                </Button>
               </div>
 
               <div className="evo-form-grid">
