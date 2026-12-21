@@ -339,6 +339,24 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
     assert.equal(probe.status, 200);
     assert.equal(probe.env.data["ok"], true);
     assert.equal(probe.env.data["dims"], 128);
+
+    // URL 已包含 /embeddings 或 /chat/completions 后缀时，不重复拼接
+    const { embedText } = await import("../src/cognitive.js");
+    let seenUrl = "";
+    await embedText(
+      { dims: 4, provider: "openai", url: "https://example.invalid/api/v1/embeddings", model: "demo" },
+      "hi",
+      {
+        fetchImpl: async (input) => {
+          seenUrl = String(input);
+          return new Response(JSON.stringify({ data: [{ embedding: [0.5, 0.5, 0.5, 0.5] }] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        },
+      },
+    );
+    assert.equal(seenUrl, "https://example.invalid/api/v1/embeddings");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     closeDatabase(db);

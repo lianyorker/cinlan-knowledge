@@ -175,7 +175,8 @@ export async function embedText(
   const fetchImpl = opts.fetchImpl ?? fetch;
   const apiKey = resolveSecret(cfg);
   const timeoutMs = opts.timeoutMs ?? cfg.timeoutMs ?? 2500;
-  const endpoint = `${cfg.url.replace(/\/+$/, "")}/embeddings`;
+  const rawBase = cfg.url.replace(/\/+$/, "");
+  const endpoint = rawBase.endsWith("/embeddings") ? rawBase : `${rawBase}/embeddings`;
   const res = await fetchImpl(endpoint, {
     method: "POST",
     headers: {
@@ -321,7 +322,8 @@ async function callLlmJson(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Record<string, unknown>> {
   const apiKey = resolveSecret(llm);
-  const endpoint = `${llm.url.replace(/\/+$/, "")}/chat/completions`;
+  const rawBase = llm.url.replace(/\/+$/, "");
+  const endpoint = rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`;
   const res = await fetchImpl(endpoint, {
     method: "POST",
     headers: {

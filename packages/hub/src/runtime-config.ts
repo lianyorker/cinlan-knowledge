@@ -582,7 +582,8 @@ export async function testCognitiveConnection(
     return { ok: false, latency_ms: Date.now() - start, detail: "请填写 LLM Base URL 与模型名称" };
   }
   const apiKey = body.api_key?.trim() || (config.cognitive?.llm ? resolveSecret(config.cognitive.llm) : undefined);
-  const endpoint = `${url.replace(/\/+$/, "")}/chat/completions`;
+  const rawBase = url.replace(/\/+$/, "");
+  const endpoint = rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`;
   try {
     const res = await fetchImpl(endpoint, {
       method: "POST",
