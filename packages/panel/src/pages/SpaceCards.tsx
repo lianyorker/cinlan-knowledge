@@ -110,30 +110,80 @@ export function PreviewCard({ preview, change }: { preview: ReturnType<typeof us
   </section>;
 }
 
-export function StarDetail({ asset, preview, open, close }: { asset: Asset; preview: ReturnType<typeof useAgentPreview>; open(): void; close(): void }) {
+export function StarDetail({ asset, preview, onChanged, open, close }: { asset: Asset; preview: ReturnType<typeof useAgentPreview>; onChanged?(): void; open(): void; close(): void }) {
   const { call } = useApp();
   const body = useAsync((signal) => call("asset/get", { asset_id: asset.id }, { signal }), [asset.id, asset.current_version]);
   const delivery = deliveryStatus(preview.receipt, asset);
   const [fbState, setFbState] = useState<{ busy: boolean; sent?: "helpful" | "outdated" | "wrong"; error?: string }>({ busy: false });
+  const [bindState, setBindState] = useState<{ busy: boolean; note?: string; error?: string }>({ busy: false });
+  const proofCount = asset.source.proof_count ?? asset.source.session_ids?.length ?? (asset.source.session_id ? 1 : 0);
+
   const sendFeedback = async (outcome: "helpful" | "outdated" | "wrong") => {
     setFbState({ busy: true });
     try {
       await call("asset/feedback", { asset_id: asset.id, outcome });
       setFbState({ busy: false, sent: outcome });
+      onChanged?.();
     } catch (err) {
       setFbState({ busy: false, error: err instanceof Error ? err.message : "反馈失败" });
     }
   };
+
+  const quickBind = async (action: "inject" | "tool" | "unbind") => {
+    if (!preview.agent) return;
+    setBindState({ busy: true });
+    try {
+      if (action === "unbind") {
+        await call("loadout/unbind", { agent_id: preview.agent.id, asset_id: asset.id });
+        setBindState({ busy: false, note: "已移除固定绑定" });
+      } else {
+        await call("loadout/bind", {
+          agent_id: preview.agent.id,
+          asset_id: asset.id,
+          injection_mode: action,
+          priority: action === "inject" ? 10 : 50,
+        });
+        setBindState({ busy: false, note: action === "inject" ? "已置顶进核心注入" : "已切换为目录按需" });
+      }
+      onChanged?.();
+    } catch (err) {
+      setBindState({ busy: false, error: err instanceof Error ? err.message : "配装更新失败" });
+    }
+  };
+
+  const isDirect = delivery.tone === "direct";
+  const isCatalog = delivery.tone === "catalog";
+
   return <section className="sp-card sp-star-detail">
-    <header><small>{assetTypeLabel(asset.type)} · {visibilityLabel(asset.visibility)} · v{asset.current_version}</small>
+    <header><small>{assetTypeLabel(asset.type)}{asset.layer ? ` · ${asset.layer}` : ""} · {visibilityLabel(asset.visibility)} · v{asset.current_version}</small>
       <button className="sp-icon" aria-label="关闭知识摘要" onClick={close}><X /></button></header>
     <h2>{asset.title}</h2>
     {body.error ? <ErrorBlock error={body.error} onRetry={body.reload} /> : body.loading ? <LoadingState /> :
       <p className="sp-excerpt">{body.data?.version.content}</p>}
-    <small>来源 · {({ capture: "会话采集", tool: "主动写入", import: "导入", panel: "面板录入" })[asset.source.origin]}
-      {asset.source.host && ` · ${asset.source.host}`} · {formatTime(asset.updated_at)}</small>
-    {asset.source.origin === "capture" && <small>原始记录 · {asset.source.session_ids?.length ?? (asset.source.session_id ? 1 : 0)} 个已标识会话</small>}
-    {preview.agent && <div className="sp-receipt"><b>{preview.agent.name}</b> · {delivery.detail}</div>}
+    <div className="sp-vital-row">
+      <span>引用 <b>{formatNumber(asset.usage_count)}</b></span>
+      {proofCount > 0 && <span>实证 <b>{proofCount}</b> 会话</span>}
+      <span>{({ capture: "会话采集", tool: "主动写入", import: "导入", panel: "面板录入" })[asset.source.origin]}{asset.source.host ? ` · ${asset.source.host}` : ""}</span>
+    </div>
+    <small>更新于 {formatTime(asset.updated_at)}</small>
+    {preview.agent && (
+      <div className="sp-receipt">
+        <div><b>{preview.agent.name}</b> · {delivery.detail}</div>
+        <div className="sp-quick-bind" role="group" aria-label="快捷工作记忆调度">
+          {!isDirect && (
+            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("inject")}>置顶进核心</button>
+          )}
+          {isDirect && (
+            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("tool")}>降为目录</button>
+          )}
+          {(isDirect || isCatalog) && (
+            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("unbind")}>移除绑定</button>
+          )}
+          {bindState.note && <small className="sp-fb-ok">{bindState.note}</small>}
+          {bindState.error && <small className="sp-fb-err">{bindState.error}</small>}
+        </div>
+      </div>
+    )}
     <div className="sp-fb-row" role="group" aria-label="效用反馈">
       <span>效用反馈</span>
       <button className="sp-fb-btn" data-active={fbState.sent === "helpful"} disabled={fbState.busy} onClick={() => void sendFeedback("helpful")}>有用</button>

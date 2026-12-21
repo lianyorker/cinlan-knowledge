@@ -451,8 +451,23 @@ write("asset/create", (ctx, body) => {
     files: optFiles(body),
   };
   const out = core.createAsset(ctx.db, ctx.principal, team.id, input);
-  // PII / secrets 预检（deep-memory.md §3.5）：私有资产也扫——泄漏在共享前就该被发现
+  // PII / secrets 预检 + 语义查重/冲突预警（均仅告警不拦截）
   const pii = core.scanAssetPii({ title: out.asset.title, summary: out.asset.summary, content: out.version.content });
+  const similar =
+    !out.reused && (out.asset.type === "memory" || out.asset.type === "wiki")
+      ? core.findSimilarAssets(ctx.db, ctx.principal, {
+          team_id: team.id,
+          exclude_id: out.asset.id,
+          title: out.asset.title,
+          summary: out.asset.summary,
+          content: out.version.content,
+          tags: out.asset.tags,
+        })
+      : [];
+  const warnings =
+    pii.length > 0 || similar.length > 0
+      ? { ...(pii.length > 0 ? { pii } : {}), ...(similar.length > 0 ? { similar } : {}) }
+      : undefined;
   return {
     data: {
       asset: {
@@ -463,7 +478,7 @@ write("asset/create", (ctx, body) => {
         content_hash: out.version.content_hash,
       },
       ...(out.reused ? { reused: true } : {}),
-      ...(pii.length > 0 ? { warnings: { pii } } : {}),
+      ...(warnings !== undefined ? { warnings } : {}),
     },
     target: { type: "asset", id: out.asset.id },
     detail: {
@@ -472,6 +487,7 @@ write("asset/create", (ctx, body) => {
       version: out.version.version,
       ...(out.reused ? { reused: true } : {}),
       ...(pii.length > 0 ? { pii_kinds: pii.map((p) => p.kind) } : {}),
+      ...(similar.length > 0 ? { similar_count: similar.length } : {}),
     },
     afterCommit: () => {
       schedulePostWriteEmbed(ctx.db, ctx.config, out.asset.id);
@@ -612,12 +628,23 @@ write("asset/set-visibility", (ctx, body) => {
   const asset = assetOf(ctx, body);
   if (asset.status === "draft" && body["visibility"] !== "private") throw core.invalid("请先在收件箱采纳草稿。");
   const plan = core.planVisibility(ctx.db, ctx.principal, asset, body);
-  // PII / secrets 预检：提升可见性时扫当前正文（deep-memory.md §3.5）
+  // PII / secrets 预检 + 语义查重/冲突预警：提升可见性时扫当前正文
   let pii: core.PiiHit[] = [];
+  let similar: ReturnType<typeof core.findSimilarAssets> = [];
   if (plan.elevates) {
     try {
       const detail = core.getAssetDetail(ctx.db, ctx.principal, asset.id);
       pii = core.scanAssetPii({ title: detail.asset.title, summary: detail.asset.summary, content: detail.version.content });
+      if (detail.asset.type === "memory" || detail.asset.type === "wiki") {
+        similar = core.findSimilarAssets(ctx.db, ctx.principal, {
+          team_id: detail.asset.team_id,
+          exclude_id: detail.asset.id,
+          title: detail.asset.title,
+          summary: detail.asset.summary,
+          content: detail.version.content,
+          tags: detail.asset.tags,
+        });
+      }
     } catch {
       // 预检失败不拦共享（getAssetDetail 在极少数并发下可能拒读）；扫描只是警告
     }
@@ -626,7 +653,12 @@ write("asset/set-visibility", (ctx, body) => {
   const data: Record<string, unknown> = out.applied
     ? { status: "applied" as const }
     : { status: "pending_review" as const, review_id: out.review!.id };
-  if (pii.length > 0) data["warnings"] = { pii };
+  if (pii.length > 0 || similar.length > 0) {
+    data["warnings"] = {
+      ...(pii.length > 0 ? { pii } : {}),
+      ...(similar.length > 0 ? { similar } : {}),
+    };
+  }
   return {
     data,
     target: { type: "asset", id: asset.id },
@@ -635,6 +667,7 @@ write("asset/set-visibility", (ctx, body) => {
       acl: plan.plan.acl.length,
       review_id: out.review?.id ?? null,
       ...(pii.length > 0 ? { pii_kinds: pii.map((p) => p.kind) } : {}),
+      ...(similar.length > 0 ? { similar_count: similar.length } : {}),
     },
     afterCommit: out.applied
       ? () => refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id })
@@ -962,7 +995,10 @@ register("cognitive/test-connection", async (ctx, body) => {
 // VACUUM 不能在事务里跑，所以不经 write()：先出备份，再单独记一条审计。
 // 落点固定在 <dataDir>/backups/，请求体里不收路径。
 register("system/backup", (ctx) => {
-  const backup = core.createBackup(ctx.db, ctx.user, join(ctx.data_dir, "backups"));
+  const dir = join(ctx.data_dir, "backups");
+  const backup = core.createBackup(ctx.db, ctx.user, dir);
+  const keep = ctx.config?.backup?.keep;
+  const pruned = keep !== undefined ? core.pruneBackups(dir, keep) : [];
   core.writeAudit(ctx.db, {
     action: "system/backup",
     request_id: ctx.request_id,
@@ -970,7 +1006,7 @@ register("system/backup", (ctx) => {
     actor_agent_id: ctx.principal.agent?.id ?? null,
     target_type: null,
     target_id: null,
-    detail: { name: backup.file, size: backup.bytes },
+    detail: { name: backup.file, size: backup.bytes, ...(pruned.length > 0 ? { pruned: pruned.length } : {}) },
   });
   return { backup };
 });

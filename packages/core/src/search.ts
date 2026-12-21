@@ -5,6 +5,7 @@ import { vecTableExists } from "./embedding.js";
 import { accessibleParams, ACCESSIBLE_SQL, NOT_EXPIRED_SQL } from "./access.js";
 import type { Principal } from "./access.js";
 import { invalid } from "./errors.js";
+import { feedbackScoresByAsset } from "./feedback.js";
 import { nowIso } from "./ids.js";
 import { resolveTeam } from "./meta.js";
 import { optInt, optTags, Validator } from "./validate.js";
@@ -41,7 +42,64 @@ interface HitRow {
   updated_at: string;
   owner_user_id: string;
   owner_name: string;
+  source: string;
   body: string | null;
+}
+
+function parseProofCount(sourceJson: string): number {
+  try {
+    const src = JSON.parse(sourceJson) as { proof_count?: unknown; session_ids?: unknown };
+    if (typeof src.proof_count === "number" && Number.isFinite(src.proof_count) && src.proof_count >= 1) {
+      return src.proof_count;
+    }
+    if (Array.isArray(src.session_ids) && src.session_ids.length >= 1) {
+      return src.session_ids.length;
+    }
+  } catch {
+    // malformed json fallback
+  }
+  return 1;
+}
+
+/**
+ * 显著性与效用质量乘子：
+ * - 零信号资产（无反馈、零 30 天打开、单会话来源）严格返回 1.0，保证历史基线与 deprecated 精确折半契约不变；
+ * - 有正向反馈 / 高频打开 / 跨会话实证的资产最高获得 +50% 排序增益；
+ * - 收到过时/有误负反馈的资产最低衰减至 0.45×，自然沉底。
+ */
+function qualityMultiplier(
+  proofCount: number,
+  opened30d: number,
+  fb: { helpful: number; outdated: number; wrong: number } | undefined,
+): number {
+  const h = fb?.helpful ?? 0;
+  const o = fb?.outdated ?? 0;
+  const w = fb?.wrong ?? 0;
+  if (h === 0 && o === 0 && w === 0 && opened30d <= 0 && proofCount <= 1) return 1;
+  const fbSignal = h * 1.0 - o * 1.3 - w * 2.0;
+  const fbMult = Math.max(0.45, Math.min(1.35, 1 + 0.14 * fbSignal));
+  const usageMult = 1 + Math.min(0.18, 0.05 * Math.log1p(Math.max(0, opened30d)));
+  const proofMult = 1 + Math.min(0.16, 0.06 * Math.min(3, Math.max(0, proofCount - 1)));
+  return Math.min(1.5, fbMult * usageMult * proofMult);
+}
+
+function opened30dMap(db: Db, assetIds: string[], now: Date): Map<string, number> {
+  const map = new Map<string, number>();
+  if (assetIds.length === 0) return map;
+  const from = new Date(now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const placeholders = assetIds.map((_, i) => `?`).join(", ");
+  const rows = db
+    .prepare(
+      `SELECT asset_id, SUM(opened) AS opened
+         FROM usage_daily
+        WHERE day >= ? AND asset_id IN (${placeholders})
+        GROUP BY asset_id`,
+    )
+    .all(from, ...assetIds) as unknown as { asset_id: string; opened: number }[];
+  for (const r of rows) {
+    map.set(r.asset_id, Number(r.opened ?? 0));
+  }
+  return map;
 }
 
 function escapeLike(s: string): string {
@@ -187,7 +245,7 @@ export function searchAssets(
   const rows = db
     .prepare(
       `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
-              a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name,
+              a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name, a.source,
               (SELECT f.body FROM asset_fts f WHERE f.rowid = a.seq) AS body
          FROM asset a JOIN user u ON u.id = a.owner_user_id
         WHERE ${where.join(" AND ")}
@@ -195,16 +253,6 @@ export function searchAssets(
         LIMIT :cap`,
     )
     .all(params) as unknown as HitRow[];
-
-  const ranked = rows
-    .map((row) => ({ row, score: scoreRow(row, terms) }))
-    .sort(
-      (x, y) =>
-        y.score - x.score ||
-        Number(x.row.status === "deprecated") - Number(y.row.status === "deprecated") ||
-        (x.row.updated_at < y.row.updated_at ? 1 : x.row.updated_at > y.row.updated_at ? -1 : 0) ||
-        (x.row.id < y.row.id ? -1 : 1),
-    );
 
   // ---- 向量路（O-9）：KNN overfetch 后在同一 SQL 里过权限/状态/过期/团队/类型/标签 ----
   if (queryVector !== undefined && (!vecAvailable(db) || !vecTableExists(db))) {
@@ -217,7 +265,7 @@ export function searchAssets(
     vecRows = db
       .prepare(
         `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
-                a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name,
+                a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name, a.source,
                 (SELECT f.body FROM asset_fts f WHERE f.rowid = a.seq) AS body,
                 v.distance AS distance
            FROM (SELECT rowid, distance FROM embedding_vec WHERE embedding MATCH :qv AND k = CAST(:qk AS INTEGER)) v
@@ -233,7 +281,28 @@ export function searchAssets(
     })[];
   }
 
-  // ---- 融合：双路各取 top-limit，RRF（k=60）合并；单路为空时自然退化为另一路 ----
+  // 批量加载候选集的 30 天打开热度与 90 天效用反馈，驱动排序质量加权
+  const candidateIds = [...new Set([...rows.map((r) => r.id), ...vecRows.map((r) => r.id)])];
+  const now = new Date();
+  const openedMap = opened30dMap(db, candidateIds, now);
+  const fbMap = candidateIds.length > 0 ? feedbackScoresByAsset(db, 90, now) : new Map();
+  const multOf = (row: HitRow): number =>
+    qualityMultiplier(parseProofCount(row.source), openedMap.get(row.id) ?? 0, fbMap.get(row.id));
+
+  const ranked = rows
+    .map((row) => ({
+      row,
+      score: Math.round(scoreRow(row, terms) * multOf(row) * 100) / 100,
+    }))
+    .sort(
+      (x, y) =>
+        y.score - x.score ||
+        Number(x.row.status === "deprecated") - Number(y.row.status === "deprecated") ||
+        (x.row.updated_at < y.row.updated_at ? 1 : x.row.updated_at > y.row.updated_at ? -1 : 0) ||
+        (x.row.id < y.row.id ? -1 : 1),
+    );
+
+  // ---- 融合：双路各取 top-limit，RRF（k=60）合并后乘以质量乘子；单路为空时自然退化为另一路 ----
   const RRF_K = 60;
   let final: { row: HitRow; score: number }[];
   if (queryVector !== undefined && vecRows.length > 0) {
@@ -247,14 +316,18 @@ export function searchAssets(
     const all = new Map(ranked.map(({ row }) => [row.id, row] as const));
     for (const row of vecRows) all.set(row.id, row);
     final = [...all.values()]
-      .map((row) => ({
-        row,
-        score: Math.round((rrf.get(row.id) ?? 0) * 1e4) / 1e4,
-        tie: (ftsScore.get(row.id) ?? 0) - Number(row.status === "deprecated") * 1e-6,
-      }))
+      .map((row) => {
+        const raw = (rrf.get(row.id) ?? 0) * multOf(row) * (row.status === "deprecated" ? 0.5 : 1);
+        return {
+          row,
+          raw,
+          score: Math.round(raw * 1e4) / 1e4,
+          tie: (ftsScore.get(row.id) ?? 0) - Number(row.status === "deprecated") * 1e-6,
+        };
+      })
       .sort(
         (x, y) =>
-          (rrf.get(y.row.id) ?? 0) - (rrf.get(x.row.id) ?? 0) ||
+          y.raw - x.raw ||
           y.tie - x.tie ||
           (x.row.updated_at < y.row.updated_at ? 1 : x.row.updated_at > y.row.updated_at ? -1 : 0) ||
           (x.row.id < y.row.id ? -1 : 1),

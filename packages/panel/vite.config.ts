@@ -24,6 +24,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+            { name: "three", test: /node_modules[\\/]three[\\/]/, priority: 28 },
             { name: "icons", test: /node_modules[\\/](lucide-react|tdesign-icons-react)[\\/]/, priority: 25 },
             { name: "tdesign", test: /node_modules[\\/]tdesign-react[\\/]/, priority: 20 },
             { name: "vendor", test: /node_modules[\\/]/, priority: 10 },

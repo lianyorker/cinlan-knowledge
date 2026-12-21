@@ -7,6 +7,7 @@ import { closeDatabase, openDatabase } from "../src/db.js";
 import { addMember, createTeam, createUser, type User } from "../src/meta.js";
 import { DomainError } from "../src/errors.js";
 import { applyStatus, applyVisibility, createAsset, planVisibility } from "../src/asset.js";
+import { recordFeedback } from "../src/feedback.js";
 import { searchAssets } from "../src/search.js";
 import type { Principal } from "../src/access.js";
 
@@ -194,6 +195,30 @@ test("search: filters, limits and argument validation", () => {
     // LIKE 通配符被转义，不会变成全表匹配
     assert.equal(searchAssets(db, as(alice), { query: "%" }).hits.length, 0);
     assert.equal(searchAssets(db, as(alice), { query: "_" }).hits.length, 0);
+    closeDatabase(db);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("search: utility feedback boosts helpful memories and demotes wrong/outdated ones", () => {
+  const dir = tempDir();
+  try {
+    const { db, alice, team } = fixture(dir);
+    const bad = make(db, alice, team, "部署规范 A", "灰度部署核心流程说明。", true);
+    const neutral = make(db, alice, team, "部署规范 B", "灰度部署核心流程说明。", true);
+    const good = make(db, alice, team, "部署规范 C", "灰度部署核心流程说明。", true);
+
+    recordFeedback(db, as(alice), { asset_id: good.id, outcome: "helpful" });
+    recordFeedback(db, as(alice), { asset_id: bad.id, outcome: "wrong" });
+
+    const res = searchAssets(db, as(alice), { query: "部署规范" });
+    assert.deepEqual(
+      res.hits.map((h) => h.asset_id),
+      [good.id, neutral.id, bad.id],
+    );
+    assert.ok(res.hits[0]!.score > res.hits[1]!.score);
+    assert.ok(res.hits[1]!.score > res.hits[2]!.score);
     closeDatabase(db);
   } finally {
     cleanup(dir);

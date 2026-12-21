@@ -528,6 +528,11 @@ function ShareForm(props: { asset: Asset; latest?: Review; members: TeamMember[]
       MessagePlugin.success(
         res.status === "pending_review" ? "已提交审批，等待团队管理员" : "可见性已更新",
       );
+      if (res.warnings?.similar?.length) {
+        const top = res.warnings.similar[0]!;
+        const tag = top.reason === "near_duplicate" ? "高度相似" : "疑似口径冲突";
+        MessagePlugin.warning(`共享提醒：发现${tag}的既有资产「${top.title}」（相似度 ${Math.round(top.similarity * 100)}%），建议核对合并。`);
+      }
       props.onDone();
     } catch (cause) {
       setError(toApiError(cause));
@@ -674,6 +679,11 @@ export function CreateAssetDrawer(props: { onClose(): void; onCreated(id: string
         layer: type === "memory" ? layer : undefined,
       });
       if (created.reused) MessagePlugin.info("这条私有记忆已经存在，已打开原记录。");
+      else if (created.warnings?.similar?.length) {
+        const top = created.warnings.similar[0]!;
+        const tag = top.reason === "near_duplicate" ? "高度相似" : "疑似冲突";
+        MessagePlugin.warning(`查重提醒：发现${tag}的既有资产「${top.title}」（相似度 ${Math.round(top.similarity * 100)}%）。`);
+      }
       props.onCreated(created.asset.id);
     } catch (cause) {
       setError(toApiError(cause));

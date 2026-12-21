@@ -10,6 +10,7 @@ import {
   ensureVec0,
   evolutionTick,
   openDatabase,
+  pruneBackups,
 } from "@cinlan/knowledge-core";
 import { createHubServer, SERVER_VERSION } from "./server.js";
 import { loadConfig } from "./config.js";
@@ -87,15 +88,20 @@ async function serve(argv: string[]): Promise<void> {
       }) + "\n",
     );
   }
-  // P5（optimization-analysis §1.4）：配置了 backup.every 才开自动备份
+  // P5（optimization-analysis §1.4）：配置了 backup.every 才开自动备份，并按 backup.keep（默认 14）自动轮转清理旧备份
   let backupTimer: ReturnType<typeof setInterval> | null = null;
   if (config.backup !== undefined) {
     const hours = Number(config.backup.every.slice(0, -1));
+    const keepCount = config.backup.keep ?? 14;
     backupTimer = setInterval(() => {
       try {
+        const dir = join(config.dataDir, "backups");
         const name = `knowledge-${new Date().toISOString().replace(/[:.]/g, "-")}.db`;
-        backupTo(db, join(config.dataDir, "backups", name));
-        process.stderr.write(JSON.stringify({ level: "info", msg: "backup written", file: name }) + "\n");
+        backupTo(db, join(dir, name));
+        const pruned = pruneBackups(dir, keepCount);
+        process.stderr.write(
+          JSON.stringify({ level: "info", msg: "backup written", file: name, ...(pruned.length > 0 ? { pruned } : {}) }) + "\n",
+        );
       } catch (err) {
         process.stderr.write(JSON.stringify({ level: "error", msg: "backup failed", error: (err as Error).message }) + "\n");
       }

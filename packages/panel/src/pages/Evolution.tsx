@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag } from "tdesign-react";
 import { RefreshIcon } from "tdesign-icons-react";
-import { Brain, Cpu, Play, Sparkles, TestTube2, Zap } from "lucide-react";
-import type { ActionRes } from "@cinlan/knowledge-sdk";
+import { Brain, Cpu, Database, HardDriveDownload, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
+import type { ActionRes, BackupInfo, IntegrityReport, SystemStats } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
 import { auditActions, shortId } from "../lib/audit.js";
@@ -33,6 +33,10 @@ export function EvolutionPage() {
         ? app.call("cognitive/status", app.currentTeam ? { team: app.currentTeam } : {}, { signal })
         : Promise.resolve(null),
     [allowed, app.currentTeam, reloadKey],
+  );
+  const sysStats = useAsync(
+    (signal) => (allowed ? app.call("system/stats", {}, { signal }) : Promise.resolve(null)),
+    [allowed, reloadKey],
   );
 
   // LLM (M3) 表单
@@ -69,6 +73,8 @@ export function EvolutionPage() {
   const [llmProbe, setLlmProbe] = useState<ProbeRes | null>(null);
   const [embProbe, setEmbProbe] = useState<ProbeRes | null>(null);
   const [banner, setBanner] = useState<RunBanner | null>(null);
+  const [lastBackup, setLastBackup] = useState<BackupInfo | null>(null);
+  const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
 
   useEffect(() => {
     const cfg = state.data?.config;
@@ -258,6 +264,24 @@ export function EvolutionPage() {
       );
       refresh();
     });
+
+  const runBackupNow = () =>
+    runAction("sys-backup", async () => {
+      const res = await app.call("system/backup", {});
+      setLastBackup(res.backup);
+      MessagePlugin.success(`热备份完成：${res.backup.file}（${(res.backup.bytes / 1024).toFixed(1)} KB）`);
+      refresh();
+    });
+
+  const runIntegrityNow = () =>
+    runAction("sys-integrity", async () => {
+      const rep = await app.call("system/integrity", {});
+      setIntegrity(rep);
+      if (rep.ok) MessagePlugin.success(`完整性复算全绿：${rep.assets} 资产 · ${rep.versions.verified} 版本一致`);
+      else MessagePlugin.warning(`完整性复算发现 ${rep.issue_count} 项异常，请核对下方明细`);
+    });
+
+  const stats: SystemStats | null = sysStats.data ?? null;
 
   const data: StatusData | null = state.data ?? null;
   const tel = data?.telemetry;
@@ -726,7 +750,104 @@ export function EvolutionPage() {
             )}
           </section>
 
-          {/* 5. 最近自进化与配置审计流水 */}
+          {/* 5. 系统健康与数据备份（SA 运维入口） */}
+          <section className="evo-card" aria-label="系统健康与数据备份">
+            <div className="evo-card-head">
+              <div>
+                <h2>
+                  <Database size={17} /> 系统健康与数据备份
+                </h2>
+                <p>SQLite 存储体量、资产时效巡检、一键 VACUUM INTO 热备份与全库哈希/FTS 完整性复算。</p>
+              </div>
+              <div className="evo-actions-group">
+                <Button
+                  variant="outline"
+                  icon={<ShieldCheck size={14} />}
+                  loading={busy === "sys-integrity"}
+                  disabled={busy !== null}
+                  onClick={() => void runIntegrityNow()}
+                >
+                  完整性复算
+                </Button>
+                <Button
+                  variant="outline"
+                  icon={<HardDriveDownload size={14} />}
+                  loading={busy === "sys-backup"}
+                  disabled={busy !== null}
+                  onClick={() => void runBackupNow()}
+                >
+                  立即热备份
+                </Button>
+              </div>
+            </div>
+
+            {stats && (
+              <div className="evo-kpis">
+                <article className="evo-kpi">
+                  <div className="evo-kpi-head">
+                    <span>SQLite 数据库</span>
+                    <Tag variant="outline">Schema v{stats.schema_version}</Tag>
+                  </div>
+                  <div className="evo-kpi-val">
+                    {stats.db_bytes >= 1024 * 1024
+                      ? `${(stats.db_bytes / 1024 / 1024).toFixed(2)} MB`
+                      : `${(stats.db_bytes / 1024).toFixed(1)} KB`}
+                  </div>
+                  <div className="evo-kpi-sub">
+                    资产 {stats.assets.total} · 版本 {stats.versions} · 审计 {formatNumber(stats.audit_rows)}
+                  </div>
+                </article>
+                <article className="evo-kpi">
+                  <div className="evo-kpi-head">
+                    <span>用户与 Agent</span>
+                    <Tag variant="light" theme="primary">{stats.teams} 团队</Tag>
+                  </div>
+                  <div className="evo-kpi-val">{stats.agents.active} 活跃</div>
+                  <div className="evo-kpi-sub">
+                    用户 {stats.users.active}/{stats.users.total} · 模板 Agent {stats.agents.templates}
+                  </div>
+                </article>
+                <article className="evo-kpi">
+                  <div className="evo-kpi-head">
+                    <span>时效治理</span>
+                    <Tag variant="light" theme={stats.assets.expired > 0 ? "warning" : "success"}>
+                      {stats.assets.expired > 0 ? `${stats.assets.expired} 已过期` : "无过期"}
+                    </Tag>
+                  </div>
+                  <div className="evo-kpi-val">{stats.assets.expiring_7d}</div>
+                  <div className="evo-kpi-sub">7 天内将过期 · 待审批 {stats.reviews.pending}</div>
+                </article>
+                <article className="evo-kpi">
+                  <div className="evo-kpi-head">
+                    <span>资产结构</span>
+                    <Tag variant="outline">现行 {stats.assets.by_status.active}</Tag>
+                  </div>
+                  <div className="evo-kpi-val">{stats.assets.by_type.memory} 记忆</div>
+                  <div className="evo-kpi-sub">
+                    技能 {stats.assets.by_type.skill} · Wiki {stats.assets.by_type.wiki} · 代码图 {stats.assets.by_type.codegraph}
+                  </div>
+                </article>
+              </div>
+            )}
+
+            {lastBackup && (
+              <div className="evo-probe" data-ok="true">
+                <strong>最近热备份：</strong>
+                <code>{lastBackup.file}</code>（{(lastBackup.bytes / 1024).toFixed(1)} KB · {formatTime(lastBackup.created_at)}）
+              </div>
+            )}
+
+            {integrity && (
+              <div className="evo-probe" data-ok={String(integrity.ok)}>
+                <strong>{integrity.ok ? "完整性复算通过" : `完整性复算发现 ${integrity.issue_count} 项异常`}：</strong>
+                核对 {integrity.assets} 条资产、{integrity.versions.verified}/{integrity.versions.total} 版本一致（不可复算历史{" "}
+                {integrity.versions.unverifiable}，不一致 {integrity.versions.mismatched}）、FTS 已索引 {integrity.fts.indexed}（缺失{" "}
+                {integrity.fts.missing} / 陈旧 {integrity.fts.stale} / 孤儿 {integrity.fts.orphaned}）
+              </div>
+            )}
+          </section>
+
+          {/* 6. 最近自进化与配置审计流水 */}
           <section className="evo-card" aria-label="最近自进化流水">
             <div className="evo-card-head">
               <div>

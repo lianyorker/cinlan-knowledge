@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import type {
   AssetStatus,
@@ -308,4 +308,27 @@ export function createBackup(db: Db, actor: User, dir: string, at = new Date()):
   if (existsSync(path)) throw alreadyExists(`backup already exists: ${file}`);
   backupTo(db, path);
   return { file, path, bytes: statSync(path).size, created_at: at.toISOString() };
+}
+
+const BACKUP_FILE_RE = /^knowledge-\d{4}.*\.db$/;
+
+/**
+ * 备份自动轮转：保留最新 `keep` 份 `knowledge-*.db`，删除超出保留上限的历史备份。
+ * 返回已清理的文件名列表，单文件删除失败不中断其余清理。
+ */
+export function pruneBackups(dir: string, keep: number): string[] {
+  if (!Number.isInteger(keep) || keep < 1 || !existsSync(dir)) return [];
+  const files = readdirSync(dir)
+    .filter((name) => BACKUP_FILE_RE.test(name))
+    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)); // ISO 时间戳降序：最新在前
+  const pruned: string[] = [];
+  for (const name of files.slice(keep)) {
+    try {
+      unlinkSync(join(dir, name));
+      pruned.push(name);
+    } catch {
+      // 忽略单文件锁冲突，留待下轮清理
+    }
+  }
+  return pruned;
 }

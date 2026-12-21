@@ -191,7 +191,7 @@ function Workspace({ teamId }: { teamId: string }) {
             {(view !== "map" || topic !== undefined || !rows.length) && data && controls}
           </div>
           <aside ref={side} className="sp-side">
-            {visible && view === "map" ? <StarDetail key={visible.id} asset={visible} preview={preview} close={() => setPicked(undefined)} open={() => open(visible.id)} /> : <>
+            {visible && view === "map" ? <StarDetail key={visible.id} asset={visible} preview={preview} onChanged={reload} close={() => setPicked(undefined)} open={() => open(visible.id)} /> : <>
               <InboxCard teamId={teamId} reload={reload} />
               <PreviewCard preview={preview} change={change} />
             </>}

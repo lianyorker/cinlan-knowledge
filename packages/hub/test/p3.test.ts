@@ -245,4 +245,37 @@ test("config: backup.every validation", () => {
   assert.deepEqual(tryLoad(`{"dataDir":".","backup":{"every":"8761h"}}`).problems, ["backup.every: 1..8760 hours"]);
   assert.deepEqual(tryLoad(`{"dataDir":".","backup":{"every":"24d"}}`).problems, ["backup.every: \"Nh\" format (e.g. \"24h\")"]);
   assert.deepEqual(tryLoad(`{"dataDir":".","backup":"nope"}`).problems, ["backup: object { every }"]);
+  assert.deepEqual(tryLoad(`{"dataDir":".","backup":{"every":"24h","keep":14}}`).config!.backup, { every: "24h", keep: 14 });
+  assert.deepEqual(tryLoad(`{"dataDir":".","backup":{"every":"24h","keep":0}}`).problems, ["backup.keep: integer 1..365"]);
+});
+
+test("asset/create and asset/set-visibility emit warnings.similar without blocking", async () => {
+  const first = await ok("asset/create", {
+    team_id: teamId,
+    type: "memory",
+    title: "网关限流与熔断策略规范",
+    content: "所有外部接口默认 60 秒 600 次限流，触发后返回 429 并携带 Retry-After 响应头。",
+    tags: ["gateway"],
+  });
+  const firstId = (first.asset as { id: string }).id;
+  await ok("asset/set-visibility", { asset_id: firstId, visibility: "team" });
+
+  // 写入高度相似记忆：告警但不拦截
+  const second = await ok("asset/create", {
+    team_id: teamId,
+    type: "memory",
+    title: "网关限流与熔断策略规范",
+    content: "外部接口默认 60 秒 600 次限流，触发后返回 429 并附带 Retry-After 响应头。",
+    tags: ["gateway"],
+  }, linKey);
+  const secondId = (second.asset as { id: string }).id;
+  const createWarn = second.warnings as { similar?: { asset_id: string; reason: string; similarity: number }[] } | undefined;
+  assert.ok(createWarn?.similar && createWarn.similar.length >= 1);
+  assert.equal(createWarn.similar[0]!.asset_id, firstId);
+  assert.equal(createWarn.similar[0]!.reason, "near_duplicate");
+
+  // 共享提升可见性时同样带 warnings.similar
+  const shareRes = await ok("asset/set-visibility", { asset_id: secondId, visibility: "team", note: "共享核对" }, linKey);
+  const shareWarn = shareRes.warnings as { similar?: { asset_id: string }[] } | undefined;
+  assert.ok(shareWarn?.similar && shareWarn.similar.some((s) => s.asset_id === firstId));
 });

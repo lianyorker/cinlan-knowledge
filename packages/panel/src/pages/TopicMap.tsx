@@ -1,15 +1,39 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Expand, Minimize, Minus, Orbit, Pause, Play, Plus, RotateCw, Tag } from "lucide-react";
 import type { Asset } from "@cinlan/knowledge-sdk";
+import BinaryOrbits, { type BinaryOrbitsHandle } from "../components/cosmos/BinaryOrbits.js";
+import PhotonKnot, { type PhotonKnotHandle } from "../components/cosmos/PhotonKnot.js";
 import { assetTypeLabel } from "../lib/format.js";
 import { deliveryStatus, MAX_STARS, primaryTopic, topicName, total, type Receipt, type Topic } from "../lib/space.js";
 import {
   computeConstellationLayout,
   computeStarHeat,
   renderCosmosCanvas,
+  renderCosmosOverlay,
+  spectralColor,
   type CognitiveTier,
   type LayoutTopicInput,
 } from "../lib/nebula.js";
+
+export type CosmosEngine = "orbits" | "halo" | "trefoil";
+
+const ENGINE_OPTIONS: readonly { id: CosmosEngine; label: string; short: string; tip: string }[] = [
+  { id: "orbits", label: "旋涡星系", short: "星系", tip: "GPU 旋涡星系粒子场（悬停引力尾迹 + 点击引力波）" },
+  { id: "halo", label: "莫比乌斯", short: "光环", tip: "GPU 3D 光子莫比乌斯丝带（拖动旋转 + 点击扭转波）" },
+  { id: "trefoil", label: "光子结", short: "星结", tip: "GPU 3D 光子三叶结丝带（拖动旋转 + 点击扭转波）" },
+];
+
+const ENGINE_KEY = "ck.space.cosmos.engine";
+
+function loadEngine(): CosmosEngine {
+  try {
+    const v = localStorage.getItem(ENGINE_KEY);
+    if (v === "orbits" || v === "halo" || v === "trefoil") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "orbits";
+}
 
 interface MapProps {
   topics: Topic[];
@@ -41,6 +65,7 @@ function tierOf(asset: Asset, receipt: Receipt | null | undefined): { tier: Cogn
 
 interface StageCanvasProps {
   large: boolean;
+  engine: CosmosEngine;
   shown: Topic[];
   topics: Topic[];
   groupedRows: Map<string, Asset[]>;
@@ -53,6 +78,7 @@ interface StageCanvasProps {
   pitch: number;
   onOrbitDrag(dx: number, dy: number): void;
   flowing: boolean;
+  pulseSeq: number;
   selected?: string;
   hover?: Asset;
   setHover(asset?: Asset): void;
@@ -61,14 +87,32 @@ interface StageCanvasProps {
 }
 
 function CosmosViewport({
-  large, shown, topics, groupedRows, receipt, grouped, compact, perTopic, zoom, yaw, pitch,
-  onOrbitDrag, flowing, selected, hover, setHover, onSelect, onTopicClick,
+  large, engine, shown, topics, groupedRows, receipt, grouped, compact, perTopic, zoom, yaw, pitch,
+  onOrbitDrag, flowing, pulseSeq, selected, hover, setHover, onSelect, onTopicClick,
 }: StageCanvasProps) {
   const skyRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const orbitsRef = useRef<BinaryOrbitsHandle>(null);
+  const knotRef = useRef<PhotonKnotHandle>(null);
   const drag = useRef<{ mode: "pan" | "orbit"; x: number; y: number; left: number; top: number } | null>(null);
   const [box, setBox] = useState<{ w: number; h: number }>({ w: 720, h: 440 });
   const [hoveredTopic, setHoveredTopic] = useState<string>();
+  const [webglFailed, setWebglFailed] = useState(false);
+
+  // 切换渲染模式时重新尝试初始化 WebGL2
+  useEffect(() => {
+    setWebglFailed(false);
+  }, [engine]);
+
+  // 外部脉冲（点击旋转按钮时联动 GPU 星系波纹 / 光子结旋动）
+  useEffect(() => {
+    if (pulseSeq === 0) return;
+    if (engine === "orbits") orbitsRef.current?.ripple();
+    else {
+      knotRef.current?.spin(3.2);
+      knotRef.current?.flip();
+    }
+  }, [pulseSeq, engine]);
 
   // 同步量测容器内部可用尺寸，避免 100% 缩放触发多余滚动条
   useLayoutEffect(() => {
@@ -144,7 +188,6 @@ function CosmosViewport({
     [stageW, stageH, topicInputs, yaw, pitch, grouped, compact],
   );
 
-  // 悬停/选中时高亮被突触连接的兄弟星点
   const linkedStars = useMemo(() => {
     const activeId = hover?.id ?? selected;
     const set = new Set<string>();
@@ -156,6 +199,7 @@ function CosmosViewport({
     return set;
   }, [layout.synapses, hover?.id, selected]);
 
+  // 叠加层 Canvas：WebGL2 正常时绘制透明星座光丝与突触，WebGL2 不可用时降级到 2D 全量星云
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -173,13 +217,23 @@ function CosmosViewport({
     const start = performance.now();
 
     const paint = (now: number) => {
-      renderCosmosCanvas(ctx, layout, {
-        timeSec: flowing && !reduced ? (now - start) * 0.001 : 0,
-        dark: isDark(),
-        hoveredId: hover?.id,
-        selectedId: selected,
-        hoveredTopic,
-      });
+      const timeSec = flowing && !reduced ? (now - start) * 0.001 : 0;
+      if (webglFailed) {
+        renderCosmosCanvas(ctx, layout, {
+          timeSec,
+          dark: isDark(),
+          hoveredId: hover?.id,
+          selectedId: selected,
+          hoveredTopic,
+        });
+      } else {
+        renderCosmosOverlay(ctx, layout, {
+          timeSec,
+          hoveredId: hover?.id,
+          selectedId: selected,
+          hoveredTopic,
+        });
+      }
     };
     paint(start);
 
@@ -195,9 +249,98 @@ function CosmosViewport({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [layout, stageW, stageH, flowing, hover?.id, selected, hoveredTopic]);
+  }, [layout, stageW, stageH, flowing, hover?.id, selected, hoveredTopic, webglFailed]);
 
   const hoverMeta = hover ? tierOf(hover, receipt) : null;
+
+  // 配色严格还原参考组件（单主题钻取时自动切入该主题光谱色）
+  const palette: [string, string] = useMemo(() => {
+    if (layout.single && shown[0]) {
+      const idx = Math.max(0, topics.findIndex((x) => x.topic === shown[0]!.topic));
+      return [spectralColor(idx).hex, "#FFE0F5"];
+    }
+    if (engine === "halo") return ["#7C5CFF", "#FF9FFC"];
+    if (engine === "trefoil") return ["#5227FF", "#FF9FFC"];
+    return ["#7B4DFF", "#FFC2EE"];
+  }, [layout.single, shown, topics, engine]);
+
+  const galaxyTilt = Math.max(22, Math.min(80, 62 + pitch * 36));
+  const galaxyRoll = -8 + (yaw * 180) / Math.PI * 0.25;
+
+  const triggerGpuPulse = (clientX?: number, clientY?: number) => {
+    if (engine === "orbits") {
+      if (clientX !== undefined && clientY !== undefined) orbitsRef.current?.rippleAt(clientX, clientY);
+      else orbitsRef.current?.ripple();
+    } else {
+      knotRef.current?.flip();
+    }
+  };
+
+  const stageOverlay = (
+    <>
+      <canvas ref={canvasRef} className="sp-cosmos-canvas" aria-hidden="true" />
+      {layout.topics.map((tp) => (
+        <button
+          key={tp.topic}
+          type="button"
+          className="sp-topic sp-cosmos-topic"
+          title={topicName(tp.topic)}
+          style={{
+            left: `${tp.x}px`,
+            top: `${tp.y}px`,
+            "--cosmos": tp.color.hex,
+            "--mass": tp.mass,
+            "--depth": tp.depthScale,
+          } as CSSProperties}
+          onMouseEnter={() => setHoveredTopic(tp.topic)}
+          onMouseLeave={() => setHoveredTopic(undefined)}
+          onFocus={() => setHoveredTopic(tp.topic)}
+          onBlur={() => setHoveredTopic(undefined)}
+          onClick={(e) => {
+            triggerGpuPulse(e.clientX, e.clientY);
+            onTopicClick(tp.topic);
+          }}
+        >
+          <Tag />
+          <span>{topicName(tp.topic)}</span>
+          <b>{tp.count}</b>
+        </button>
+      ))}
+      {layout.stars.map((s) => {
+        const asset = assetById.get(s.id);
+        if (!asset) return null;
+        return (
+          <button
+            key={s.id}
+            type="button"
+            className="sp-star sp-cosmos-star"
+            data-kind={s.type}
+            data-tier={s.tier}
+            data-linked={linkedStars.has(s.id) || undefined}
+            style={{
+              left: `${s.x}px`,
+              top: `${s.y}px`,
+              "--cosmos": s.color.hex,
+              "--depth": s.depthScale,
+              "--heat": s.heat,
+            } as CSSProperties}
+            aria-label={asset.title}
+            aria-pressed={asset.id === selected}
+            onClick={(e) => {
+              triggerGpuPulse(e.clientX, e.clientY);
+              onSelect(asset);
+            }}
+            onMouseEnter={() => setHover(asset)}
+            onMouseLeave={() => setHover(undefined)}
+            onFocus={() => setHover(asset)}
+            onBlur={() => setHover(undefined)}
+          >
+            <span />
+          </button>
+        );
+      })}
+    </>
+  );
 
   return (
     <div
@@ -207,18 +350,21 @@ function CosmosViewport({
       role="region"
       aria-label="主题星图，可拖动旋转或缩放后平移"
       data-zoomed={zoom > 1}
+      data-engine={engine}
       onPointerDown={(event) => {
         if (event.pointerType !== "mouse" || event.button !== 0 || (event.target as Element).closest("button")) return;
-        const canvas = event.currentTarget;
-        const canPan = zoom > 1 && (canvas.scrollWidth > canvas.clientWidth || canvas.scrollHeight > canvas.clientHeight);
+        const container = event.currentTarget;
+        const canPan = zoom > 1 && (container.scrollWidth > container.clientWidth || container.scrollHeight > container.clientHeight);
+        // 光子莫比乌斯 / 三叶结模式下未缩放时由 PhotonKnot 自身承接 3D 惯性拖拽旋转
+        if (!canPan && engine !== "orbits" && !webglFailed) return;
         drag.current = {
           mode: canPan ? "pan" : "orbit",
           x: event.clientX,
           y: event.clientY,
-          left: canvas.scrollLeft,
-          top: canvas.scrollTop,
+          left: container.scrollLeft,
+          top: container.scrollTop,
         };
-        canvas.setPointerCapture(event.pointerId);
+        container.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
         const cur = drag.current;
@@ -239,61 +385,82 @@ function CosmosViewport({
         className={`sp-cosmos-stage${layout.single ? " is-one" : ""}${compact ? " is-compact" : ""}${grouped ? " is-grouped" : ""}`}
         style={{ width: `${stageW}px`, height: `${stageH}px` }}
       >
-        <canvas ref={canvasRef} className="sp-cosmos-canvas" aria-hidden="true" />
-        {layout.topics.map((tp) => (
-          <button
-            key={tp.topic}
-            type="button"
-            className="sp-topic sp-cosmos-topic"
-            title={topicName(tp.topic)}
-            style={{
-              left: `${tp.x}px`,
-              top: `${tp.y}px`,
-              "--cosmos": tp.color.hex,
-              "--mass": tp.mass,
-              "--depth": tp.depthScale,
-            } as CSSProperties}
-            onMouseEnter={() => setHoveredTopic(tp.topic)}
-            onMouseLeave={() => setHoveredTopic(undefined)}
-            onFocus={() => setHoveredTopic(tp.topic)}
-            onBlur={() => setHoveredTopic(undefined)}
-            onClick={() => onTopicClick(tp.topic)}
+        {webglFailed ? (
+          stageOverlay
+        ) : engine === "orbits" ? (
+          <BinaryOrbits
+            ref={orbitsRef}
+            className="sp-webgl-host"
+            backgroundColor="#070811"
+            mode="glow"
+            colors={palette}
+            stars={large ? 70000 : 56000}
+            starSize={1.75}
+            sparkle={0.55}
+            arms={layout.single ? 4 : 3}
+            twist={layout.single ? 3.0 : 3.5}
+            armStrength={0.55}
+            dust={0.48}
+            core={1.08}
+            coreSize={0.072}
+            innerVoid={layout.single ? 0.08 : 0.01}
+            thickness={0.022}
+            tilt={galaxyTilt}
+            roll={galaxyRoll}
+            scale={layout.single ? 1.12 : 1.04}
+            centerX={0.5}
+            centerY={0.52}
+            speed={0.85}
+            twinkle={0.38}
+            depth={0.42}
+            glow={0.52}
+            intensity={1.08}
+            interactive
+            hoverWake
+            clickRipple
+            wakeStrength={1.05}
+            rippleStrength={1.1}
+            hoverBoost={0.5}
+            paused={!flowing}
+            quality={1}
+            onFallback={() => setWebglFailed(true)}
           >
-            <Tag />
-            <span>{topicName(tp.topic)}</span>
-            <b>{tp.count}</b>
-          </button>
-        ))}
-        {layout.stars.map((s) => {
-          const asset = assetById.get(s.id);
-          if (!asset) return null;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              className="sp-star sp-cosmos-star"
-              data-kind={s.type}
-              data-tier={s.tier}
-              data-linked={linkedStars.has(s.id) || undefined}
-              style={{
-                left: `${s.x}px`,
-                top: `${s.y}px`,
-                "--cosmos": s.color.hex,
-                "--depth": s.depthScale,
-                "--heat": s.heat,
-              } as CSSProperties}
-              aria-label={asset.title}
-              aria-pressed={asset.id === selected}
-              onClick={() => onSelect(asset)}
-              onMouseEnter={() => setHover(asset)}
-              onMouseLeave={() => setHover(undefined)}
-              onFocus={() => setHover(asset)}
-              onBlur={() => setHover(undefined)}
-            >
-              <span />
-            </button>
-          );
-        })}
+            {stageOverlay}
+          </BinaryOrbits>
+        ) : (
+          <PhotonKnot
+            ref={knotRef}
+            key={engine}
+            className="sp-webgl-host"
+            backgroundColor="#070811"
+            shape={engine === "halo" ? "halo" : "trefoil"}
+            colors={palette}
+            size={engine === "halo" ? 0.8 : 0.75}
+            ribbonWidth={engine === "halo" ? 0.42 : 0.34}
+            loop={engine === "halo" ? 0.32 : 0.42}
+            twists={engine === "halo" ? 1 : 4}
+            flowSpeed={0.55}
+            rotationSpeed={0.48}
+            tilt={engine === "halo" ? 58 : 32}
+            glow={1.05}
+            edges={1.15}
+            folds={1.05}
+            sheen={1.1}
+            threads={engine === "halo" ? 0.55 : 0.42}
+            depth={0.62}
+            parallax={0.55}
+            interactive
+            draggable={zoom <= 1}
+            flip={1.1}
+            bloom={engine === "halo" ? 0.78 : 0.7}
+            grain={0.22}
+            intro={false}
+            paused={!flowing}
+            onFallback={() => setWebglFailed(true)}
+          >
+            {stageOverlay}
+          </PhotonKnot>
+        )}
       </div>
       {hover && hoverMeta && (
         <div className="sp-cosmos-hud" aria-hidden="true">
@@ -314,15 +481,22 @@ function CosmosViewport({
   );
 }
 
-/** 深空星云 × 3D 莫比乌斯环 × 跨主题神经突触认知星图。 */
+/** Three.js WebGL2 HDR 星图：旋涡星系（Binary Orbits）× 光子莫比乌斯环 / 三叶结（Photon Knot）× 跨主题神经突触。 */
 export function TopicMap({ topics, rows, receipt = null, topic, selected, select, filter, toList }: MapProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [engine, setEngine] = useState<CosmosEngine>(loadEngine);
   const [zoom, setZoom] = useState(1);
   const [yaw, setYaw] = useState(0);
   const [pitch, setPitch] = useState(0);
   const [flowing, setFlowing] = useState(true);
+  const [pulseSeq, setPulseSeq] = useState(0);
   const [hover, setHover] = useState<Asset>();
   const [expanded, setExpanded] = useState(false);
+
+  const chooseEngine = (next: CosmosEngine) => {
+    setEngine(next);
+    try { localStorage.setItem(ENGINE_KEY, next); } catch { /* ignore */ }
+  };
 
   const shown = topics.filter((t) => topic === undefined || topic === t.topic);
   const count = total(shown);
@@ -351,6 +525,13 @@ export function TopicMap({ topics, rows, receipt = null, topic, selected, select
     setPitch((prev) => Math.max(-0.42, Math.min(0.42, prev + dy * 0.006)));
   };
 
+  const engineHint =
+    engine === "orbits"
+      ? "悬停触发星系引力尾迹 · 点击泛起引力波"
+      : engine === "halo"
+        ? "拖动旋转光子莫比乌斯环 · 点击激起扭转光波"
+        : "拖动旋转光子三叶结 · 点击激起扭转光波";
+
   const plot = (large: boolean) => (
     <div className="space-atlas-inner sp-cosmos-shell">
       <header>
@@ -360,17 +541,35 @@ export function TopicMap({ topics, rows, receipt = null, topic, selected, select
           <button className="sp-link" onClick={() => { if (large) dialog.current?.close(); filter(); }}>全部主题</button>
         )}
         <div className="sp-cosmos-tools">
+          <div className="sp-engine-switch" role="group" aria-label="星图视觉模式">
+            {ENGINE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className="sp-engine-btn"
+                title={opt.tip}
+                aria-pressed={engine === opt.id}
+                onClick={() => chooseEngine(opt.id)}
+              >
+                <span className="sp-eng-full">{opt.label}</span>
+                <span className="sp-eng-short">{opt.short}</span>
+              </button>
+            ))}
+          </div>
           <button
-            className="sp-icon"
-            title="旋转莫比乌斯视角"
-            aria-label="旋转莫比乌斯视角"
-            onClick={() => setYaw((v) => v + Math.PI / 6)}
+            className="sp-icon sp-tool-rot"
+            title="旋转视角并触发星波"
+            aria-label="旋转星图视角"
+            onClick={() => {
+              setYaw((v) => v + Math.PI / 6);
+              setPulseSeq((n) => n + 1);
+            }}
           >
             <RotateCw />
           </button>
           <button
             className="sp-icon"
-            title={flowing ? "暂停星云流光" : "开启星云流光"}
+            title={flowing ? "暂停流光" : "开启流光"}
             aria-label={flowing ? "暂停星云流光" : "开启星云流光"}
             onClick={() => setFlowing((v) => !v)}
           >
@@ -390,6 +589,7 @@ export function TopicMap({ topics, rows, receipt = null, topic, selected, select
       </header>
       <CosmosViewport
         large={large}
+        engine={engine}
         shown={shown}
         topics={topics}
         groupedRows={groupedRows}
@@ -402,6 +602,7 @@ export function TopicMap({ topics, rows, receipt = null, topic, selected, select
         pitch={pitch}
         onOrbitDrag={onOrbitDrag}
         flowing={flowing}
+        pulseSeq={pulseSeq}
         selected={selected}
         hover={hover}
         setHover={setHover}
@@ -422,7 +623,7 @@ export function TopicMap({ topics, rows, receipt = null, topic, selected, select
               <span><i className="lg-direct" />全文注入</span>
               <span><i className="lg-catalog" />目录按需</span>
               <span><i className="lg-pool" />检索池</span>
-              <span className="lg-meta">· 拖动旋转 3D 莫比乌斯环 · {displayed} 星点</span>
+              <span className="lg-meta">· {engineHint} · {displayed} 星点</span>
             </span>
           )}
         </div>

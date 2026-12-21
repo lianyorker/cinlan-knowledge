@@ -917,6 +917,171 @@ export function renderCosmosCanvas(
   ctx.restore();
 }
 
+/**
+ * 透明星座覆盖层：叠加在 Three.js WebGL2（BinaryOrbits / PhotonKnot）HDR 舞台之上。
+ * 不填充不透明底色，仅绘制克制的主题微光环、跨主题神经突触、星点引力丝与恒星日冕星芒。
+ */
+export function renderCosmosOverlay(
+  ctx: CosmosCanvasContext,
+  layout: ConstellationLayout,
+  state: { timeSec: number; hoveredId?: string; selectedId?: string; hoveredTopic?: string },
+): void {
+  const { width, height, topics, stars, synapses } = layout;
+  const t = state.timeSec;
+  const focusId = state.hoveredId ?? state.selectedId;
+
+  const synTopics = new Set<string>();
+  if (focusId) {
+    for (const syn of synapses) {
+      if (syn.fromStarId === focusId && syn.toTopic) synTopics.add(syn.toTopic);
+    }
+  }
+
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+
+  // 1) 克制的主题微光环与轨道虚线（不遮挡底层的 WebGL2 旋涡星系 / 光子莫比乌斯环）
+  for (const tp of topics) {
+    const active = state.hoveredTopic === tp.topic || synTopics.has(tp.topic);
+    if (active) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const glowR = layout.single ? Math.min(width, height) * 0.34 : Math.max(62, tp.orbitRadius * 1.15);
+      const g = ctx.createRadialGradient(tp.x, tp.y, 0, tp.x, tp.y, glowR);
+      g.addColorStop(0, rgba(tp.color.rgb, 0.22));
+      g.addColorStop(0.5, rgba(tp.color.rgb, 0.08));
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(tp.x, tp.y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.strokeStyle = rgba(tp.color.rgb, active ? 0.52 : 0.14 + tp.mass * 0.1);
+    ctx.lineWidth = active ? 1.25 : 0.85;
+    ctx.setLineDash([2, 7]);
+    ctx.beginPath();
+    ctx.arc(tp.x, tp.y, layout.single ? Math.min(width, height) * 0.39 : tp.orbitRadius * 0.9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 2) 跨主题神经突触连线
+  if (synapses.length > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const syn of synapses) {
+      const lit =
+        Boolean(focusId && (syn.fromStarId === focusId || syn.toStarId === focusId)) ||
+        Boolean(state.hoveredTopic && syn.toTopic === state.hoveredTopic);
+      const grad = ctx.createLinearGradient(syn.x1, syn.y1, syn.x2, syn.y2);
+      if (lit) {
+        grad.addColorStop(0, rgba(syn.rgb1, 0.92));
+        grad.addColorStop(0.5, "rgba(255,255,255,0.92)");
+        grad.addColorStop(1, rgba(syn.rgb2, 0.92));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 2.0;
+        ctx.setLineDash([]);
+      } else {
+        const baseA = focusId ? 0.05 : 0.16;
+        grad.addColorStop(0, rgba(syn.rgb1, baseA));
+        grad.addColorStop(1, rgba(syn.rgb2, baseA));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 0.9;
+        ctx.setLineDash([3, 6]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(syn.x1, syn.y1);
+      ctx.quadraticCurveTo(syn.ctrlX, syn.ctrlY, syn.x2, syn.y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 3) 主题核心 → 记忆星点引力光丝 + 恒星日冕星芒
+  const hasLit = Boolean(focusId);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  for (const s of stars) {
+    const tp = topics[s.topicIndex]!;
+    const lit = s.id === state.hoveredId || s.id === state.selectedId;
+    const topicLit = state.hoveredTopic === tp.topic;
+    const beamRgb = s.tier === "warn" ? WARN_RGB : s.color.rgb;
+
+    if (lit) {
+      ctx.strokeStyle = rgba(beamRgb, 0.52);
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(tp.x, tp.y);
+      ctx.quadraticCurveTo(s.ctrlX, s.ctrlY, s.x, s.y);
+      ctx.stroke();
+      ctx.strokeStyle = "#ffffff";
+      ctx.globalAlpha = 0.92;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tp.x, tp.y);
+      ctx.quadraticCurveTo(s.ctrlX, s.ctrlY, s.x, s.y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else {
+      const alpha = hasLit ? 0.09 : topicLit ? 0.48 : 0.16 + s.heat * 0.18;
+      const grad = ctx.createLinearGradient(tp.x, tp.y, s.x, s.y);
+      grad.addColorStop(0, rgba(beamRgb, alpha * 0.35));
+      grad.addColorStop(0.65, rgba(beamRgb, alpha));
+      grad.addColorStop(1, rgba(beamRgb, alpha * 1.15));
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = s.tier === "direct" ? 1.35 : topicLit ? 1.2 : 0.9;
+      ctx.beginPath();
+      ctx.moveTo(tp.x, tp.y);
+      ctx.quadraticCurveTo(s.ctrlX, s.ctrlY, s.x, s.y);
+      ctx.stroke();
+    }
+
+    if (s.tier === "direct") {
+      const pulse = 0.88 + 0.12 * Math.sin(t * 2.1 + s.x * 0.05);
+      const coronaR = (16 + s.heat * 9) * pulse;
+      const cg = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, coronaR);
+      cg.addColorStop(0, "rgba(255,255,255,0.44)");
+      cg.addColorStop(0.38, rgba(s.color.rgb, 0.34));
+      cg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, coronaR, 0, Math.PI * 2);
+      ctx.fill();
+      const arm = (11 + s.heat * 5) * pulse;
+      ctx.strokeStyle = rgba(mixRgb(s.color.rgb, [255, 255, 255], 0.7), 0.72);
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(s.x - arm, s.y);
+      ctx.lineTo(s.x + arm, s.y);
+      ctx.moveTo(s.x, s.y - arm);
+      ctx.lineTo(s.x, s.y + arm);
+      ctx.stroke();
+    } else if (s.tier === "warn") {
+      const wave = (t * 0.85 + s.y * 0.02) % 1;
+      ctx.strokeStyle = rgba(WARN_RGB, (1 - wave) * 0.75);
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 8 + wave * 14, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (lit) {
+      const flare = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 24);
+      flare.addColorStop(0, rgba(s.color.rgb, 0.56));
+      flare.addColorStop(0.45, rgba(s.color.rgb, 0.2));
+      flare.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = flare;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 24, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  ctx.restore();
+}
+
 function mixRgb(a: readonly [number, number, number], b: readonly [number, number, number], k: number): [number, number, number] {
   return [
     Math.round(a[0] + (b[0] - a[0]) * k),

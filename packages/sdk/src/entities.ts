@@ -162,6 +162,19 @@ export interface FeedbackSummary {
   net: number;
 }
 
+export interface SimilarAssetWarning {
+  asset_id: Id;
+  title: string;
+  visibility: Visibility;
+  similarity: number;
+  reason: "near_duplicate" | "possible_conflict";
+}
+
+export interface AssetWarnings {
+  pii?: { kind: string; count: number; sample: string }[];
+  similar?: SimilarAssetWarning[];
+}
+
 export interface Review {
   id: Id;
   team_id: Id;

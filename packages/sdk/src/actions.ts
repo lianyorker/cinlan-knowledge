@@ -9,6 +9,7 @@ import type {
   AssetStatus,
   AssetType,
   AssetVersion,
+  AssetWarnings,
   AuditRecord,
   BackupInfo,
   FeedbackOutcome,
@@ -213,6 +214,7 @@ export interface RpcActions {
     };
     res: {
       reused?: boolean;
+      warnings?: AssetWarnings;
       asset: {
         id: Id;
         version: number;
@@ -290,7 +292,7 @@ export interface RpcActions {
       note?: string;
       acl?: { subject_type: AclSubjectType; subject_id: string; permission: AclPermission }[];
     };
-    res: { status: "applied" } | { status: "pending_review"; review_id: Id };
+    res: { status: "applied"; warnings?: AssetWarnings } | { status: "pending_review"; review_id: Id; warnings?: AssetWarnings };
   };
   "asset/set-status": {
     req: { asset_id: Id; action: "activate" | "deprecate" | "archive" | "restore"; note?: string; private_memory_team_id?: Id };

@@ -60,8 +60,8 @@ export interface HubConfig {
   log: { level: "debug" | "info" | "warn" | "error" };
   /** P3（O-9）+ M2：向量检索（sqlite-vec）与服务端常驻向量化。 */
   embedding?: EmbeddingConfig;
-  /** P5（optimization-analysis §1.4）：自动备份。interval 格式 `every: 24h`（小时为单位）。 */
-  backup?: { every: string };
+  /** P5（optimization-analysis §1.4）：自动备份。interval 格式 `every: 24h`（小时为单位），`keep` 控制保留最新份数（默认 14）。 */
+  backup?: { every: string; keep?: number };
   /** 自进化闭环（v1/v2）：草稿自愈 + 负反馈降权 + M1 自动工作记忆调度。 */
   evolution?: EvolutionConfig;
   /** M3：认知睡眠整理（自动归类标签 + Auto-Reflect 心智模型巩固）。 */
@@ -208,14 +208,22 @@ export function loadConfig(file: string): ConfigLoadResult {
     }
   }
 
-  let backup: { every: string } | undefined;
+  let backup: { every: string; keep?: number } | undefined;
   if (src.backup !== undefined) {
     const given = src.backup as Record<string, unknown> | null;
     if (given === null || typeof given !== "object" || Array.isArray(given)) {
       problems.push("backup: object { every }");
     } else {
       const every = parseEveryHours(given.every, "backup.every", problems, "24h");
-      if (every) backup = { every };
+      let keep: number | undefined;
+      if (given.keep !== undefined) {
+        if (typeof given.keep !== "number" || !Number.isInteger(given.keep) || given.keep < 1 || given.keep > 365) {
+          problems.push("backup.keep: integer 1..365");
+        } else {
+          keep = given.keep;
+        }
+      }
+      if (every) backup = { every, ...(keep !== undefined ? { keep } : {}) };
     }
   }
 

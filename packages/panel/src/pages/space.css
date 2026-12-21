@@ -8,8 +8,13 @@
 .sp-heading h1 { margin:0; font-size:27px; font-weight:650; letter-spacing:-.65px; line-height:1.35; }
 .sp-heading .sp-icon,.sp-card header .sp-link,.sp-card header .sp-icon,.sp-cosmos-tools { margin-left:auto; }
 .sp-card header .sp-link + .sp-icon,.sp-card header .sp-link + .sp-cosmos-tools { margin-left:0; }
-.sp-cosmos-tools { display:inline-flex; align-items:center; gap:4px; }
+.sp-cosmos-tools { display:inline-flex; align-items:center; gap:5px; min-width:0; }
 .sp-cosmos-tools .sp-icon { margin-left:0; }
+.sp-engine-switch { display:inline-flex; align-items:center; gap:2px; padding:2px; border-radius:8px; background:rgb(255 255 255 / 5%); border:1px solid rgb(156 142 255 / 22%); }
+.sp-engine-btn { border:0; background:transparent; color:#9faad1; border-radius:6px; padding:3px 8px; font-size:11.5px; line-height:1.35; cursor:pointer; white-space:nowrap; transition:background-color .16s ease, color .16s ease, box-shadow .16s ease; }
+.sp-engine-btn:hover { color:#f2f5ff; background:rgb(142 125 255 / 16%); }
+.sp-engine-btn[aria-pressed=true] { background:linear-gradient(135deg, rgb(123 77 255 / 55%), rgb(214 118 240 / 42%)); color:#ffffff; font-weight:580; box-shadow:0 0 12px rgb(138 100 255 / 35%), inset 0 1px 0 rgb(255 255 255 / 24%); }
+.sp-eng-short { display:none; }
 .sp-count { padding:1px 7px; font-weight:500; border-radius:6px; background:var(--ck-tint); color:var(--ck-muted); font-size:12px; }
 .sp-primary,.sp-icon,.sp-link,.sp-scale button { border-radius:8px; display:inline-flex; flex:none; align-items:center; justify-content:center; gap:6px; white-space:nowrap; }
 button.sp-primary { background:var(--ck-ink); color:var(--ck-card); padding:8px 13px; font:550 13px/1.6 var(--td-font-family); }
@@ -75,25 +80,41 @@ button.sp-link { padding:4px 3px; font-size:12.5px; }
 
 /* ---------- 深空星云 × 3D 莫比乌斯环主题星图 ---------- */
 .space-atlas,.space-atlas-inner { display:flex; flex-direction:column; flex:1; min-width:0; }
-.space-atlas { background:#090d1f; border-color:color-mix(in srgb,#7e74ff 24%,var(--ck-line)); box-shadow:0 12px 36px rgb(9 14 38 / 18%); }
-html[data-theme="dark"] .space-atlas { background:#050814; border-color:#262d47; box-shadow:0 14px 40px rgb(0 0 0 / 45%); }
-.sp-cosmos-shell { min-height:490px; color:#edf1ff; background:linear-gradient(180deg,rgb(16 22 48 / 92%) 0%,rgb(8 12 28 / 96%) 100%); }
-.sp-cosmos-shell header { padding:13px 16px 10px; border-bottom:1px solid rgb(138 154 255 / 12%); }
-.sp-cosmos-title { display:inline-flex; align-items:center; gap:7px; color:#f4f6ff; }
-.sp-cosmos-title svg { color:#8e7dff; }
+.space-atlas { background:#070811; border-color:color-mix(in srgb,#7b4dff 28%,var(--ck-line)); box-shadow:0 14px 40px rgb(8 10 28 / 22%); }
+html[data-theme="dark"] .space-atlas { background:#060710; border-color:#262b46; box-shadow:0 16px 46px rgb(0 0 0 / 50%); }
+.sp-cosmos-shell { container-type:inline-size; min-height:490px; color:#edf1ff; background:linear-gradient(180deg,rgb(12 14 30 / 94%) 0%,rgb(7 8 17 / 98%) 100%); }
+.sp-cosmos-shell header { padding:12px 16px 10px; border-bottom:1px solid rgb(148 134 255 / 14%); flex-wrap:wrap; row-gap:6px; }
+@container (width < 580px) {
+  .sp-cosmos-shell header { padding:10px 12px 8px; gap:6px; }
+  .sp-cosmos-shell header small,.sp-tool-rot { display:none; }
+  .sp-eng-full { display:none; }
+  .sp-eng-short { display:inline; }
+  .sp-engine-btn { padding:2px 6px; font-size:11px; }
+  .sp-cosmos-tools { gap:3px; }
+  .sp-cosmos-tools .sp-icon { width:26px; height:26px; }
+}
+@container (width < 370px) {
+  .sp-cosmos-title { font-size:14px; gap:5px; }
+  .sp-cosmos-title svg { width:14px; height:14px; }
+  .sp-engine-btn { padding:2px 5px; font-size:10.5px; }
+  .sp-cosmos-tools .sp-icon { width:24px; height:24px; }
+}
+.sp-cosmos-title { display:inline-flex; align-items:center; gap:7px; color:#f4f6ff; white-space:nowrap; }
+.sp-cosmos-title svg { color:#9c7bff; }
 .sp-cosmos-shell :is(small,.sp-map-caption,.sp-icon,.sp-link) { color:#9aa7cc; }
 .sp-cosmos-shell .sp-icon:hover,.sp-cosmos-shell .sp-scale button:hover { background:rgb(142 125 255 / 16%); color:#f4f6ff; }
-.sp-cosmos-shell .sp-link:hover { color:#c7c1ff; }
-.space-atlas dialog { width:calc(100vw - 32px); height:calc(100dvh - 32px); max-height:none; max-width:none; padding:0; border-radius:16px; border:1px solid rgb(138 154 255 / 26%); background:#060916; color:#edf1ff; box-shadow:0 24px 80px rgb(0 0 0 / 65%); }
-.space-atlas dialog::backdrop { background:rgb(4 6 16 / 78%); backdrop-filter:blur(6px); }
+.sp-cosmos-shell .sp-link:hover { color:#d6c9ff; }
+.space-atlas dialog { width:calc(100vw - 32px); height:calc(100dvh - 32px); max-height:none; max-width:none; padding:0; border-radius:16px; border:1px solid rgb(148 134 255 / 28%); background:#070811; color:#edf1ff; box-shadow:0 24px 80px rgb(0 0 0 / 70%); }
+.space-atlas dialog::backdrop { background:rgb(4 5 12 / 80%); backdrop-filter:blur(6px); }
 .space-atlas dialog .space-atlas-inner { height:100%; }
-.space-sky.sp-cosmos-sky { position:relative; flex:1; height:440px; min-height:360px; max-height:520px; overflow:hidden; cursor:grab; scrollbar-width:thin; scrollbar-color:rgb(142 125 255 / 35%) transparent; background:#070a18; }
+.space-sky.sp-cosmos-sky { position:relative; flex:1; height:448px; min-height:360px; max-height:520px; overflow:hidden; cursor:grab; scrollbar-width:thin; scrollbar-color:rgb(142 125 255 / 35%) transparent; background:#070811; }
 .space-sky.sp-cosmos-sky:active { cursor:grabbing; user-select:none; }
 .space-sky.sp-cosmos-sky[data-zoomed=true] { overflow:auto; }
 .space-atlas dialog .space-sky.sp-cosmos-sky { height:auto; max-height:none; min-height:0; }
 .space-sky button { cursor:pointer; }
 .sp-cosmos-stage { position:relative; isolation:isolate; overflow:hidden; }
-.sp-cosmos-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; z-index:0; }
+.sp-webgl-host { position:absolute !important; inset:0; width:100%; height:100%; min-height:0 !important; }
+.sp-cosmos-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; z-index:1; }
 
 .sp-cosmos-hud {
   position:absolute;
@@ -244,6 +265,10 @@ html[data-theme="dark"] .space-atlas { background:#050814; border-color:#262d47;
 .sp-scale button svg { width:14px; height:14px; }
 
 .sp-recent { margin-top:var(--gap); }
+.sp-vital-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--ck-muted); }
+.sp-vital-row span { padding:2px 8px; border-radius:6px; background:var(--ck-tint); }
+.sp-vital-row b { color:var(--ck-ink); font-weight:600; }
+.sp-quick-bind { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .sp-fb-row { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:8px; padding-top:8px; border-top:1px dashed var(--ck-line); font-size:12px; color:var(--ck-muted); }
 .sp-fb-btn { border:1px solid var(--ck-line); background:transparent; color:var(--ck-ink); border-radius:6px; padding:2px 8px; font-size:12px; cursor:pointer; }
 .sp-fb-btn:hover { background:var(--ck-tint); }
@@ -301,8 +326,13 @@ html[data-theme="dark"] .space-atlas { background:#050814; border-color:#262d47;
   .sp-cosmos-topic svg { display:none; }
   .sp-cosmos-star { width:20px; height:20px; }
   .sp-cosmos-star span { width:9px; height:9px; }
-  .sp-cosmos-shell header { padding:10px 12px 8px; }
-  .sp-cosmos-shell header small { display:none; }
+  .sp-cosmos-shell header { padding:10px 10px 8px; gap:4px; }
+  .sp-cosmos-shell header small,.sp-tool-rot { display:none; }
+  .sp-eng-full { display:none; }
+  .sp-eng-short { display:inline; }
+  .sp-engine-btn { padding:2px 6px; font-size:11px; }
+  .sp-cosmos-tools { gap:2px; }
+  .sp-cosmos-tools .sp-icon { width:26px; height:26px; }
   .sp-cosmos-shell footer { padding:7px 12px 10px; }
   .sp-cosmos-hud,.sp-cosmos-legend .lg-meta { display:none; }
   .sp-map-caption { font-size:11.5px; }
