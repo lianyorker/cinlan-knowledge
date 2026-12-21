@@ -17,6 +17,11 @@ import {
   runConsolidation,
   schedulePostWriteEmbed,
 } from "./cognitive.js";
+import {
+  applyRuntimeConfig,
+  buildCognitiveStatus,
+  testCognitiveConnection,
+} from "./runtime-config.js";
 
 /**
  * 动作注册表（api.md §3）。
@@ -918,6 +923,40 @@ register("evolution/consolidate", async (ctx, body) => {
     ...(limit !== undefined ? { limit } : {}),
     dryRun: optBoolean(body, "dry_run"),
   });
+});
+
+// SA 控制面：认知/大模型/向量/自进化状态总览（只读，不含明文密钥）
+register("cognitive/status", (ctx, body) => {
+  core.requireSystemAdmin(ctx.user);
+  rejectUnknownKeys(body, ["team", "team_id"]);
+  if (!ctx.config) throw core.invalid("hub config unavailable");
+  const hasTeam = body["team"] !== undefined || body["team_id"] !== undefined;
+  const teamId = hasTeam ? core.resolveTeam(ctx.db, body).id : undefined;
+  return buildCognitiveStatus(ctx.db, ctx.config, teamId);
+});
+
+// SA 控制面：热更新运行时配置（持久化到 <dataDir>/cognitive.runtime.json，密钥 0600 落盘）
+write("cognitive/config-set", (ctx, body) => {
+  core.requireSystemAdmin(ctx.user);
+  rejectUnknownKeys(body, ["evolution", "embedding", "cognitive"]);
+  if (!ctx.config) throw core.invalid("hub config unavailable");
+  const out = applyRuntimeConfig(ctx.db, ctx.config, body as Record<string, unknown>);
+  return {
+    data: { saved: out.saved, config: out.config },
+    target: { type: "system", id: "cognitive" },
+    detail: out.detail,
+  };
+});
+
+// SA 控制面：在线测试 LLM 或 Embedding 端点连通性
+register("cognitive/test-connection", async (ctx, body) => {
+  core.requireSystemAdmin(ctx.user);
+  rejectUnknownKeys(body, ["target", "provider", "url", "model", "api_key", "dims", "timeout_ms"]);
+  if (!ctx.config) throw core.invalid("hub config unavailable");
+  return await testCognitiveConnection(
+    ctx.config,
+    body as Parameters<typeof testCognitiveConnection>[1],
+  );
 });
 
 // VACUUM 不能在事务里跑，所以不经 write()：先出备份，再单独记一条审计。

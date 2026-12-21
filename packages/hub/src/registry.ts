@@ -73,6 +73,9 @@ export const P1_ACTIONS = [
   "asset/feedback",
   "evolution/tick",
   "evolution/consolidate",
+  "cognitive/status",
+  "cognitive/config-set",
+  "cognitive/test-connection",
 ] as const satisfies readonly ActionName[];
 
 const P1_SET: ReadonlySet<string> = new Set(P1_ACTIONS);

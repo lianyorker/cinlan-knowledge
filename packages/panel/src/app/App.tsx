@@ -16,6 +16,7 @@ const TeamDetailPage = lazy(() => import("../pages/TeamDetail.js").then((m) => (
 const AccessPage = lazy(() => import("../pages/Access.js").then((m) => ({ default: m.AccessPage })));
 const UsagePage = lazy(() => import("../pages/Usage.js").then((m) => ({ default: m.UsagePage })));
 const AuditPage = lazy(() => import("../pages/Audit.js").then((m) => ({ default: m.AuditPage })));
+const EvolutionPage = lazy(() => import("../pages/Evolution.js").then((m) => ({ default: m.EvolutionPage })));
 const GuidePage = lazy(() => import("../pages/Guide.js").then((m) => ({ default: m.GuidePage })));
 
 /** 顶层路由（lib/router.ts）：没有会话一律进登录页；详情页可深链。 */
@@ -73,6 +74,7 @@ export function App() {
         {route.name === "access" && <AccessPage />}
         {route.name === "usage" && <UsagePage />}
         {route.name === "audit" && <AuditPage key={app.currentTeam} />}
+        {route.name === "evolution" && <EvolutionPage key={app.currentTeam} />}
         {route.name === "guide" && <GuidePage />}
         {route.name === "notFound" && (
           <EmptyState title="页面不存在" hint="检查地址，或从左侧菜单进入。" />

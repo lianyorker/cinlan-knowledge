@@ -257,3 +257,91 @@ test("config loader validates evolution v2, embedding provider, and cognitive se
     cleanup(dir);
   }
 });
+
+test("SA cognitive control plane: status telemetry, hot config-set with masked 0600 keyfile, and connection test", async () => {
+  const dir = tempDir();
+  const db = openDatabase({ file: join(dir, "knowledge.db") });
+  if (vecAvailable(db)) ensureVec0(db, 128);
+  const config: HubConfig = {
+    dataDir: dir,
+    listen: { host: "127.0.0.1", port: 0, allowedOrigins: [] },
+    limits: { maxBodyBytes: 4 * 1024 * 1024, maxContentBytes: 262144, maxFileBytes: 5242880 },
+    log: { level: "error" },
+  };
+  const sa = createUser(db, { name: "sa", display_name: "SA", is_system_admin: true });
+  const saKey = createUserKey(db, sa.id, "k").key;
+  const member = createUser(db, { name: "bob", display_name: "Bob" });
+  const bobKey = createUserKey(db, member.id, "k").key;
+  const server = createHubServer({ db, config });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const callRpc = async (action: string, key: string, body: unknown = {}) => {
+    const res = await fetch(`${base}/api/v1/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, env: (await res.json()) as Envelope<Record<string, unknown>> };
+  };
+
+  try {
+    // 非 SA 严格 403
+    assert.equal((await callRpc("cognitive/status", bobKey, {})).status, 403);
+    assert.equal((await callRpc("cognitive/config-set", bobKey, {})).status, 403);
+    assert.equal((await callRpc("cognitive/test-connection", bobKey, { target: "embedding" })).status, 403);
+
+    // 热保存 LLM + Embedding + Auto-Loadout 配置，密钥单独落 0600 文件且绝不回显明文
+    const saved = await callRpc("cognitive/config-set", saKey, {
+      evolution: { every: "4h", adopt_after_hours: 12, archive_after_days: 7, auto_loadout: true, auto_budget_chars: 5000 },
+      embedding: { provider: "local", dims: 128 },
+      cognitive: {
+        every: "8h",
+        auto_tag: true,
+        auto_reflect: true,
+        min_atoms_per_topic: 4,
+        llm: { url: "http://127.0.0.1:8080/v1", model: "deepseek-v4.1-flash", api_key: "sk-secret-1234567890abcd" },
+      },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.env));
+    const savedStr = JSON.stringify(saved.env);
+    assert.equal(savedStr.includes("sk-secret-1234567890abcd"), false, "plaintext key must never be echoed");
+
+    const st = await callRpc("cognitive/status", saKey, {});
+    assert.equal(st.status, 200);
+    const stData = st.env.data as {
+      config: {
+        source: string;
+        evolution: { auto_loadout: boolean; auto_budget_chars: number };
+        embedding: { provider: string; dims: number };
+        cognitive: { llm: { model: string; has_api_key: boolean; api_key_hint: string } };
+      };
+      recent_runs: { action: string }[];
+    };
+    assert.equal(stData.config.source, "runtime_override");
+    assert.equal(stData.config.evolution.auto_loadout, true);
+    assert.equal(stData.config.evolution.auto_budget_chars, 5000);
+    assert.equal(stData.config.embedding.provider, "local");
+    assert.equal(stData.config.cognitive.llm.model, "deepseek-v4.1-flash");
+    assert.equal(stData.config.cognitive.llm.has_api_key, true);
+    assert.equal(stData.config.cognitive.llm.api_key_hint, "sk-s…abcd");
+    assert.ok(stData.recent_runs.some((r) => r.action === "cognitive/config-set"));
+
+    // 重启恢复：loadRuntimeOverride 读回完全一致（且 runtime.json 中无明文密钥）
+    const { loadRuntimeOverride } = await import("../src/runtime-config.js");
+    const freshCfg: HubConfig = { ...config, evolution: undefined, embedding: undefined, cognitive: undefined };
+    assert.equal(loadRuntimeOverride(freshCfg), true);
+    assert.equal(freshCfg.evolution?.autoLoadout, true);
+    assert.equal(freshCfg.cognitive?.llm?.model, "deepseek-v4.1-flash");
+
+    // 本地向量连通测试
+    const probe = await callRpc("cognitive/test-connection", saKey, { target: "embedding", provider: "local", dims: 128 });
+    assert.equal(probe.status, 200);
+    assert.equal(probe.env.data["ok"], true);
+    assert.equal(probe.env.data["dims"], 128);
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});

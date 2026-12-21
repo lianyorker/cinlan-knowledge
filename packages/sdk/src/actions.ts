@@ -609,6 +609,134 @@ export interface RpcActions {
       errors: string[];
     };
   };
+  /** SA 控制面：查询当前认知/大模型/向量/自进化运行时配置、健康指标、显著性 Top 榜与最近自进化流水（绝不回显明文密钥）。 */
+  "cognitive/status": {
+    req: { team?: string; team_id?: Id };
+    res: {
+      config: {
+        source: "file" | "runtime_override";
+        evolution: {
+          enabled: boolean;
+          every: string;
+          adopt_after_hours: number;
+          archive_after_days: number;
+          auto_loadout: boolean;
+          auto_budget_chars: number;
+          auto_inject_max: number;
+          auto_catalog_max: number;
+        };
+        embedding: {
+          enabled: boolean;
+          dims: number;
+          provider: "none" | "local" | "openai";
+          url: string;
+          model: string;
+          timeout_ms: number;
+          has_api_key: boolean;
+          api_key_hint: string | null;
+        };
+        cognitive: {
+          enabled: boolean;
+          every: string;
+          auto_tag: boolean;
+          auto_reflect: boolean;
+          min_atoms_per_topic: number;
+          llm: {
+            url: string;
+            model: string;
+            timeout_ms: number;
+            has_api_key: boolean;
+            api_key_hint: string | null;
+          };
+        };
+      };
+      telemetry: {
+        sqlite_vec_available: boolean;
+        vec_table_ready: boolean;
+        active_assets: number;
+        embedded_assets: number;
+        pending_embeddings: number;
+        untagged_memories: number;
+        drafts_total: number;
+        drafts_with_evidence: number;
+        mental_models: number;
+        bindings: { manual: number; template: number; auto_inject: number; auto_tool: number };
+        feedback_90d: { helpful: number; outdated: number; wrong: number };
+      };
+      salience_top: {
+        asset_id: Id;
+        title: string;
+        type: AssetType;
+        layer: MemoryLayer | null;
+        visibility: Visibility;
+        tags: string[];
+        salience: number;
+        usage_30d: number;
+        feedback_net: number;
+        auto_bound_agents: number;
+      }[];
+      recent_runs: AuditRecord[];
+    };
+  };
+  /** SA 控制面：热更新自进化/向量/大模型运行时配置，持久化到 <dataDir>/cognitive.runtime.json，密钥独立落 0600 文件。 */
+  "cognitive/config-set": {
+    req: {
+      evolution?: {
+        every?: string;
+        adopt_after_hours?: number;
+        archive_after_days?: number;
+        auto_loadout?: boolean;
+        auto_budget_chars?: number;
+        auto_inject_max?: number;
+        auto_catalog_max?: number;
+      };
+      embedding?: {
+        dims?: number;
+        provider?: "none" | "local" | "openai";
+        url?: string;
+        model?: string;
+        timeout_ms?: number;
+        api_key?: string;
+        clear_api_key?: boolean;
+      };
+      cognitive?: {
+        every?: string;
+        auto_tag?: boolean;
+        auto_reflect?: boolean;
+        min_atoms_per_topic?: number;
+        llm?: {
+          url?: string;
+          model?: string;
+          timeout_ms?: number;
+          api_key?: string;
+          clear_api_key?: boolean;
+        };
+      };
+    };
+    res: {
+      saved: true;
+      config: RpcActions["cognitive/status"]["res"]["config"];
+    };
+  };
+  /** SA 控制面：测试 LLM 或 Embedding 端点连通性（支持传入未保存草稿参数或复用已保存密钥）。 */
+  "cognitive/test-connection": {
+    req: {
+      target: "llm" | "embedding";
+      provider?: "local" | "openai";
+      url?: string;
+      model?: string;
+      api_key?: string;
+      dims?: number;
+      timeout_ms?: number;
+    };
+    res: {
+      ok: boolean;
+      latency_ms: number;
+      detail: string;
+      model?: string;
+      dims?: number;
+    };
+  };
 }
 
 export type ActionName = keyof RpcActions;

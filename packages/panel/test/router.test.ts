@@ -20,7 +20,7 @@ test("根路径进记忆空间，旧资产库入口保留", () => {
 });
 
 test("顶层页面路由", () => {
-  for (const name of ["space", "search", "inbox", "reviews", "agents", "teams", "access", "usage", "audit", "guide"] as const) {
+  for (const name of ["space", "search", "inbox", "reviews", "agents", "teams", "access", "usage", "audit", "evolution", "guide"] as const) {
     const r = parseRoute(`/panel/${name}`);
     assert.equal(r.name, name);
   }

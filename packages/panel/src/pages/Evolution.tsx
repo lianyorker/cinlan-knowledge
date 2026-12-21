@@ -1,0 +1,781 @@
+import { useEffect, useState } from "react";
+import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag } from "tdesign-react";
+import { RefreshIcon } from "tdesign-icons-react";
+import { Brain, Cpu, Play, Sparkles, TestTube2, Zap } from "lucide-react";
+import type { ActionRes } from "@cinlan/knowledge-sdk";
+import { useApp } from "../app/context.js";
+import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
+import { auditActions, shortId } from "../lib/audit.js";
+import { formatNumber, formatTime, visibilityLabel } from "../lib/format.js";
+import { canSeeEvolution } from "../lib/roles.js";
+import "./evolution.css";
+
+type StatusData = ActionRes<"cognitive/status">;
+type ConsolidateRes = ActionRes<"evolution/consolidate">;
+type TickRes = ActionRes<"evolution/tick">;
+type ProbeRes = ActionRes<"cognitive/test-connection">;
+
+interface RunBanner {
+  kind: "dry_run" | "consolidate" | "tick";
+  at: string;
+  consolidate?: ConsolidateRes;
+  tick?: TickRes;
+}
+
+export function EvolutionPage() {
+  const app = useApp();
+  const allowed = canSeeEvolution(app.verification!);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const state = useAsync(
+    (signal) =>
+      allowed
+        ? app.call("cognitive/status", app.currentTeam ? { team: app.currentTeam } : {}, { signal })
+        : Promise.resolve(null),
+    [allowed, app.currentTeam, reloadKey],
+  );
+
+  // LLM (M3) 表单
+  const [autoTag, setAutoTag] = useState(false);
+  const [autoReflect, setAutoReflect] = useState(false);
+  const [cogEvery, setCogEvery] = useState("12h");
+  const [minAtoms, setMinAtoms] = useState("5");
+  const [llmUrl, setLlmUrl] = useState("");
+  const [llmModel, setLlmModel] = useState("");
+  const [llmTimeout, setLlmTimeout] = useState("45000");
+  const [llmKey, setLlmKey] = useState("");
+  const [clearLlmKey, setClearLlmKey] = useState(false);
+
+  // Embedding (M2) 表单
+  const [embProvider, setEmbProvider] = useState<"none" | "local" | "openai">("local");
+  const [embDims, setEmbDims] = useState("256");
+  const [embUrl, setEmbUrl] = useState("");
+  const [embModel, setEmbModel] = useState("");
+  const [embTimeout, setEmbTimeout] = useState("2500");
+  const [embKey, setEmbKey] = useState("");
+  const [clearEmbKey, setClearEmbKey] = useState(false);
+
+  // Evolution (M1 + 草稿自愈) 表单
+  const [autoLoadout, setAutoLoadout] = useState(false);
+  const [evoEvery, setEvoEvery] = useState("6h");
+  const [adoptHours, setAdoptHours] = useState("24");
+  const [archiveDays, setArchiveDays] = useState("14");
+  const [budgetChars, setBudgetChars] = useState("4500");
+  const [injectMax, setInjectMax] = useState("6");
+  const [catalogMax, setCatalogMax] = useState("25");
+
+  // 动作态
+  const [busy, setBusy] = useState<string | null>(null);
+  const [llmProbe, setLlmProbe] = useState<ProbeRes | null>(null);
+  const [embProbe, setEmbProbe] = useState<ProbeRes | null>(null);
+  const [banner, setBanner] = useState<RunBanner | null>(null);
+
+  useEffect(() => {
+    const cfg = state.data?.config;
+    if (!cfg) return;
+    setAutoTag(cfg.cognitive.auto_tag);
+    setAutoReflect(cfg.cognitive.auto_reflect);
+    setCogEvery(cfg.cognitive.every);
+    setMinAtoms(String(cfg.cognitive.min_atoms_per_topic));
+    setLlmUrl(cfg.cognitive.llm.url);
+    setLlmModel(cfg.cognitive.llm.model);
+    setLlmTimeout(String(cfg.cognitive.llm.timeout_ms));
+    setLlmKey("");
+    setClearLlmKey(false);
+
+    setEmbProvider(cfg.embedding.provider);
+    setEmbDims(String(cfg.embedding.dims));
+    setEmbUrl(cfg.embedding.url);
+    setEmbModel(cfg.embedding.provider === "openai" ? cfg.embedding.model : "");
+    setEmbTimeout(String(cfg.embedding.timeout_ms));
+    setEmbKey("");
+    setClearEmbKey(false);
+
+    setAutoLoadout(cfg.evolution.auto_loadout);
+    setEvoEvery(cfg.evolution.every);
+    setAdoptHours(String(cfg.evolution.adopt_after_hours));
+    setArchiveDays(String(cfg.evolution.archive_after_days));
+    setBudgetChars(String(cfg.evolution.auto_budget_chars));
+    setInjectMax(String(cfg.evolution.auto_inject_max));
+    setCatalogMax(String(cfg.evolution.auto_catalog_max));
+  }, [state.data]);
+
+  if (!allowed) {
+    return (
+      <>
+        <PageHeader title="自进化与模型" />
+        <EmptyState
+          title="仅系统管理员可访问自进化与模型控制台"
+          hint="大模型端点、语义向量配置与全库自进化调度属于系统级设置，请使用 System Admin 密钥登录。"
+        />
+      </>
+    );
+  }
+
+  const refresh = () => setReloadKey((n) => n + 1);
+
+  const runAction = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key);
+    try {
+      await fn();
+    } catch (err) {
+      MessagePlugin.error(toApiError(err).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveLlm = () =>
+    runAction("save-llm", async () => {
+      const minA = Number(minAtoms);
+      const tmo = Number(llmTimeout);
+      await app.call("cognitive/config-set", {
+        cognitive: {
+          every: cogEvery.trim(),
+          auto_tag: autoTag,
+          auto_reflect: autoReflect,
+          min_atoms_per_topic: minA,
+          llm: {
+            url: llmUrl.trim(),
+            model: llmModel.trim(),
+            timeout_ms: tmo,
+            ...(llmKey.trim() ? { api_key: llmKey.trim() } : {}),
+            ...(clearLlmKey ? { clear_api_key: true } : {}),
+          },
+        },
+      });
+      MessagePlugin.success("大模型与睡眠整理配置已热生效保存");
+      refresh();
+    });
+
+  const testLlm = () =>
+    runAction("test-llm", async () => {
+      setLlmProbe(null);
+      const res = await app.call("cognitive/test-connection", {
+        target: "llm",
+        url: llmUrl.trim() || undefined,
+        model: llmModel.trim() || undefined,
+        ...(llmKey.trim() ? { api_key: llmKey.trim() } : {}),
+        timeout_ms: Math.min(30000, Number(llmTimeout) || 15000),
+      });
+      setLlmProbe(res);
+      if (res.ok) MessagePlugin.success(`LLM 连通成功（${res.latency_ms} ms）`);
+      else MessagePlugin.error(`LLM 连通失败：${res.detail}`);
+    });
+
+  const saveEmbedding = () =>
+    runAction("save-emb", async () => {
+      await app.call("cognitive/config-set", {
+        embedding: {
+          provider: embProvider,
+          dims: Number(embDims),
+          ...(embProvider === "openai"
+            ? {
+                url: embUrl.trim(),
+                model: embModel.trim(),
+                timeout_ms: Number(embTimeout),
+                ...(embKey.trim() ? { api_key: embKey.trim() } : {}),
+                ...(clearEmbKey ? { clear_api_key: true } : {}),
+              }
+            : {}),
+        },
+      });
+      MessagePlugin.success("语义向量脑配置已热生效保存");
+      refresh();
+    });
+
+  const testEmbedding = () =>
+    runAction("test-emb", async () => {
+      setEmbProbe(null);
+      const res = await app.call("cognitive/test-connection", {
+        target: "embedding",
+        provider: embProvider === "openai" ? "openai" : "local",
+        dims: Number(embDims) || 256,
+        ...(embProvider === "openai"
+          ? {
+              url: embUrl.trim() || undefined,
+              model: embModel.trim() || undefined,
+              ...(embKey.trim() ? { api_key: embKey.trim() } : {}),
+            }
+          : {}),
+      });
+      setEmbProbe(res);
+      if (res.ok) MessagePlugin.success(`向量端点就绪（${res.latency_ms} ms）`);
+      else MessagePlugin.error(`向量端点失败：${res.detail}`);
+    });
+
+  const saveEvolution = () =>
+    runAction("save-evo", async () => {
+      await app.call("cognitive/config-set", {
+        evolution: {
+          every: evoEvery.trim(),
+          adopt_after_hours: Number(adoptHours),
+          archive_after_days: Number(archiveDays),
+          auto_loadout: autoLoadout,
+          auto_budget_chars: Number(budgetChars),
+          auto_inject_max: Number(injectMax),
+          auto_catalog_max: Number(catalogMax),
+        },
+      });
+      MessagePlugin.success("自进化与工作记忆调度配置已热生效保存");
+      refresh();
+    });
+
+  const runDryPreview = () =>
+    runAction("dry-run", async () => {
+      const res = await app.call("evolution/consolidate", {
+        dry_run: true,
+        auto_tag: true,
+        auto_reflect: true,
+        embed: false,
+        limit: 15,
+      });
+      setBanner({ kind: "dry_run", at: new Date().toISOString(), consolidate: res });
+      MessagePlugin.success(`演练完成：待归类 ${res.tagged.length} 条，待蒸馏主题 ${res.reflected.length} 个`);
+    });
+
+  const runTickNow = () =>
+    runAction("tick", async () => {
+      const res = await app.call("evolution/tick", {});
+      setBanner({ kind: "tick", at: new Date().toISOString(), tick: res });
+      MessagePlugin.success(
+        `自进化完成：采纳 ${res.adopted.length}，归档 ${res.archived.length}，调度 Agent ${res.auto_loadout?.agents_updated ?? 0}`,
+      );
+      refresh();
+    });
+
+  const runConsolidateNow = () =>
+    runAction("consolidate", async () => {
+      const res = await app.call("evolution/consolidate", {
+        auto_tag: true,
+        auto_reflect: true,
+        embed: true,
+        limit: 30,
+      });
+      setBanner({ kind: "consolidate", at: new Date().toISOString(), consolidate: res });
+      MessagePlugin.success(
+        `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条`,
+      );
+      refresh();
+    });
+
+  const data: StatusData | null = state.data ?? null;
+  const tel = data?.telemetry;
+  const cfg = data?.config;
+  const embedRatio = tel && tel.active_assets > 0 ? Math.min(100, Math.round((tel.embedded_assets / tel.active_assets) * 100)) : 100;
+  const maxSalience = Math.max(1, ...(data?.salience_top.map((s) => s.salience) ?? [1]));
+
+  return (
+    <div className="evo-page">
+      <PageHeader
+        title="自进化与模型"
+        description="统一配置与监控外部 AGI 记忆引擎：M1 自动工作记忆、M2 语义向量脑、M3 大模型睡眠整理与 M4 效用反馈闭环。保存即热生效，密钥仅落服务端 0600 文件。"
+        actions={
+          <>
+            <Button variant="outline" loading={busy === "dry-run"} disabled={busy !== null} onClick={() => void runDryPreview()}>
+              演练预览
+            </Button>
+            <Button variant="outline" loading={busy === "tick"} disabled={busy !== null} onClick={() => void runTickNow()}>
+              立即自进化
+            </Button>
+            <Button theme="primary" loading={busy === "consolidate"} disabled={busy !== null} onClick={() => void runConsolidateNow()}>
+              立即睡眠整理
+            </Button>
+            <Button variant="outline" icon={<RefreshIcon />} disabled={busy !== null} onClick={refresh}>
+              刷新
+            </Button>
+          </>
+        }
+      />
+
+      {state.error && <ErrorBlock error={state.error} onRetry={refresh} />}
+      {state.loading && !data && <LoadingState text="正在读取自进化引擎状态与模型配置…" />}
+
+      {data && tel && cfg && (
+        <>
+          {/* 1. 四大引擎实时遥测 */}
+          <section className="evo-kpis" aria-label="自进化引擎遥测">
+            <article className="evo-kpi">
+              <div className="evo-kpi-head">
+                <span>M1 自动工作记忆</span>
+                <Tag variant="light" theme={cfg.evolution.auto_loadout ? "success" : "default"}>
+                  {cfg.evolution.auto_loadout ? "自动调度中" : "已关闭"}
+                </Tag>
+              </div>
+              <div className="evo-kpi-val">{tel.bindings.auto_inject + tel.bindings.auto_tool}</div>
+              <div className="evo-kpi-sub">
+                自动注入 {tel.bindings.auto_inject} · 自动目录 {tel.bindings.auto_tool}；受保护手工 {tel.bindings.manual} / 模板 {tel.bindings.template}
+              </div>
+            </article>
+
+            <article className="evo-kpi">
+              <div className="evo-kpi-head">
+                <span>M2 语义向量脑</span>
+                <Tag variant="light" theme={tel.sqlite_vec_available && cfg.embedding.provider !== "none" ? "success" : "warning"}>
+                  {cfg.embedding.provider === "none" ? "未启用" : tel.sqlite_vec_available ? `${cfg.embedding.provider} · ${cfg.embedding.dims}d` : "纯 FTS 降级"}
+                </Tag>
+              </div>
+              <div className="evo-kpi-val">{embedRatio}%</div>
+              <div className="evo-progress" aria-label="向量索引覆盖率">
+                <i style={{ width: `${embedRatio}%` }} />
+              </div>
+              <div className="evo-kpi-sub">
+                已向量化 {tel.embedded_assets} / {tel.active_assets} 条活跃资产（待补算 {tel.pending_embeddings}）
+              </div>
+            </article>
+
+            <article className="evo-kpi">
+              <div className="evo-kpi-head">
+                <span>M3 大模型睡眠整理</span>
+                <Tag variant="light" theme={cfg.cognitive.llm.model ? "primary" : "default"}>
+                  {cfg.cognitive.llm.model || "未配 LLM"}
+                </Tag>
+              </div>
+              <div className="evo-kpi-val">{tel.untagged_memories} 条未分类</div>
+              <div className="evo-kpi-sub">
+                心智模型 {tel.mental_models} 份 · 草稿 {tel.drafts_total} 条（含实证 {tel.drafts_with_evidence} 条）
+              </div>
+            </article>
+
+            <article className="evo-kpi">
+              <div className="evo-kpi-head">
+                <span>M4 效用反馈闭环</span>
+                <Tag variant="outline">{cfg.source === "runtime_override" ? "控制台热配置" : "启动配置文件"}</Tag>
+              </div>
+              <div className="evo-kpi-val">
+                +{tel.feedback_90d.helpful} / −{tel.feedback_90d.outdated + tel.feedback_90d.wrong}
+              </div>
+              <div className="evo-kpi-sub">
+                90 天反馈：有用 {tel.feedback_90d.helpful} · 过时 {tel.feedback_90d.outdated} · 有误 {tel.feedback_90d.wrong}
+              </div>
+            </article>
+          </section>
+
+          {/* 2. 演练 / 手动执行回执 */}
+          {banner && (
+            <section className="evo-run-banner" role="status">
+              <header>
+                <h3>
+                  <Sparkles size={15} />
+                  {banner.kind === "dry_run"
+                    ? "睡眠整理演练预览（未写库）"
+                    : banner.kind === "consolidate"
+                      ? "睡眠整理执行结果"
+                      : "自进化 Tick 执行结果"}
+                </h3>
+                <Button variant="text" size="small" onClick={() => setBanner(null)}>
+                  收起
+                </Button>
+              </header>
+              {banner.tick && (
+                <div className="evo-kpi-sub">
+                  扫描草稿 {banner.tick.scanned} 条 · 自动采纳 {banner.tick.adopted.length} 条 · 自动归档 {banner.tick.archived.length} 条 · 负反馈降级{" "}
+                  {banner.tick.demoted?.length ?? 0} 条 · 自动调度 Agent {banner.tick.auto_loadout?.agents_updated ?? 0}/
+                  {banner.tick.auto_loadout?.agents_scanned ?? 0}（新增/更新 {banner.tick.auto_loadout?.bound ?? 0}，移除{" "}
+                  {banner.tick.auto_loadout?.unbound ?? 0}）
+                </div>
+              )}
+              {banner.consolidate && (
+                <>
+                  <div className="evo-kpi-sub">
+                    向量回填 {banner.consolidate.embedded} 条 · 自动归类 {banner.consolidate.tagged.length} 条 · 心智模型蒸馏{" "}
+                    {banner.consolidate.reflected.length} 个主题 · 报错 {banner.consolidate.errors.length} 条
+                  </div>
+                  {banner.consolidate.tagged.length > 0 && (
+                    <ul className="evo-preview-list">
+                      {banner.consolidate.tagged.map((t) => (
+                        <li key={t.asset_id}>
+                          <code>{shortId(t.asset_id)}</code> → 标签：<b>{t.tags.join(", ")}</b>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {banner.consolidate.reflected.length > 0 && (
+                    <ul className="evo-preview-list">
+                      {banner.consolidate.reflected.map((r, i) => (
+                        <li key={`${r.topic}-${i}`}>
+                          主题 <b>{r.topic}</b> → {r.action} {r.asset_id ? <code>{shortId(r.asset_id)}</code> : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {banner.consolidate.errors.length > 0 && (
+                    <div className="evo-probe" data-ok="false">
+                      {banner.consolidate.errors.join("；")}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {/* 3. 三块可视化配置表单 */}
+          <section className="evo-grid" aria-label="模型与自进化配置">
+            {/* 卡片 A：大模型 LLM 配置（M3） */}
+            <article className="evo-card">
+              <div className="evo-card-head">
+                <div>
+                  <h2>
+                    <Brain size={17} />
+                    大模型 LLM 配置（M3 睡眠整理）
+                  </h2>
+                  <p>用于无标签自动归类与同主题碎片 Auto-Reflect 心智模型蒸馏（OpenAI 兼容接口）。</p>
+                </div>
+                <Tag variant="light" theme={cfg.cognitive.llm.has_api_key ? "success" : "warning"}>
+                  {cfg.cognitive.llm.has_api_key ? `密钥 ${cfg.cognitive.llm.api_key_hint}` : "未配置密钥"}
+                </Tag>
+              </div>
+
+              <div className="evo-switch-row">
+                <div>
+                  <strong>自动主题归类（Auto-Tag）</strong>
+                  <small>定期把「未分类」活跃记忆归类到团队既有主题星云。</small>
+                </div>
+                <Switch value={autoTag} onChange={(v) => setAutoTag(Boolean(v))} />
+              </div>
+
+              <div className="evo-switch-row">
+                <div>
+                  <strong>主题心智模型蒸馏（Auto-Reflect）</strong>
+                  <small>同主题碎片达到阈值后自动蒸馏常青 core 心智模型（团队共享仍走审批门）。</small>
+                </div>
+                <Switch value={autoReflect} onChange={(v) => setAutoReflect(Boolean(v))} />
+              </div>
+
+              <div className="evo-form-grid">
+                <label className="evo-field evo-span-2">
+                  <span>Base URL（OpenAI 兼容，如 http://127.0.0.1:8080/v1）</span>
+                  <Input value={llmUrl} placeholder="http://127.0.0.1:8080/v1" onChange={(v) => setLlmUrl(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>模型名（Model）</span>
+                  <Input value={llmModel} placeholder="deepseek-v4.1-flash" onChange={(v) => setLlmModel(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>定时整理周期（Nh）</span>
+                  <Input value={cogEvery} placeholder="12h" onChange={(v) => setCogEvery(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>单主题蒸馏阈值（最少 atom 数）</span>
+                  <Input value={minAtoms} placeholder="5" onChange={(v) => setMinAtoms(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>请求超时（ms）</span>
+                  <Input value={llmTimeout} placeholder="45000" onChange={(v) => setLlmTimeout(String(v))} />
+                </label>
+                <label className="evo-field evo-span-2">
+                  <span>
+                    API Key（留空保留当前密钥；仅落服务端 0600 文件，永不回显）
+                    {cfg.cognitive.llm.has_api_key && (
+                      <Checkbox checked={clearLlmKey} onChange={(v) => setClearLlmKey(Boolean(v))}>
+                        清除已有密钥
+                      </Checkbox>
+                    )}
+                  </span>
+                  <Input
+                    type="password"
+                    value={llmKey}
+                    disabled={clearLlmKey}
+                    placeholder={cfg.cognitive.llm.has_api_key ? `已配置（${cfg.cognitive.llm.api_key_hint}），留空不变` : "sk-..."}
+                    onChange={(v) => setLlmKey(String(v))}
+                  />
+                </label>
+              </div>
+
+              {llmProbe && (
+                <div className="evo-probe" data-ok={String(llmProbe.ok)}>
+                  {llmProbe.ok ? "连通成功" : "连通失败"}（{llmProbe.latency_ms} ms）：{llmProbe.detail}
+                </div>
+              )}
+
+              <div className="evo-actions">
+                <Button variant="outline" loading={busy === "test-llm"} disabled={busy !== null} onClick={() => void testLlm()}>
+                  <TestTube2 size={14} style={{ marginRight: 5 }} />
+                  测试 LLM 连通性
+                </Button>
+                <Button theme="primary" loading={busy === "save-llm"} disabled={busy !== null} onClick={() => void saveLlm()}>
+                  保存 LLM 配置
+                </Button>
+              </div>
+            </article>
+
+            {/* 卡片 B：语义向量脑配置（M2） */}
+            <article className="evo-card">
+              <div className="evo-card-head">
+                <div>
+                  <h2>
+                    <Cpu size={17} />
+                    语义向量脑配置（M2 混合检索 RRF）
+                  </h2>
+                  <p>为 /api/v1/asset/search 与 /mcp 提供服务端常驻双路 FTS5 + sqlite-vec 语义召回。</p>
+                </div>
+                <Tag variant="light" theme={tel.sqlite_vec_available ? "success" : "warning"}>
+                  sqlite-vec {tel.sqlite_vec_available ? "已加载" : "不可用"}
+                </Tag>
+              </div>
+
+              <div className="evo-form-grid">
+                <label className="evo-field">
+                  <span>向量引擎模式（Provider）</span>
+                  <Select
+                    value={embProvider}
+                    options={[
+                      { label: "local（内置中英双语哈希，零依赖）", value: "local" },
+                      { label: "openai（OpenAI 兼容 /embeddings 端点）", value: "openai" },
+                      { label: "none（关闭服务端自动向量化）", value: "none" },
+                    ]}
+                    onChange={(v) => setEmbProvider(v as "none" | "local" | "openai")}
+                  />
+                </label>
+                <label className="evo-field">
+                  <span>向量维度（dims，须与索引一致）</span>
+                  <Input value={embDims} disabled={embProvider === "none"} placeholder="256" onChange={(v) => setEmbDims(String(v))} />
+                </label>
+
+                {embProvider === "openai" && (
+                  <>
+                    <label className="evo-field evo-span-2">
+                      <span>Embeddings Base URL</span>
+                      <Input value={embUrl} placeholder="https://api.openai.com/v1" onChange={(v) => setEmbUrl(String(v))} />
+                    </label>
+                    <label className="evo-field">
+                      <span>Embedding 模型名</span>
+                      <Input value={embModel} placeholder="text-embedding-3-small / BAAI/bge-m3" onChange={(v) => setEmbModel(String(v))} />
+                    </label>
+                    <label className="evo-field">
+                      <span>查询向量超时（ms，超限降级 FTS）</span>
+                      <Input value={embTimeout} placeholder="2500" onChange={(v) => setEmbTimeout(String(v))} />
+                    </label>
+                    <label className="evo-field evo-span-2">
+                      <span>
+                        Embeddings API Key（留空保留当前密钥）
+                        {cfg.embedding.has_api_key && (
+                          <Checkbox checked={clearEmbKey} onChange={(v) => setClearEmbKey(Boolean(v))}>
+                            清除已有密钥
+                          </Checkbox>
+                        )}
+                      </span>
+                      <Input
+                        type="password"
+                        value={embKey}
+                        disabled={clearEmbKey}
+                        placeholder={cfg.embedding.has_api_key ? `已配置（${cfg.embedding.api_key_hint}），留空不变` : "sk-..."}
+                        onChange={(v) => setEmbKey(String(v))}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+
+              {embProbe && (
+                <div className="evo-probe" data-ok={String(embProbe.ok)}>
+                  {embProbe.ok ? "向量端点就绪" : "向量测试失败"}（{embProbe.latency_ms} ms）：{embProbe.detail}
+                </div>
+              )}
+
+              <div className="evo-actions">
+                <Button
+                  variant="outline"
+                  loading={busy === "test-emb"}
+                  disabled={busy !== null || embProvider === "none"}
+                  onClick={() => void testEmbedding()}
+                >
+                  <Play size={14} style={{ marginRight: 5 }} />
+                  测试向量端点
+                </Button>
+                <Button theme="primary" loading={busy === "save-emb"} disabled={busy !== null} onClick={() => void saveEmbedding()}>
+                  保存向量配置
+                </Button>
+              </div>
+            </article>
+
+            {/* 卡片 C：外部 AGI 自进化与自动配装调度（M1） */}
+            <article className="evo-card evo-card-full">
+              <div className="evo-card-head">
+                <div>
+                  <h2>
+                    <Zap size={17} />
+                    外部 AGI 自进化与零手工工作记忆调度（M1 + 草稿自愈）
+                  </h2>
+                  <p>按记忆显著性自动编排每个活跃 Agent 的 auto 槽位，手工与团队模板槽位永久受保护。</p>
+                </div>
+              </div>
+
+              <div className="evo-switch-row">
+                <div>
+                  <strong>启用零手工自动工作记忆调度（auto_loadout）</strong>
+                  <small>新建记忆、采纳草稿或收到效用反馈后自动刷新各 Agent 的注入与目录槽位，无需人工逐条绑定。</small>
+                </div>
+                <Switch value={autoLoadout} onChange={(v) => setAutoLoadout(Boolean(v))} />
+              </div>
+
+              <div className="evo-form-grid">
+                <label className="evo-field">
+                  <span>自动注入字符预算上限（auto_budget_chars）</span>
+                  <Input value={budgetChars} placeholder="4500" onChange={(v) => setBudgetChars(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>自动注入条数上限 / 自动目录上限</span>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <Input value={injectMax} placeholder="注入上限 6" onChange={(v) => setInjectMax(String(v))} />
+                    <Input value={catalogMax} placeholder="目录上限 25" onChange={(v) => setCatalogMax(String(v))} />
+                  </div>
+                </label>
+                <label className="evo-field">
+                  <span>实证草稿自动采纳等待（小时）</span>
+                  <Input value={adoptHours} placeholder="24" onChange={(v) => setAdoptHours(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>无实证陈旧草稿自动归档（天）</span>
+                  <Input value={archiveDays} placeholder="14" onChange={(v) => setArchiveDays(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>自进化定时巡检周期（Nh）</span>
+                  <Input value={evoEvery} placeholder="6h" onChange={(v) => setEvoEvery(String(v))} />
+                </label>
+              </div>
+
+              <div className="evo-actions">
+                <span className="evo-kpi-sub">
+                  当前预算：{formatNumber(cfg.evolution.auto_budget_chars)} 字符 · 自动注入 ≤ {cfg.evolution.auto_inject_max} 条 · 自动目录 ≤{" "}
+                  {cfg.evolution.auto_catalog_max} 条
+                </span>
+                <Button theme="primary" loading={busy === "save-evo"} disabled={busy !== null} onClick={() => void saveEvolution()}>
+                  保存自进化配置
+                </Button>
+              </div>
+            </article>
+          </section>
+
+          {/* 4. 工作记忆显著性 Top 15 实时预览 */}
+          <section className="evo-card" aria-label="工作记忆显著性预览">
+            <div className="evo-card-head">
+              <div>
+                <h2>工作记忆显著性 Top 15 实时预览</h2>
+                <p>实时展示 M1 引擎按「层级 × 遗忘曲线 × 30 天使用热度 × 实证信念 × 效用反馈」算出的优先队列。</p>
+              </div>
+              <Tag variant="outline">{app.currentTeam ? `团队 ${app.currentTeam}` : "全库"}</Tag>
+            </div>
+            {data.salience_top.length === 0 ? (
+              <EmptyState title="暂无活跃记忆" hint="创建或采纳记忆后，这里会实时展示显著性排序。" />
+            ) : (
+              <Table
+                rowKey="asset_id"
+                data={data.salience_top}
+                size="small"
+                columns={[
+                  {
+                    colKey: "title",
+                    title: "记忆标题",
+                    cell: ({ row }) => (
+                      <div>
+                        <strong>{row.title}</strong>
+                        <div className="evo-tags" style={{ marginTop: 3 }}>
+                          <Tag size="small" variant="light" theme={row.layer === "core" ? "primary" : row.layer === "profile" ? "success" : "default"}>
+                            {row.layer ?? row.type}
+                          </Tag>
+                          <Tag size="small" variant="outline">
+                            {visibilityLabel(row.visibility)}
+                          </Tag>
+                          {row.tags.map((t) => (
+                            <Tag key={t} size="small" variant="light">
+                              #{t}
+                            </Tag>
+                          ))}
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    colKey: "salience",
+                    title: "显著性分",
+                    width: 170,
+                    cell: ({ row }) => (
+                      <div className="evo-salience-cell">
+                        <span className="evo-salience-bar">
+                          <i style={{ width: `${Math.max(8, Math.round((row.salience / maxSalience) * 100))}%` }} />
+                        </span>
+                        <code>{row.salience.toFixed(2)}</code>
+                      </div>
+                    ),
+                  },
+                  {
+                    colKey: "usage_30d",
+                    title: "30天活跃",
+                    width: 96,
+                    cell: ({ row }) => formatNumber(row.usage_30d),
+                  },
+                  {
+                    colKey: "feedback_net",
+                    title: "反馈净值",
+                    width: 96,
+                    cell: ({ row }) => (
+                      <Tag size="small" variant="light" theme={row.feedback_net > 0 ? "success" : row.feedback_net < 0 ? "danger" : "default"}>
+                        {row.feedback_net > 0 ? `+${row.feedback_net}` : row.feedback_net}
+                      </Tag>
+                    ),
+                  },
+                  {
+                    colKey: "auto_bound_agents",
+                    title: "自动挂载",
+                    width: 96,
+                    cell: ({ row }) => `${row.auto_bound_agents} Agent`,
+                  },
+                ]}
+              />
+            )}
+          </section>
+
+          {/* 5. 最近自进化与配置审计流水 */}
+          <section className="evo-card" aria-label="最近自进化流水">
+            <div className="evo-card-head">
+              <div>
+                <h2>最近自进化与模型操作流水</h2>
+                <p>自动采纳、自动归档、自动配装、自动归类、心智模型蒸馏、效用反馈与配置热更新全留痕。</p>
+              </div>
+            </div>
+            {data.recent_runs.length === 0 ? (
+              <EmptyState title="暂无自进化流水" hint="点击上方「立即自进化」或「立即睡眠整理」触发首轮运行。" />
+            ) : (
+              <Table
+                rowKey="id"
+                data={data.recent_runs}
+                size="small"
+                columns={[
+                  {
+                    colKey: "action",
+                    title: "动作",
+                    width: 190,
+                    cell: ({ row }) => (
+                      <div>
+                        <strong>{auditActions[row.action] ?? row.action}</strong>
+                        <div className="evo-run-detail">{row.action}</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    colKey: "target",
+                    title: "对象",
+                    width: 150,
+                    cell: ({ row }) => (row.target_id ? <code>{shortId(row.target_id)}</code> : "—"),
+                  },
+                  {
+                    colKey: "detail",
+                    title: "摘要",
+                    cell: ({ row }) => <span className="evo-run-detail">{JSON.stringify(row.detail)}</span>,
+                  },
+                  {
+                    colKey: "at",
+                    title: "时间",
+                    width: 150,
+                    cell: ({ row }) => formatTime(row.at),
+                  },
+                ]}
+              />
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

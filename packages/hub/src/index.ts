@@ -16,3 +16,10 @@ export {
   autoReflectTopics,
   runConsolidation,
 } from "./cognitive.js";
+export {
+  loadRuntimeOverride,
+  sanitizedConfigView,
+  applyRuntimeConfig,
+  buildCognitiveStatus,
+  testCognitiveConnection,
+} from "./runtime-config.js";

@@ -34,10 +34,18 @@ export const auditActions: Record<string, string> = {
   "embedding/put": "更新检索向量",
   "session/report": "提交会话草稿",
   "inbox/adopt": "采纳草稿",
+  "asset/feedback": "提交效用反馈",
+  "evolution/auto-adopt": "自动采纳实证草稿",
+  "evolution/auto-archive": "自动归档陈旧草稿",
+  "evolution/auto-demote": "负反馈自动降级",
+  "evolution/auto-loadout": "自动工作记忆配装",
+  "evolution/auto-tag": "自动归类主题标签",
+  "evolution/auto-reflect": "自动蒸馏心智模型",
+  "cognitive/config-set": "更新自进化与模型配置",
 };
 
 export const auditTargets: Record<string, string> = {
-  asset: "资产", agent: "Agent", review: "审批单", team: "团队", user: "用户", "user-key": "用户密钥",
+  asset: "资产", agent: "Agent", review: "审批单", team: "团队", user: "用户", "user-key": "用户密钥", system: "系统",
 };
 
 export function auditWindow(since: string, until: string) {

@@ -14,6 +14,7 @@ import {
 import { createHubServer, SERVER_VERSION } from "./server.js";
 import { loadConfig } from "./config.js";
 import { backfillEmbeddings, runConsolidation } from "./cognitive.js";
+import { loadRuntimeOverride } from "./runtime-config.js";
 
 /** 发布目录与仓库同构（install.md §3）：panel 的构建产物在兄弟包 `packages/panel/dist`。 */
 const PANEL_DIR = fileURLToPath(new URL("../../panel/dist", import.meta.url));
@@ -73,6 +74,8 @@ async function bootstrap(argv: string[]): Promise<void> {
 async function serve(argv: string[]): Promise<void> {
   const config = mustConfig(argv);
   mkdirSync(config.dataDir, { recursive: true });
+  // 合并控制台热保存的运行时覆盖配置（<dataDir>/cognitive.runtime.json）
+  loadRuntimeOverride(config);
   const db = openDatabase({ file: join(config.dataDir, "knowledge.db") });
   // O-9：配置了 embedding 才建 vec0 索引；扩展加载失败时纯 FTS 降级启动（openDatabase 已尽力加载）
   if (config.embedding !== undefined && !ensureVec0(db, config.embedding.dims)) {
@@ -104,14 +107,16 @@ async function serve(argv: string[]): Promise<void> {
     const evo = config.evolution;
     const hours = Number(evo.every.slice(0, -1));
     evolutionTimer = setInterval(() => {
+      const liveEvo = config.evolution;
+      if (!liveEvo) return;
       try {
         const out = evolutionTick(db, {
-          adoptAfterHours: evo.adoptAfterHours,
-          archiveAfterDays: evo.archiveAfterDays,
-          autoLoadout: evo.autoLoadout,
-          autoBudgetChars: evo.autoBudgetChars,
-          autoInjectMax: evo.autoInjectMax,
-          autoCatalogMax: evo.autoCatalogMax,
+          adoptAfterHours: liveEvo.adoptAfterHours,
+          archiveAfterDays: liveEvo.archiveAfterDays,
+          autoLoadout: liveEvo.autoLoadout,
+          autoBudgetChars: liveEvo.autoBudgetChars,
+          autoInjectMax: liveEvo.autoInjectMax,
+          autoCatalogMax: liveEvo.autoCatalogMax,
         });
         process.stderr.write(JSON.stringify({ level: "info", msg: "evolution tick", ...out }) + "\n");
       } catch (err) {

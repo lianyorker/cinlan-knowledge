@@ -6,6 +6,7 @@ import {
   RelationIcon, RobotIcon, SearchIcon, SunnyIcon,
   TaskCheckedIcon, UsergroupIcon, ViewOrganizationIcon,
 } from "tdesign-icons-react";
+import { Sparkles } from "lucide-react";
 import { useApp, useNavigate } from "./context.js";
 import { menuFor, findMembership, roleLabel, type MenuItem } from "../lib/roles.js";
 import { ErrorBlock, UserMark, useOverlayFocus } from "./ui.js";
@@ -20,6 +21,7 @@ const ICONS: Record<MenuItem["path"], ReactElement> = {
   "/reviews": <TaskCheckedIcon />,
   "/usage": <ChartBarIcon />,
   "/audit": <HistoryIcon />,
+  "/evolution": <Sparkles size={16} strokeWidth={1.9} />,
   "/agents": <RobotIcon />,
   "/teams": <UsergroupIcon />,
   "/access": <KeyIcon />,

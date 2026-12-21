@@ -50,13 +50,15 @@ test("菜单：普通成员看不到用量与审计", () => {
   assert.ok(!names.includes("/audit"));
 });
 
-test("菜单：任一团队管理员能看到用量与审计，SA 永远能看到", () => {
+test("菜单：任一团队管理员能看到用量与审计，SA 永远能看到（含自进化与模型）", () => {
   assert.ok(menuFor(member).map((i) => i.path).includes("/usage"));
+  assert.ok(!menuFor(member).map((i) => i.path).includes("/evolution"));
   for (const path of ["/usage", "/audit"] as const) {
     assert.ok(menuFor(member, "ops").some((item) => item.path === path));
     assert.ok(!menuFor(member, "core").some((item) => item.path === path));
     assert.ok(menuFor(admin, null).some((item) => item.path === path));
   }
+  assert.ok(menuFor(admin, null).some((item) => item.path === "/evolution"));
   assert.ok(canSeeUsage(member, "ops"));
   assert.ok(!canSeeUsage(member, "core"));
   assert.ok(!canSeeAudit(member, "core"));
