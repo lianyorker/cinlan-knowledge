@@ -217,7 +217,7 @@ export function applyRuntimeConfig(
         if (!model) throw core.invalid("invalid argument", ["embedding.model is required for openai provider"]);
       }
       const kfile = keyPath(config.dataDir, "embedding");
-      let apiKeyFile = prev?.apiKeyFile;
+      let apiKeyFile = prev?.apiKeyFile ?? (existsSync(kfile) ? kfile : undefined);
       if (g.clear_api_key === true) {
         rmSync(kfile, { force: true });
         apiKeyFile = undefined;
@@ -587,7 +587,11 @@ export async function testCognitiveConnection(
     if (!url || !model) {
       return { ok: false, latency_ms: Date.now() - start, detail: "请填写 Embeddings Base URL 与模型名称" };
     }
-    const apiKey = body.api_key?.trim() || (config.embedding ? resolveSecret(config.embedding) : undefined);
+    const embKeyFile = keyPath(config.dataDir, "embedding");
+    const apiKey =
+      body.api_key?.trim() ||
+      (config.embedding ? resolveSecret(config.embedding) : undefined) ||
+      (existsSync(embKeyFile) ? resolveSecret({ apiKeyFile: embKeyFile }) : undefined);
     try {
       const res = await embedText(
         { dims, provider: "openai", url, model, timeoutMs: body.timeout_ms ?? 10000 },
