@@ -730,6 +730,12 @@ const buildStars = (count: number, coreSize: number, thickness: number) => {
 const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }): Controller | null => {
   const canvas = document.createElement("canvas");
   canvas.className = "binary-orbits__canvas";
+  canvas.style.position = "absolute";
+  canvas.style.inset = "0";
+  canvas.style.width = "100%";
+  canvas.style.height = "100%";
+  canvas.style.display = "block";
+  canvas.style.pointerEvents = "none";
   const gl = canvas.getContext("webgl2", {
     alpha: false,
     antialias: false,
@@ -1255,31 +1261,46 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
         scale: p.scale,
       });
     }
-    // 主题标签彼此微避让，同时温和避开附近星粒中心
-    for (let iter = 0; iter < 10; iter++) {
+    // 主题标签彼此完整防重叠避让（18 主题与 3D 侧视旋转后依然清晰不重叠），同时避开附近星粒中心
+    const labelW = width < 440 ? 86 : 114;
+    const labelH = width < 440 ? 22 : 25;
+    for (let iter = 0; iter < 18; iter++) {
+      let moved = false;
       for (let i = 0; i < projTopics.length; i++) {
         for (let j = i + 1; j < projTopics.length; j++) {
           const a = projTopics[i]!;
           const b = projTopics[j]!;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
-          if (Math.abs(dx) < 84 && Math.abs(dy) < 24) {
-            const signY = dy >= 0 ? 1 : -1;
-            const pushY = (24 - Math.abs(dy)) * 0.55;
-            a.y = clamp(a.y - signY * pushY, tPadY, Math.max(tPadY, height - tPadY));
-            b.y = clamp(b.y + signY * pushY, tPadY, Math.max(tPadY, height - tPadY));
+          const ox = labelW - Math.abs(dx);
+          const oy = labelH - Math.abs(dy);
+          if (ox > 0 && oy > 0) {
+            moved = true;
+            if (oy <= ox * 0.45) {
+              const sy = dy >= 0 ? 1 : -1;
+              const push = oy * 0.54 + 0.5;
+              a.y = clamp(a.y - sy * push, tPadY, Math.max(tPadY, height - tPadY));
+              b.y = clamp(b.y + sy * push, tPadY, Math.max(tPadY, height - tPadY));
+            } else {
+              const sx = dx >= 0 ? 1 : -1;
+              const push = ox * 0.35 + 0.5;
+              a.x = clamp(a.x - sx * push, tPadX, Math.max(tPadX, width - tPadX));
+              b.x = clamp(b.x + sx * push, tPadX, Math.max(tPadX, width - tPadX));
+            }
           }
         }
         const t = projTopics[i]!;
         for (const pn of projNodes) {
           const dx = t.x - pn.x;
           const dy = t.y - pn.y;
-          if (Math.abs(dx) < 42 && Math.abs(dy) < 18) {
+          if (Math.abs(dx) < 46 && Math.abs(dy) < 19) {
             const signY = dy >= 0 ? 1 : -1;
-            t.y = clamp(t.y + signY * (18 - Math.abs(dy) + 4), tPadY, Math.max(tPadY, height - tPadY));
+            t.y = clamp(t.y + signY * (19 - Math.abs(dy) + 3), tPadY, Math.max(tPadY, height - tPadY));
+            moved = true;
           }
         }
       }
+      if (!moved) break;
     }
     puffScreenAttr.needsUpdate = true;
     puffColorAttr.needsUpdate = true;
@@ -1640,7 +1661,7 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     roll = -6,
     scale = 1.05,
     centerX = 0.5,
-    centerY = 0.52,
+    centerY = 0.5,
     speed = 0.82,
     twinkle = 0.36,
     depth = 0.44,

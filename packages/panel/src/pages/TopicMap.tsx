@@ -603,7 +603,7 @@ function GalaxyViewport({
             roll={-6}
             scale={large ? 1.08 : 1.04}
             centerX={0.5}
-            centerY={0.52}
+            centerY={0.5}
             speed={0.78}
             twinkle={0.38}
             depth={0.46}
