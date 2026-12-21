@@ -244,7 +244,7 @@ test("/mcp is stateless: later requests resolve the same agent without re-auditi
   const { result } = await rpc("tools/list", {}, { headers: BOB });
   const names = (result["tools"] as { name: string }[]).map((t) => t.name).sort();
   assert.deepEqual(names, [
-    "knowledge_forget", "knowledge_history", "knowledge_open", "knowledge_restore", "knowledge_save",
+    "knowledge_feedback", "knowledge_forget", "knowledge_history", "knowledge_open", "knowledge_restore", "knowledge_save",
     "knowledge_search", "knowledge_session_report", "knowledge_share", "knowledge_status",
   ]);
 

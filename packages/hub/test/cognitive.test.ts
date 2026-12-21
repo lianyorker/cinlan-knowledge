@@ -1,0 +1,259 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import {
+  closeDatabase,
+  createUser,
+  createUserKey,
+  ensureVec0,
+  openDatabase,
+  vecAvailable,
+} from "@cinlan/knowledge-core";
+import type { Envelope } from "@cinlan/knowledge-sdk";
+import { createHubServer } from "../src/server.js";
+import { loadConfig, type HubConfig } from "../src/config.js";
+import {
+  computeLocalEmbedding,
+  embedQuerySafe,
+  runConsolidation,
+} from "../src/cognitive.js";
+
+function tempDir(): string {
+  return mkdtempSync(join(tmpdir(), "ck-cognitive-"));
+}
+
+function cleanup(dir: string): void {
+  for (let i = 0; i < 20; i++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      // retry on Windows handle release
+    }
+  }
+}
+
+function cosine(a: number[], b: number[]): number {
+  let dot = 0;
+  for (let i = 0; i < a.length; i++) dot += a[i]! * b[i]!;
+  return dot;
+}
+
+test("M2 local bilingual embedder aligns cross-lingual engineering concepts", () => {
+  const q = computeLocalEmbedding("如何回滚线上发版", 128);
+  const related = computeLocalEmbedding("Release 20261221 deploy and symlink rollback procedure", 128);
+  const unrelated = computeLocalEmbedding("PostgreSQL schema vacuum maintenance", 128);
+  assert.equal(q.length, 128);
+  assert.ok(cosine(q, related) > cosine(q, unrelated) + 0.15, `expected related > unrelated: ${cosine(q, related)} vs ${cosine(q, unrelated)}`);
+});
+
+test("M1 + M2 + M4 end-to-end on real Hub: auto-loadout on write, local semantic search RRF, feedback loop", async () => {
+  const dir = tempDir();
+  const db = openDatabase({ file: join(dir, "knowledge.db") });
+  const hasVec = vecAvailable(db);
+  if (hasVec) ensureVec0(db, 128);
+
+  const config: HubConfig = {
+    dataDir: dir,
+    listen: { host: "127.0.0.1", port: 0, allowedOrigins: [] },
+    limits: { maxBodyBytes: 4 * 1024 * 1024, maxContentBytes: 262144, maxFileBytes: 5242880 },
+    log: { level: "error" },
+    embedding: { dims: 128, provider: "local" },
+    evolution: { every: "6h", adoptAfterHours: 24, archiveAfterDays: 14, autoLoadout: true, autoBudgetChars: 4500 },
+    cognitive: { autoTag: true },
+  };
+
+  const sa = createUser(db, { name: "sa", display_name: "SA", is_system_admin: true });
+  const saKey = createUserKey(db, sa.id, "k").key;
+  const server = createHubServer({ db, config });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const api = async (action: string, body: unknown = {}): Promise<Record<string, unknown>> => {
+    const res = await fetch(`${base}/api/v1/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${saKey}` },
+      body: JSON.stringify(body),
+    });
+    const env = (await res.json()) as Envelope<Record<string, unknown>>;
+    assert.equal(env.code, 0, `${action}: ${JSON.stringify(env)}`);
+    return env.data;
+  };
+
+  try {
+    const team = (await api("team/create", { name: "cinlan", title: "Cinlan" }))["team"] as { id: string };
+    const agent = (await api("agent/ensure", { team_id: team.id, name: "windsurf", host: "windsurf" }))["agent"] as { id: string };
+
+    // 新建一条 core 记忆（英文正文）——无需手工绑定！
+    const created = (await api("asset/create", {
+      team_id: team.id,
+      type: "memory",
+      title: "Production symlink rollout guide",
+      content: "Switch current symlink to previous release folder for instant rollback.",
+      layer: "core",
+    }))["asset"] as { id: string };
+
+    // 1) M1 零手工绑定：创建后立刻自动出现在 Agent 的 loadout/resolve 中
+    const resolved = await api("loadout/resolve", { agent_id: agent.id });
+    assert.match(resolved["text"] as string, /Production symlink rollout guide/);
+    const loadout = (await api("loadout/get", { agent_id: agent.id }))["bindings"] as { asset_id: string; source: string }[];
+    assert.equal(loadout.find((b) => b.asset_id === created.id)?.source, "auto");
+
+    // 2) M2 服务端常驻语义检索：用纯中文查询命中纯英文资产（纯字面 FTS 绝不可能命中）
+    if (hasVec) {
+      // 等异步 post-write embed 完成（local < 5ms）
+      await new Promise((r) => setTimeout(r, 30));
+      const search = await api("asset/search", { team_id: team.id, query: "线上发版回滚步骤" });
+      const hits = search["hits"] as { asset_id: string }[];
+      assert.ok(hits.some((h) => h.asset_id === created.id), "server-side local semantic search must recall cross-lingual doc");
+    }
+
+    // 3) M3 无标签自动归类（heuristic）
+    const cons = await api("evolution/consolidate", { auto_tag: true, embed: true, auto_reflect: false });
+    const tagged = cons["tagged"] as { asset_id: string; tags: string[] }[];
+    assert.ok(tagged.some((t) => t.asset_id === created.id && t.tags.includes("deploy")), `expected deploy tag, got ${JSON.stringify(tagged)}`);
+
+    // 4) M4 效用反馈：helpful / wrong 都能记账并返回汇总
+    const fb = await api("asset/feedback", { asset_id: created.id, outcome: "helpful", note: "准确救命" });
+    assert.deepEqual(fb["summary"], { helpful: 1, outdated: 0, wrong: 0, net: 1 });
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});
+
+test("M3 Auto-Reflect synthesizes 5 topic atoms into a living core mental model via mocked LLM", async () => {
+  const dir = tempDir();
+  const db = openDatabase({ file: join(dir, "knowledge.db") });
+  const keyFile = join(dir, "llm.key");
+  writeFileSync(keyFile, "sk-test-key\n", "utf8");
+
+  const config: HubConfig = {
+    dataDir: dir,
+    listen: { host: "127.0.0.1", port: 0, allowedOrigins: [] },
+    limits: { maxBodyBytes: 4 * 1024 * 1024, maxContentBytes: 262144, maxFileBytes: 5242880 },
+    log: { level: "error" },
+    evolution: { every: "6h", adoptAfterHours: 24, archiveAfterDays: 14, autoLoadout: true },
+    cognitive: {
+      autoTag: true,
+      autoReflect: true,
+      minAtomsPerTopic: 5,
+      llm: { url: "http://127.0.0.1:9999/v1", model: "mock-flash", apiKeyFile: keyFile },
+    },
+  };
+
+  try {
+    const sa = createUser(db, { name: "sa", display_name: "SA", is_system_admin: true });
+    const team = (await import("@cinlan/knowledge-core")).createTeam(db, sa, { name: "cinlan", title: "Cinlan" });
+    const core = await import("@cinlan/knowledge-core");
+    const principal = { user: { id: sa.id } };
+
+    for (let i = 1; i <= 5; i++) {
+      core.createAsset(db, principal, team.id, {
+        type: "memory",
+        title: `部署经验 ${i}`,
+        content: `经验 ${i}：使用 symlink 原子切换，验证 healthz。`,
+        tags: ["deploy"],
+        layer: "atom",
+      });
+    }
+
+    let llmCalls = 0;
+    const mockFetch: typeof fetch = async (_url, init) => {
+      llmCalls++;
+      assert.equal((init?.headers as Record<string, string>)["authorization"], "Bearer sk-test-key");
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  summary: "星澜发布与回滚统一规范",
+                  content: "# 发布规范\n\n1. 构建并跑全测\n2. symlink 原子切版本\n3. 实证复验 healthz。",
+                  contradictions: [],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const res = await runConsolidation(db, config, sa, { embed: false, autoTag: false, autoReflect: true, fetchImpl: mockFetch });
+    assert.equal(llmCalls, 1);
+    assert.equal(res.errors.length, 0);
+    assert.equal(res.reflected.length, 1);
+    assert.equal(res.reflected[0]!.action, "created");
+    assert.equal(res.reflected[0]!.topic, "deploy");
+    assert.ok(res.reflected[0]!.asset_id);
+
+    const created = core.reloadAsset(db, res.reflected[0]!.asset_id!);
+    assert.equal(created.layer, "core");
+    assert.equal(created.visibility, "private");
+    assert.ok(created.tags.includes("mental-model"));
+
+    // 再次运行（没有新碎片）→ 幂等跳过，不重复调 LLM
+    const res2 = await runConsolidation(db, config, sa, { embed: false, autoTag: false, autoReflect: true, fetchImpl: mockFetch });
+    assert.equal(llmCalls, 1);
+    assert.equal(res2.reflected.length, 0);
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});
+
+test("M2 embedQuerySafe degrades gracefully to undefined when remote OpenAI endpoint fails", async () => {
+  const dir = tempDir();
+  const db = openDatabase({ file: join(dir, "knowledge.db") });
+  if (vecAvailable(db)) ensureVec0(db, 4);
+  try {
+    const brokenFetch: typeof fetch = async () => new Response("upstream down", { status: 502 });
+    const vec = await embedQuerySafe(
+      db,
+      { dims: 4, provider: "openai", url: "http://127.0.0.1:9999/v1", model: "text-embedding-3-small" },
+      "query",
+      brokenFetch,
+    );
+    assert.equal(vec, undefined);
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});
+
+test("config loader validates evolution v2, embedding provider, and cognitive sections", () => {
+  const dir = tempDir();
+  try {
+    const file = join(dir, "ok.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        dataDir: join(dir, "data"),
+        embedding: { dims: 256, provider: "local" },
+        evolution: { every: "6h", adopt_after_hours: 24, archive_after_days: 14, auto_loadout: true, auto_budget_chars: 4800 },
+        cognitive: {
+          every: "12h",
+          auto_tag: true,
+          auto_reflect: true,
+          min_atoms_per_topic: 5,
+          llm: { url: "http://127.0.0.1:8080/v1", model: "deepseek-v4.1-flash", apiKeyFile: "/tmp/k" },
+        },
+      }),
+      "utf8",
+    );
+    const out = loadConfig(file);
+    assert.deepEqual(out.problems, []);
+    assert.equal(out.config?.embedding?.provider, "local");
+    assert.equal(out.config?.evolution?.autoLoadout, true);
+    assert.equal(out.config?.evolution?.autoBudgetChars, 4800);
+    assert.equal(out.config?.cognitive?.autoTag, true);
+    assert.equal(out.config?.cognitive?.llm?.model, "deepseek-v4.1-flash");
+  } finally {
+    cleanup(dir);
+  }
+});

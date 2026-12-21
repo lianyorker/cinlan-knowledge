@@ -114,6 +114,16 @@ export function StarDetail({ asset, preview, open, close }: { asset: Asset; prev
   const { call } = useApp();
   const body = useAsync((signal) => call("asset/get", { asset_id: asset.id }, { signal }), [asset.id, asset.current_version]);
   const delivery = deliveryStatus(preview.receipt, asset);
+  const [fbState, setFbState] = useState<{ busy: boolean; sent?: "helpful" | "outdated" | "wrong"; error?: string }>({ busy: false });
+  const sendFeedback = async (outcome: "helpful" | "outdated" | "wrong") => {
+    setFbState({ busy: true });
+    try {
+      await call("asset/feedback", { asset_id: asset.id, outcome });
+      setFbState({ busy: false, sent: outcome });
+    } catch (err) {
+      setFbState({ busy: false, error: err instanceof Error ? err.message : "反馈失败" });
+    }
+  };
   return <section className="sp-card sp-star-detail">
     <header><small>{assetTypeLabel(asset.type)} · {visibilityLabel(asset.visibility)} · v{asset.current_version}</small>
       <button className="sp-icon" aria-label="关闭知识摘要" onClick={close}><X /></button></header>
@@ -124,6 +134,14 @@ export function StarDetail({ asset, preview, open, close }: { asset: Asset; prev
       {asset.source.host && ` · ${asset.source.host}`} · {formatTime(asset.updated_at)}</small>
     {asset.source.origin === "capture" && <small>原始记录 · {asset.source.session_ids?.length ?? (asset.source.session_id ? 1 : 0)} 个已标识会话</small>}
     {preview.agent && <div className="sp-receipt"><b>{preview.agent.name}</b> · {delivery.detail}</div>}
+    <div className="sp-fb-row" role="group" aria-label="效用反馈">
+      <span>效用反馈</span>
+      <button className="sp-fb-btn" data-active={fbState.sent === "helpful"} disabled={fbState.busy} onClick={() => void sendFeedback("helpful")}>有用</button>
+      <button className="sp-fb-btn" data-active={fbState.sent === "outdated"} disabled={fbState.busy} onClick={() => void sendFeedback("outdated")}>过时</button>
+      <button className="sp-fb-btn" data-active={fbState.sent === "wrong"} disabled={fbState.busy} onClick={() => void sendFeedback("wrong")}>有误</button>
+      {fbState.sent && <small className="sp-fb-ok">已记入自进化权重</small>}
+      {fbState.error && <small className="sp-fb-err">{fbState.error}</small>}
+    </div>
     <footer><button className="sp-link" onClick={() => preview.open(asset.id)}>检查配装</button>
       <button className="sp-primary" onClick={open}>查看与编辑 <ArrowRight /></button></footer>
   </section>;

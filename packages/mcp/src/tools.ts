@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Asset, AssetHit, AssetVersion, MemoryLayer, ResolveItem, Review } from "@cinlan/knowledge-sdk";
 import type {
+  FeedbackResult,
   McpContext,
   OpenResult,
   SaveResult,
@@ -34,6 +35,8 @@ const TOOL_DESCRIPTIONS = {
     "自检：hub 连通性、当前用户 / 团队 / Agent / 宿主、配装摘要与来源回执（ID、版本、投递方式）、待我处理的审批。hub 不可达或 key 失效时也照常返回原因。reload=true 时另带完整配装文本。",
   knowledge_session_report:
     "把本轮对话里有沉淀价值的内容报给知识库（自动沉淀）。候选须独立成句、脱离对话也能看懂；落为仅自己可见的草稿，在面板收件箱采纳后才进入检索。单次最多 5 条。",
+  knowledge_feedback:
+    "对一条可读记忆给出效用反馈（helpful 有用 / outdated 已过时 / wrong 有误），驱动自进化工作记忆自动加权或降权淘汰。",
 } as const;
 
 export interface ToolDeps {
@@ -435,4 +438,36 @@ export const sessionReportTool = {
   },
 };
 
-export const TOOLS = [searchTool, openTool, historyTool, saveTool, forgetTool, restoreTool, shareTool, statusTool, sessionReportTool] as const;
+export const feedbackTool = {
+  name: "knowledge_feedback",
+  description: TOOL_DESCRIPTIONS.knowledge_feedback,
+  inputSchema: z.object({
+    id: assetId,
+    outcome: z.enum(["helpful", "outdated", "wrong"]).describe("效用判定：helpful（有帮助）/ outdated（已过时）/ wrong（事实有误）"),
+    note: z.string().max(500).optional().describe("简短原因（可选）"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: { id: string; outcome: "helpful" | "outdated" | "wrong"; note?: string },
+  ): Promise<FeedbackResult> {
+    const body: Record<string, unknown> = { asset_id: input.id, outcome: input.outcome };
+    if (input.note !== undefined) body["note"] = input.note;
+    const out = await call(deps, "asset/feedback", body);
+    const fb = out["feedback"] as { id: string; asset_id: string; outcome: "helpful" | "outdated" | "wrong" };
+    const summary = out["summary"] as FeedbackResult["summary"];
+    return { id: fb.id, asset_id: fb.asset_id, outcome: fb.outcome, summary };
+  },
+};
+
+export const TOOLS = [
+  searchTool,
+  openTool,
+  historyTool,
+  saveTool,
+  forgetTool,
+  restoreTool,
+  shareTool,
+  statusTool,
+  sessionReportTool,
+  feedbackTool,
+] as const;

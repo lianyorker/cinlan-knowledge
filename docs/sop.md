@@ -188,6 +188,39 @@ ck rpc team-member/add '{"team":"cinlan","user":"ly","role":"member"}'
 - 升级：先备份 → 解新 release → 翻 `current` → restart（迁移在启动时执行，失败则拒绝启动并保持原库不动）；`ck` 版本随 hub 走，升级后让成员重跑一次 `npm i -g http://<hub>/dl/ck.tgz`；跑 [install.md](install.md) §7。
 - 回滚：翻回 symlink；若迁移已执行，用升级前的备份恢复。旧 `ck` 连新 hub 仍可用（`/api/v1` 只做加法）。
 
+### B.9 自进化与认知睡眠整理 SOP（Evolution v1 / v2）
+
+让记忆中枢在不依赖人工逐条审收件箱与手工绑定的情况下自我迭代，同时守住「不静默改写团队共识」的治理红线：
+
+1. **草稿自愈（`evolution/tick`）**：
+   - 带实证标记（正文含「实证」或 `evidence`）且无同名捕获冲突的私有草稿，满 `adopt_after_hours`（默认 24h）自动 `draft → active`（保持 `private`，共享仍走审批门）。
+   - 无实证且满 `archive_after_days`（默认 14d）的陈旧草稿自动归档，防止收件箱淤积。
+   - 存在同名捕获冲突的草稿永不静默采纳，留待人工在 `/panel/inbox` 裁决。
+2. **零手工工作记忆调度（M1 `auto_loadout: true`）**：
+   - 按 `computeSalience`（层级权 × ACT-R 遗忘曲线 × 30 天赫布使用强化 × 跨会话 `proof_count` × 效用反馈）自动维护每个活跃非模板 Agent 的 `source = 'auto'` 槽位：高显著 `core` / `profile` / `skill` / 热 `atom` 进 `<core>`（`inject`，受 `auto_budget_chars` 封顶），其余活跃记忆进 `<catalog>`（`tool`）。
+   - **保护边界**：用户手工绑定（`source = 'manual'`）与团队模板（`source = 'template'`）永久不动；模板 Agent（`is_template = 1`）不参与自动调度。
+   - 写后即刷新：`asset/create`、`asset/update`、`inbox/adopt`、`asset/feedback`、`agent/ensure` 提交后自动增量重排，无需等定时周期。
+3. **常驻语义向量脑（M2 `embedding.provider`）**：
+   - 配置 `embedding: { dims: 256, provider: "local" }`（零外部依赖中英双语概念哈希向量）或 `provider: "openai"`（OpenAI 兼容 `/embeddings` 端点，密钥只走 `apiKeyEnv` / `0600` `apiKeyFile`）。
+   - 写后异步回填向量；`asset/search`（含 `/mcp` 与 `/panel/search`）在未传 `query_embedding` 时服务端自动向量化并做 FTS5 + `sqlite-vec` 双路 RRF，端点异常时优雅降级纯 FTS。
+4. **睡眠整理（M3 `evolution/consolidate`）**：
+   - SA 可手动触发或按 `cognitive.every`（如 `12h`）定时执行三步：`auto_tag`（为无标签记忆收敛到团队既有主题，消灭「未分类」）→ `auto_reflect`（把同主题 ≥ `min_atoms_per_topic` 条碎片 `atom` 蒸馏为常青 `core` 心智模型，私有直落、已共享资产走 `updateThroughGate` 审批门）→ 增量 `embed` 回填。
+5. **效用反馈闭环（M4 `asset/feedback` / `knowledge_feedback`）**：
+   - 用户在面板星图抽屉或 Agent 在会话中标记 `helpful` / `outdated` / `wrong`；连续收到负反馈（`outdated + wrong ≥ 2` 且净负）时，立即移出自动工作记忆槽位，私有资产自动标 `deprecated` 并记 `evolution/auto-demote` 审计（团队共享资产不静默改状态）。
+6. **智能基准回归（SLO 门禁）**：
+   - 每次改动检索、显著性或自进化逻辑后执行 `pnpm eval:memory`（`scripts/eval-memory.mjs`），核对四项 SLO：跨语言混合召回 `Recall@5 ≥ 85%`、自动配装不变量 `5/5`、负反馈与治理保护 `3/3`、生命周期收敛与零未分类 `5/5`。
+
+### B.10 生产排障 Runbook（203.0.113.10）
+
+- **权威路径**：`/opt/software/cinlan-knowledge/{releases/<tag>, current, data, knowledge.config.json}`；systemd 单元 `cinlan-knowledge`（用户 `cinlanknow`，`ProtectSystem=strict`，可写目录仅 `/opt/software/cinlan-knowledge/data`）。
+- **SSH 通道**：日常用 `ssh prod-hub-direct`（端口 `22022`，密钥 `~/.ssh/id_ed25519_ops`），备路 `ssh prod-hub`（经 `198.51.100.20` 跳板）；**严禁在 165 上执行 `firewall-cmd --reload` 或重启 firewalld**（已知 Python bug 会导致断网）。
+- **发版四步**：① 本地 `pnpm -r build && pnpm typecheck && pnpm test && pnpm e2e && pnpm e2e:panel && pnpm eval:memory` 全绿并 push；② 打包 release tarball（含 `packages/*/lib`、`packages/panel/dist`、`dist/ck.tgz`）上传 `/opt/software/cinlan-knowledge/releases/<tag>`；③ 原子翻 `current` symlink 并 `systemctl restart cinlan-knowledge`；④ 跑全量外部 HTTPS + `/mcp` + `/panel/` + `/dl/ck.tgz` + `evolution/tick` 实证复验，通过后再写回团队记忆。
+- **常见线上告警速查**：
+  - `502 / 520`：先查 `systemctl status cinlan-knowledge` 与 `journalctl -u cinlan-knowledge -n 80 --no-pager`；再测 `curl -fsS http://127.0.0.1:8424/healthz` 区分本机进程与 Cloudflare 回源。
+  - `403 error 1010`（脚本调用 `https://memory.example.com`）：Cloudflare 拦截非浏览器默认 UA，请求须带标准浏览器 `User-Agent`。
+  - 向量检索降级：`journalctl` 出现 `sqlite-vec unavailable` 时检查 Node 版本（须 `/opt/software/node-v24.9.0-linux-x64/bin/node`）与 `node_modules/sqlite-vec*` 预编译二进制。
+  - 认知 LLM 整理报错：检查密钥文件权限（须 `cinlanknow` 可读且 `0600`）及本机 `http://127.0.0.1:8080/health`（`sub2api`）。
+
 ## C. 进度看板
 
 每完成一步由当次会话勾掉并标日期；语义冲突的拍板同步登记到 [decisions.md](decisions.md) §5。
@@ -244,11 +277,11 @@ ck rpc team-member/add '{"team":"cinlan","user":"ly","role":"member"}'
 
 ### P5（优化与深化——部署驱动迭代，非排期）
 
-- [ ] 收件箱徽标：panel 顶栏显示草稿数；hub `usage/summary` / `system/stats` 加草稿计数；`ck doctor` cache 通报带草稿数（零成本，一行 SQL） —— **2026-11-16 已落地**：Shell 顶栏邮件图标 + 红色徽标（`asset/list status=draft`，仅当前团队、仅自己的草稿；无草稿不显示）；live 实测：落草稿后徽标「1」出现、收件箱行可见
-- [ ] 备份自动化：hub config 加 `backup.interval`（`every: 24h` 格式），`setInterval` 触发；panel 显示最近备份时间 —— **2026-11-16 已落地**：config `backup: { every: "24h" }`（校验 Nh 格式 1..8760 小时）；`serve` 时 `setInterval` 触发 `backupTo`（落 `<dataDir>/backups/`，文件名含时间戳）；shutdown 清理定时器。`p3.test.ts` 加 config 校验 6 例，hub 65→66 绿
+- [x] 收件箱徽标：panel 顶栏显示草稿数；hub `usage/summary` / `system/stats` 加草稿计数；`ck doctor` cache 通报带草稿数（零成本，一行 SQL） —— **2026-11-16 已落地**：Shell 顶栏邮件图标 + 红色徽标（`asset/list status=draft`，仅当前团队、仅自己的草稿；无草稿不显示）；live 实测：落草稿后徽标「1」出现、收件箱行可见
+- [x] 备份自动化：hub config 加 `backup.interval`（`every: 24h` 格式），`setInterval` 触发；panel 显示最近备份时间 —— **2026-11-16 已落地**：config `backup: { every: "24h" }`（校验 Nh 格式 1..8760 小时）；`serve` 时 `setInterval` 触发 `backupTo`（落 `<dataDir>/backups/`，文件名含时间戳）；shutdown 清理定时器。`p3.test.ts` 加 config 校验 6 例，hub 65→66 绿
 - [x] e2e-gate 断言扩到 25：受限资产 ACL 流转、多 Agent 共享 skill 目录、预算降级行为 —— 2026-11-17 完成：E.1–E.10（受限资产 ACL restricted 直通、PII 预检创建警告不拦截、版本回滚走 Popconfirm 确认后 v3 出现、收件箱徽标、草稿丢弃、团队策略切 off、Agent 归档、Wiki 类型创建+检索、多 Agent 共享 skill、预算降级目录行），合计 25 断言连续两轮 ALL PASS。修复了 E 段初版的三类脚本缺陷：Popconfirm 包裹的按钮（回滚/丢弃/归档）需点确认层、`pickOption`/徽标断言对异步加载零等待（加轮询）、E.6 误用 SEL_SHARE（「共享」section 只在资产抽屉，改为按「审批策略」字段定位）。顺带发现并记档一个面板数据缺陷（见下）。E.1–E.3、E.6–E.7 由 11:14 的 build 产物实测；e2e-loadout 10/10、e2e-panel 10/10、全仓单测（panel 41 / core 61 / mcp 19 / hub 66 / cli 244）同日复跑全绿
-- [ ] Agent 健康检查：`usage/summary` 加 `agents_stale_30d`；`/agents` 列表加「超过 30 天未见」标记 —— **2026-11-16 已落地**：`usage/summary` 加 `agents_stale`（窗口内零用量的活跃 Agent，含 `agent_id` / `name` / `host` / `owner_user_id` / `last_seen_at`——`last_seen_at` 为 `null` 表示从未出现）；`usage-summary` fixture 补 `agents_stale`（含一条 `last_seen_at: null` 的 Agent）；`usage.test.ts` 加零用量 Agent 进 stale 的断言。hub 65→66 绿。**已知坑记档**：contract 测试的 `diff` 把「空数组」当问题报（`g.length === 0` 时无条件推入 problems）——已修（`exact = true` 时才验证数组形状，空数组是合法值）
-- [ ] reflect 批处理：`ck reflect --team <slug>` 对团队全部活跃资产跑一遍（按草稿数排序），产出批量提议 —— **2026-11-16 已落地**：`runReflectTeam`（cli/src/reflect.ts）——拉团队全部活跃资产 + 全部草稿，按「有草稿关联的资产优先」排序（草稿多的先跑），逐条跑单资产 reflect（顺序执行，单条失败不拦后续）；`ck reflect --team <slug> --limit <n> [--dry-run]` 批处理模式（`--asset` 单资产模式保留）。USAGE 已更新。测试：`reflect.test.ts` +2 例（批处理排序与失败不拦后续、空团队返回 ok），cli 242→244 绿
+- [x] Agent 健康检查：`usage/summary` 加 `agents_stale_30d`；`/agents` 列表加「超过 30 天未见」标记 —— **2026-11-16 已落地**：`usage/summary` 加 `agents_stale`（窗口内零用量的活跃 Agent，含 `agent_id` / `name` / `host` / `owner_user_id` / `last_seen_at`——`last_seen_at` 为 `null` 表示从未出现）；`usage-summary` fixture 补 `agents_stale`（含一条 `last_seen_at: null` 的 Agent）；`usage.test.ts` 加零用量 Agent 进 stale 的断言。hub 65→66 绿。**已知坑记档**：contract 测试的 `diff` 把「空数组」当问题报（`g.length === 0` 时无条件推入 problems）——已修（`exact = true` 时才验证数组形状，空数组是合法值）
+- [x] reflect 批处理：`ck reflect --team <slug>` 对团队全部活跃资产跑一遍（按草稿数排序），产出批量提议 —— **2026-11-16 已落地**：`runReflectTeam`（cli/src/reflect.ts）——拉团队全部活跃资产 + 全部草稿，按「有草稿关联的资产优先」排序（草稿多的先跑），逐条跑单资产 reflect（顺序执行，单条失败不拦后续）；`ck reflect --team <slug> --limit <n> [--dry-run]` 批处理模式（`--asset` 单资产模式保留）。USAGE 已更新。测试：`reflect.test.ts` +2 例（批处理排序与失败不拦后续、空团队返回 ok），cli 242→244 绿
 - [ ] 多 hub 联邦：`ck federation sync --from <url>`——跨 hub 资产同步（对方公开资产落入本 hub draft 区，人审采纳）
 - [ ] 宿主扩容：Cursor / CodeBuddy / WorkBuddy / Pi / OpenClaw 按 hosts.md §7 六问逐个 spike
 - [ ] 审批相似度预检：共享提交时用现有 FTS 检索做相似度检测，附「与现有资产的重合度」参考
@@ -259,3 +292,10 @@ ck rpc team-member/add '{"team":"cinlan","user":"ly","role":"member"}'
 - [ ] Knowledge Workshop（腾讯六玩法里唯一未取的）—— 2026-11-16 归并：与 247 是一块（`/workshop` 即 wiki / codegraph 的玩法页，architecture.md §8 定位），规格见 [p4-workshop.md](p4-workshop.md) §2.3——放行类型后 `/assets?types=wiki` 即现成列表，独立玩法页等真实使用暴露出目录树/可视化刚需再立项
 - [ ] 接企业前重审企业级能力：SSO / OIDC、多实例与 HA、task 域 / 实例配额、Python / Java SDK —— **待拍**（现为刻意不做，见 [blueprint.md](blueprint.md) §7 与 [comparison.md](comparison.md)「P3 之后还剩什么」）
 - [x] 深层记忆智能（v2 级，可先研究）：observations 式信念聚合、reflect、mental models / pages、矛盾消解与时效失效 —— 开工前按 A.0「超出文档先分析」补规格 —— 2026-11-16 研究完成：[deep-memory.md](deep-memory.md)。对照 Hindsight（arXiv:2512.12818）逐概念映射后的结论：**时效失效已全有**（expires_at + 状态机 + B.6，本子项关闭）；**pages 形态已对齐**（core 层常驻注入 + update 审批，且有第三方"pages-over-facts"独立印证）；v2 真实工程量只有两条——reflect 提议回路（输出走现有 update 审批，人裁决）与 evidence trail（挂 O-7）——全部依赖 O-7 通道拍板；另有一个零依赖小件 PII/secrets 规则预检可提前立项。graph 臂、bank 隔离、cross-encoder、decision model 维持不取。范围确认见该文 §4 —— **同日拍板（LY 按 O-43 授权）+ 零依赖小件已落地**：范围确认只做 reflect 回路 + evidence trail + PII 预检；**`core/src/pii.ts`**（形状正则七条：openai/anthropic/aws/google/github token、长 Bearer、私网 IP、email——刻意只收「出现即几乎必然是凭据」的形状，电话/身份证歧义太大不收），hub 三入口（create 正文扫 / set-visibility 仅提升时扫 / session/report 每条候选扫），响应 `warnings.pii` 空时键不出现、审计 detail 记 kind 不记正文；**警告不拦截**（裁决权留人审）。hub `pii.test.ts` 4 例，hub 59→63 绿、全仓 + e2e 三件套全过。v2 主体（reflect 回路 + evidence trail）待 O-7 通道在实机稳定后开工 —— **同日 reflect 回路已落地并实机验证**：`ck reflect --asset <id> --url <llm-base> --model <m> [--dry-run]`（cli/src/reflect.ts，v2 主线 deep-memory.md §3.1）——读目标资产+同团队最近 20 条沉淀草稿 → 交给 LLM（客户端调用，hub 零 LLM）→ 产出三类提议（资产更新 → `asset/update` 走 review 门；新 atom → `session/report` 落草稿；矛盾提示仅输出）→ **模型永不全权直写团队上下文**。USAGE 已加、env 兜底 `CK_LLM_URL/CK_LLM_MODEL/CK_LLM_KEY`。**实机**（magpie `cinlan-buddy/glm-5.3-flash`，`%TEMP%\ck-reflect-live.mjs`）6 项全绿：LLM 正确读了 2 条草稿、产出 1 条资产更新（把草稿的升级阈值合并进约定、明确排除时效暗号）+ 1 条新 atom（暗号标注有效期）+ 1 条矛盾提示（现有约定缺时间阈值 vs 草稿提出十分钟）。测试：`cli/test/reflect.test.ts` 5 例（prompt 组装 / JSON 解析容错 / 完整回路 dry+submit / LLM 失败不崩），cli 237→242 绿。**已知坑记档**：node ESM 里 `require` 是 undefined（`oneShotFetch` 用 `node:http.request` 绕过 undici 连接池挂住进程）；测试里的 `fetchImpl` 注入是根本修复。剩余：evidence trail（草稿合并计数）与批处理触发 —— **同日 evidence trail 已落地**：`session/report` 收到重复标题的候选不再重复创建，合并进已有草稿——`source` JSON 累积 `session_ids`（去重）与 `proof_count`（信念强度）；仅合并 owner 自己的草稿（他人同标题不误合）。sdk `AssetSource` 加 `session_ids?` / `proof_count?`。首次创建的响应也带 `proof_count: 1` + `session_ids: [sessionId]`（fixture 已同步）。验证：hub `pii.test.ts` +1 例（三 session 两 title：proof_count 1→2→3、session_ids 去重、跨 owner 不合并），hub 63→64 绿；session-report fixture 同步。**v2 三条主线全部完成（reflect 回路 + evidence trail + PII 预检）**。剩余：批处理触发（等真实使用有需求再加）。全仓 panel 41 / core 61 / mcp 19 / hub 64 / cli 242 + e2e 三件套全绿
+
+### P6（2026-12-21：外部 AGI 自进化引擎 v1/v2 + 记忆宇宙星图 v2 + 165 生产闭环）
+
+- [x] 宿主扩容：`agents/windsurf` 接入声明与模板 —— 2026-12 已落地，`build-hosts.mjs` 已同步（ready 宿主机群含 `cinlan-harness`, `claude-code`, `codex`, `dsh`, `gemini-cli`, `hermes`, `opencode`, `windsurf`）。
+- [x] 自进化闭环 v1（`evolution/tick` + `config.evolution` 定时自愈）—— 2026-12-21 提交（`b9c9440`）并部署 165 `releases/20261221-1` 实证闭环。
+- [x] 面板代码拆分 + 记忆宇宙星图 v2（真 3D 莫比乌斯环 × 主题星云 × 认知层级映射 × 跨主题神经突触）—— 2026-12-21：`packages/panel/src/lib/nebula.ts` + `TopicMap.tsx` + `Space.tsx` + `space.css` 重构；320–1920 全宽零溢出、`elementFromPoint` 命中全绿、暗色/移动端截图肉眼验收通过。
+- [x] 外部 AGI 记忆引擎 v2（M1 零手工自动工作记忆调度 + M2 服务端常驻语义检索 + M3 睡眠整理自动归类与 Auto-Reflect + M4 效用反馈闭环与智能基准评测）—— 2026-12-21：migration `0003`（`asset_feedback`）、`core/src/{feedback,evolution}.ts`、`hub/src/cognitive.ts`、`asset/feedback` + `evolution/consolidate` RPC、MCP `knowledge_feedback`（10 工具）、面板 `自动` 绑定徽标与星图抽屉效用反馈按钮、`scripts/eval-memory.mjs` 四项 SLO 评测基准全部落地并通过全仓测试与实机部署。

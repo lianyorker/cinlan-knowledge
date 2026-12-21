@@ -17,6 +17,7 @@ export type AclSubjectType = "user" | "role" | "agent";
 export type AclPermission = "read" | "manage";
 export type UsageKind = "injected" | "opened";
 export type AssetOrigin = "tool" | "panel" | "import" | "capture";
+export type FeedbackOutcome = "helpful" | "outdated" | "wrong";
 
 export interface User {
   id: Id;
@@ -139,9 +140,26 @@ export interface LoadoutBinding {
   priority: number;
   injection_mode: InjectionMode;
   pin_version: number | null;
-  source: "manual" | "template";
+  source: "manual" | "template" | "auto";
   bound_by: Id;
   created_at: string;
+}
+
+export interface AssetFeedback {
+  id: Id;
+  asset_id: Id;
+  user_id: Id;
+  agent_id: Id | null;
+  outcome: FeedbackOutcome;
+  note: string;
+  created_at: string;
+}
+
+export interface FeedbackSummary {
+  helpful: number;
+  outdated: number;
+  wrong: number;
+  net: number;
 }
 
 export interface Review {

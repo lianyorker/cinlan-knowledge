@@ -105,6 +105,14 @@ export interface SessionReportResult {
   drafts: { id: string; title: string; visibility: string; status: string }[];
 }
 
+/** knowledge_feedback：效用反馈回执（M4）。 */
+export interface FeedbackResult {
+  id: string;
+  asset_id: string;
+  outcome: "helpful" | "outdated" | "wrong";
+  summary: { helpful: number; outdated: number; wrong: number; net: number };
+}
+
 export interface StatusResult {
   hub: { ok: boolean; server_version?: string; error?: string };
   user: { id: string; name: string; display_name: string } | null;

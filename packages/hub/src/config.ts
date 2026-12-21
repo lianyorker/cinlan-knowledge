@@ -3,6 +3,50 @@ import { isAbsolute, resolve } from "node:path";
 import type { RateLimit } from "./ratelimit.js";
 
 /** install.md §1 的配置形状。校验失败一次性列出全部问题，不猜默认值。 */
+export interface EmbeddingConfig {
+  dims: number;
+  /** M2：缺省 = 外置 worker 模式；"local" = 零依赖中英语义哈希向量；"openai" = OpenAI 兼容 /embeddings 端点。 */
+  provider?: "local" | "openai";
+  url?: string;
+  model?: string;
+  /** API Key 只从环境变量或 0600 密钥文件读，不落明文到配置文件。 */
+  apiKeyEnv?: string;
+  apiKeyFile?: string;
+  timeoutMs?: number;
+}
+
+export interface EvolutionConfig {
+  every: string;
+  adoptAfterHours: number;
+  archiveAfterDays: number;
+  /** M1：是否启用自动工作记忆配装调度（零手工绑定）。缺省 false 保持历史契约兼容。 */
+  autoLoadout?: boolean;
+  autoBudgetChars?: number;
+  autoInjectMax?: number;
+  autoCatalogMax?: number;
+}
+
+export interface CognitiveLlmConfig {
+  url: string;
+  model: string;
+  /** API Key 只从环境变量或 0600 密钥文件读，不落明文到配置文件。 */
+  apiKeyEnv?: string;
+  apiKeyFile?: string;
+  timeoutMs?: number;
+}
+
+export interface CognitiveConfig {
+  /** 定时睡眠整理间隔（如 "12h"）；省略则只由 SA 手动调用 evolution/consolidate 触发。 */
+  every?: string;
+  /** 自动为无标签活跃记忆归类主题标签。 */
+  autoTag?: boolean;
+  /** 按主题把碎片 atom 定期巩固为 core 心智模型（需配置 llm）。 */
+  autoReflect?: boolean;
+  /** 单主题触发自动巩固所需的最少 active atom 条数，默认 5。 */
+  minAtomsPerTopic?: number;
+  llm?: CognitiveLlmConfig;
+}
+
 export interface HubConfig {
   dataDir: string;
   listen: { host: string; port: number; allowedOrigins: string[] };
@@ -14,15 +58,14 @@ export interface HubConfig {
     rateLimit?: RateLimit;
   };
   log: { level: "debug" | "info" | "warn" | "error" };
-  /** P3（O-9）：向量检索（sqlite-vec）。缺省 = 不启用（纯 FTS，历史行为）。
-   *  dims 是 vec0 索引的固定维度，须与回填模型一致；换不同维度的模型需重建索引全量重算。 */
-  embedding?: { dims: number };
-  /** P5（optimization-analysis §1.4）：自动备份。interval 格式 `every: 24h`（小时为单位）；
-   *  不写则不自动备份（历史行为）。备份落 `<dataDir>/backups/`。 */
+  /** P3（O-9）+ M2：向量检索（sqlite-vec）与服务端常驻向量化。 */
+  embedding?: EmbeddingConfig;
+  /** P5（optimization-analysis §1.4）：自动备份。interval 格式 `every: 24h`（小时为单位）。 */
   backup?: { every: string };
-  /** 自进化闭环（v1）：定时自动采纳带实证的草稿 + 归档无实证的陈旧草稿。
-   *  every 格式 `Nh`（小时）；不写则不自动跑（历史行为）。 */
-  evolution?: { every: string; adoptAfterHours: number; archiveAfterDays: number };
+  /** 自进化闭环（v1/v2）：草稿自愈 + 负反馈降权 + M1 自动工作记忆调度。 */
+  evolution?: EvolutionConfig;
+  /** M3：认知睡眠整理（自动归类标签 + Auto-Reflect 心智模型巩固）。 */
+  cognitive?: CognitiveConfig;
 }
 
 export interface ConfigLoadResult {
@@ -31,6 +74,35 @@ export interface ConfigLoadResult {
 }
 
 const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
+const EMBEDDING_PROVIDERS = ["local", "openai"] as const;
+
+function parseEveryHours(raw: unknown, field: string, problems: string[], example = "6h"): string | undefined {
+  if (typeof raw !== "string" || !/^\d+h$/.test(raw)) {
+    problems.push(`${field}: "Nh" format (e.g. "${example}")`);
+    return undefined;
+  }
+  const hours = Number(raw.slice(0, -1));
+  if (hours < 1 || hours > 8760) {
+    problems.push(`${field}: 1..8760 hours`);
+    return undefined;
+  }
+  return raw;
+}
+
+function parseOptionalNonEmptyString(
+  obj: Record<string, unknown>,
+  field: string,
+  prefix: string,
+  problems: string[],
+): string | undefined {
+  const val = obj[field];
+  if (val === undefined) return undefined;
+  if (typeof val !== "string" || val.trim() === "") {
+    problems.push(`${prefix}.${field}: non-empty string`);
+    return undefined;
+  }
+  return val.trim();
+}
 
 export function loadConfig(file: string): ConfigLoadResult {
   const problems: string[] = [];
@@ -88,7 +160,7 @@ export function loadConfig(file: string): ConfigLoadResult {
     problems.push(`log.level: one of ${LOG_LEVELS.join(" | ")}`);
   }
 
-  let embedding: { dims: number } | undefined;
+  let embedding: EmbeddingConfig | undefined;
   if (src.embedding !== undefined) {
     const given = src.embedding as Record<string, unknown> | null;
     if (given === null || typeof given !== "object" || Array.isArray(given)) {
@@ -98,7 +170,40 @@ export function loadConfig(file: string): ConfigLoadResult {
       if (typeof dims !== "number" || !Number.isInteger(dims) || dims < 1 || dims > 4096) {
         problems.push("embedding.dims: integer 1..4096");
       } else {
-        embedding = { dims };
+        const providerRaw = given.provider;
+        let provider: "local" | "openai" | undefined;
+        if (providerRaw !== undefined) {
+          if (typeof providerRaw !== "string" || !(EMBEDDING_PROVIDERS as readonly string[]).includes(providerRaw)) {
+            problems.push(`embedding.provider: one of ${EMBEDDING_PROVIDERS.join(" | ")}`);
+          } else {
+            provider = providerRaw as "local" | "openai";
+          }
+        }
+        const url = parseOptionalNonEmptyString(given, "url", "embedding", problems);
+        const model = parseOptionalNonEmptyString(given, "model", "embedding", problems);
+        const apiKeyEnv = parseOptionalNonEmptyString(given, "apiKeyEnv", "embedding", problems);
+        const apiKeyFile = parseOptionalNonEmptyString(given, "apiKeyFile", "embedding", problems);
+        let timeoutMs: number | undefined;
+        if (given.timeoutMs !== undefined) {
+          if (typeof given.timeoutMs !== "number" || !Number.isInteger(given.timeoutMs) || given.timeoutMs < 200 || given.timeoutMs > 60_000) {
+            problems.push("embedding.timeoutMs: integer 200..60000");
+          } else {
+            timeoutMs = given.timeoutMs;
+          }
+        }
+        if (provider === "openai") {
+          if (!url) problems.push("embedding.url: required when provider is openai");
+          if (!model) problems.push("embedding.model: required when provider is openai");
+        }
+        embedding = {
+          dims,
+          ...(provider ? { provider } : {}),
+          ...(url ? { url } : {}),
+          ...(model ? { model } : {}),
+          ...(apiKeyEnv ? { apiKeyEnv } : {}),
+          ...(apiKeyFile ? { apiKeyFile } : {}),
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        };
       }
     }
   }
@@ -109,42 +214,131 @@ export function loadConfig(file: string): ConfigLoadResult {
     if (given === null || typeof given !== "object" || Array.isArray(given)) {
       problems.push("backup: object { every }");
     } else {
-      const every = given.every;
-      // "24h" / "168h"（小时）；不接受其他单位
-      if (typeof every !== "string" || !/^\d+h$/.test(every)) {
-        problems.push("backup.every: \"Nh\" format (e.g. \"24h\")");
-      } else {
-        const hours = Number(every.slice(0, -1));
-        if (hours < 1 || hours > 8760) problems.push("backup.every: 1..8760 hours");
-        else backup = { every };
+      const every = parseEveryHours(given.every, "backup.every", problems, "24h");
+      if (every) backup = { every };
+    }
+  }
+
+  let evolution: EvolutionConfig | undefined;
+  if (src.evolution !== undefined) {
+    const given = src.evolution as Record<string, unknown> | null;
+    if (given === null || typeof given !== "object" || Array.isArray(given)) {
+      problems.push("evolution: object { every, adopt_after_hours?, archive_after_days?, auto_loadout? }");
+    } else {
+      const every = parseEveryHours(given.every, "evolution.every", problems);
+      const adoptAfterHours = given.adopt_after_hours === undefined ? 24 : given.adopt_after_hours;
+      const archiveAfterDays = given.archive_after_days === undefined ? 14 : given.archive_after_days;
+      const validAdopt = typeof adoptAfterHours === "number" && Number.isInteger(adoptAfterHours) && adoptAfterHours >= 1;
+      const validArchive = typeof archiveAfterDays === "number" && Number.isInteger(archiveAfterDays) && archiveAfterDays >= 1;
+      if (!validAdopt) problems.push("evolution.adopt_after_hours: positive integer");
+      if (!validArchive) problems.push("evolution.archive_after_days: positive integer");
+
+      const rawAutoLoadout = given.auto_loadout ?? given.autoLoadout;
+      let autoLoadout: boolean | undefined;
+      if (rawAutoLoadout !== undefined) {
+        if (typeof rawAutoLoadout !== "boolean") problems.push("evolution.auto_loadout: boolean");
+        else autoLoadout = rawAutoLoadout;
+      }
+      const rawBudget = given.auto_budget_chars ?? given.autoBudgetChars;
+      let autoBudgetChars: number | undefined;
+      if (rawBudget !== undefined) {
+        if (typeof rawBudget !== "number" || !Number.isInteger(rawBudget) || rawBudget < 500 || rawBudget > 50000) {
+          problems.push("evolution.auto_budget_chars: integer 500..50000");
+        } else autoBudgetChars = rawBudget;
+      }
+      const rawInjectMax = given.auto_inject_max ?? given.autoInjectMax;
+      let autoInjectMax: number | undefined;
+      if (rawInjectMax !== undefined) {
+        if (typeof rawInjectMax !== "number" || !Number.isInteger(rawInjectMax) || rawInjectMax < 0 || rawInjectMax > 50) {
+          problems.push("evolution.auto_inject_max: integer 0..50");
+        } else autoInjectMax = rawInjectMax;
+      }
+      const rawCatalogMax = given.auto_catalog_max ?? given.autoCatalogMax;
+      let autoCatalogMax: number | undefined;
+      if (rawCatalogMax !== undefined) {
+        if (typeof rawCatalogMax !== "number" || !Number.isInteger(rawCatalogMax) || rawCatalogMax < 0 || rawCatalogMax > 50) {
+          problems.push("evolution.auto_catalog_max: integer 0..50");
+        } else autoCatalogMax = rawCatalogMax;
+      }
+
+      if (every && validAdopt && validArchive) {
+        evolution = {
+          every,
+          adoptAfterHours,
+          archiveAfterDays,
+          ...(autoLoadout !== undefined ? { autoLoadout } : {}),
+          ...(autoBudgetChars !== undefined ? { autoBudgetChars } : {}),
+          ...(autoInjectMax !== undefined ? { autoInjectMax } : {}),
+          ...(autoCatalogMax !== undefined ? { autoCatalogMax } : {}),
+        };
       }
     }
   }
 
-  let evolution: { every: string; adoptAfterHours: number; archiveAfterDays: number } | undefined;
-  if (src.evolution !== undefined) {
-    const given = src.evolution as Record<string, unknown> | null;
+  let cognitive: CognitiveConfig | undefined;
+  if (src.cognitive !== undefined) {
+    const given = src.cognitive as Record<string, unknown> | null;
     if (given === null || typeof given !== "object" || Array.isArray(given)) {
-      problems.push("evolution: object { every, adopt_after_hours?, archive_after_days? }");
+      problems.push("cognitive: object { every?, auto_tag?, auto_reflect?, min_atoms_per_topic?, llm? }");
     } else {
-      const every = given.every;
-      if (typeof every !== "string" || !/^\d+h$/.test(every)) {
-        problems.push("evolution.every: \"Nh\" format (e.g. \"6h\")");
-      } else {
-        const hours = Number(every.slice(0, -1));
-        if (hours < 1 || hours > 8760) problems.push("evolution.every: 1..8760 hours");
-        else {
-          const adoptAfterHours = given.adopt_after_hours === undefined ? 24 : given.adopt_after_hours;
-          const archiveAfterDays = given.archive_after_days === undefined ? 14 : given.archive_after_days;
-          const validAdopt = typeof adoptAfterHours === "number" && Number.isInteger(adoptAfterHours) && adoptAfterHours >= 1;
-          const validArchive = typeof archiveAfterDays === "number" && Number.isInteger(archiveAfterDays) && archiveAfterDays >= 1;
-          if (!validAdopt) problems.push("evolution.adopt_after_hours: positive integer");
-          if (!validArchive) problems.push("evolution.archive_after_days: positive integer");
-          if (validAdopt && validArchive) {
-            evolution = { every, adoptAfterHours, archiveAfterDays };
+      const every = given.every !== undefined ? parseEveryHours(given.every, "cognitive.every", problems) : undefined;
+      const rawAutoTag = given.auto_tag ?? given.autoTag;
+      let autoTag: boolean | undefined;
+      if (rawAutoTag !== undefined) {
+        if (typeof rawAutoTag !== "boolean") problems.push("cognitive.auto_tag: boolean");
+        else autoTag = rawAutoTag;
+      }
+      const rawAutoReflect = given.auto_reflect ?? given.autoReflect;
+      let autoReflect: boolean | undefined;
+      if (rawAutoReflect !== undefined) {
+        if (typeof rawAutoReflect !== "boolean") problems.push("cognitive.auto_reflect: boolean");
+        else autoReflect = rawAutoReflect;
+      }
+      const rawMinAtoms = given.min_atoms_per_topic ?? given.minAtomsPerTopic;
+      let minAtomsPerTopic: number | undefined;
+      if (rawMinAtoms !== undefined) {
+        if (typeof rawMinAtoms !== "number" || !Number.isInteger(rawMinAtoms) || rawMinAtoms < 2 || rawMinAtoms > 50) {
+          problems.push("cognitive.min_atoms_per_topic: integer 2..50");
+        } else minAtomsPerTopic = rawMinAtoms;
+      }
+
+      let llm: CognitiveLlmConfig | undefined;
+      if (given.llm !== undefined) {
+        const llmObj = given.llm as Record<string, unknown> | null;
+        if (llmObj === null || typeof llmObj !== "object" || Array.isArray(llmObj)) {
+          problems.push("cognitive.llm: object { url, model, apiKeyEnv?, apiKeyFile?, timeoutMs? }");
+        } else {
+          const url = parseOptionalNonEmptyString(llmObj, "url", "cognitive.llm", problems);
+          const model = parseOptionalNonEmptyString(llmObj, "model", "cognitive.llm", problems);
+          const apiKeyEnv = parseOptionalNonEmptyString(llmObj, "apiKeyEnv", "cognitive.llm", problems);
+          const apiKeyFile = parseOptionalNonEmptyString(llmObj, "apiKeyFile", "cognitive.llm", problems);
+          let timeoutMs: number | undefined;
+          if (llmObj.timeoutMs !== undefined) {
+            if (typeof llmObj.timeoutMs !== "number" || !Number.isInteger(llmObj.timeoutMs) || llmObj.timeoutMs < 1000 || llmObj.timeoutMs > 180_000) {
+              problems.push("cognitive.llm.timeoutMs: integer 1000..180000");
+            } else timeoutMs = llmObj.timeoutMs;
+          }
+          if (!url) problems.push("cognitive.llm.url: required non-empty string");
+          if (!model) problems.push("cognitive.llm.model: required non-empty string");
+          if (url && model) {
+            llm = {
+              url,
+              model,
+              ...(apiKeyEnv ? { apiKeyEnv } : {}),
+              ...(apiKeyFile ? { apiKeyFile } : {}),
+              ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+            };
           }
         }
       }
+
+      cognitive = {
+        ...(every ? { every } : {}),
+        ...(autoTag !== undefined ? { autoTag } : {}),
+        ...(autoReflect !== undefined ? { autoReflect } : {}),
+        ...(minAtomsPerTopic !== undefined ? { minAtomsPerTopic } : {}),
+        ...(llm ? { llm } : {}),
+      };
     }
   }
 
@@ -159,6 +353,7 @@ export function loadConfig(file: string): ConfigLoadResult {
       ...(embedding ? { embedding } : {}),
       ...(backup ? { backup } : {}),
       ...(evolution ? { evolution } : {}),
+      ...(cognitive ? { cognitive } : {}),
     },
     problems: [],
   };

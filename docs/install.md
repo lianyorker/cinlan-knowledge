@@ -34,6 +34,11 @@
 - 示例相对路径以启动进程的工作目录为准；持久部署使用绝对路径。对外访问时使用受信任的 HTTPS 反向代理，并明确允许访问源。
 - 缺项或类型不对：启动时列出全部问题并以非零码退出。
 - 用户、key、团队都在库里，经 panel 或 `ck rpc` 管理，不进配置文件。
+- 可选扩展段（默认全部关闭，按需开启，**配置文件中仍不存任何明文密钥**）：
+  - `backup`: `{ "every": "24h" }`（自动 `VACUUM INTO` 快照到 `<dataDir>/backups/`）
+  - `evolution`: `{ "every": "6h", "adopt_after_hours": 24, "archive_after_days": 14, "auto_loadout": true, "auto_budget_chars": 4500 }`（v1 草稿自愈 + v2 M1 零手工工作记忆调度 + M4 负反馈淘汰）
+  - `embedding`: `{ "dims": 256, "provider": "local" }` 或 `{ "dims": 1536, "provider": "openai", "url": "…", "model": "…", "apiKeyFile": "/abs/0600/key" }`（M2 服务端常驻 `sqlite-vec` 语义检索与写后自动回填）
+  - `cognitive`: `{ "every": "12h", "auto_tag": true, "auto_reflect": true, "min_atoms_per_topic": 5, "llm": { "url": "…", "model": "…", "apiKeyFile": "/abs/0600/key" } }`（M3 定时睡眠整理：自动消除「未分类」+ 主题心智模型蒸馏）
 - `allowedOrigins` 是 `/api/v1`、`/mcp`、`/panel` 的 `Origin` 校验来源；不带 `Origin` 头的非浏览器客户端（`ck`、服务端 MCP 客户端）不受影响。
 
 ## 2. 启动与首个管理员
@@ -82,15 +87,22 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/node /opt/cinlan-knowledge/current/packages/hub/lib/bin.js serve --config /opt/cinlan-knowledge/knowledge.config.json
+User=cinlanknow
+Group=cinlanknow
+WorkingDirectory=/opt/software/cinlan-knowledge/current
+ExecStart=/opt/software/node-v24.9.0-linux-x64/bin/node /opt/software/cinlan-knowledge/current/packages/hub/lib/bin.js serve --config /opt/software/cinlan-knowledge/knowledge.config.json
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/software/cinlan-knowledge/data
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-发布沿用本仓库惯例：`tar.gz` 解到 `releases/<名>`，symlink 翻 `current`，restart；回滚 = symlink 翻回。`dataDir` 在 release 目录之外。
+发布沿用本仓库惯例：`tar.gz` 解到 `/opt/software/cinlan-knowledge/releases/<名>`，symlink 翻 `current`，`systemctl restart cinlan-knowledge`；回滚 = symlink 翻回。`dataDir` 在 release 目录之外；生产机（165）SSH 走 `prod-hub-direct`（22022 端口），**禁止裸跑 `firewall-cmd --reload`**。
 
 ## 4. 容器与备份
 
@@ -127,7 +139,7 @@ ck setup --host claude-code --agent my-team/my-agent --write
 
 - **dsh**：宿主配置里加 MCP 条目（`serverName: ck`、`transport: stdio`），配 `--baseline full`；不加 hook（dsh 的 hook 桥接是实验性的，且 `instructions` 进系统提示、能扛住上下文压缩）。见 [hosts.md](hosts.md) §4.2。
 - **Claude Code**：MCP 条目 + `SessionStart`（`matcher: startup|clear|compact`）hook，配 `brief`；skill 物化到 `~/.claude/skills/`，依赖宿主的热加载。见 [hosts.md](hosts.md) §4.3。
-- **Codex CLI / Gemini CLI / Hermes / OpenCode**：配置方式和限制分别见 [hosts.md](hosts.md) §4.4–4.7，不能假设都有相同的钩子。
+- **Codex CLI / Gemini CLI / Hermes / OpenCode / Windsurf**：配置方式和限制分别见 [hosts.md](hosts.md) §4.4–4.8 及 `agents/<host>/README.md`，不能假设都有相同的钩子。
 - **其他宿主**：`ck setup --host generic --agent my-team/my-agent`（`generic-mcp` 是它的别名）打印手工配置片段（stdio 与 http 各一份）；或直接用 A0。
 
 `ck doctor` 逐项检查：ck 版本与 `server_version`、hub 连通、key 有效、agent 归属、config 条目存在且指向本机 ck、hook 条目存在、skill 目录可写、缓存状态。skill 目录的判据是「存在且可写，或最近的已存在祖目录可写」（刚 setup 完、还没物化过也能过）；缓存状态是通报项，不计成败。（2026-11-14 按 §5.5 拍板落地）

@@ -10,6 +10,13 @@ import type {
 import { join } from "node:path";
 import * as core from "@cinlan/knowledge-core";
 import type { Db, Principal, UpdateAssetInput } from "@cinlan/knowledge-core";
+import type { HubConfig } from "./config.js";
+import {
+  embedQuerySafe,
+  refreshAutoLoadoutIfEnabled,
+  runConsolidation,
+  schedulePostWriteEmbed,
+} from "./cognitive.js";
 
 /**
  * 动作注册表（api.md §3）。
@@ -29,9 +36,11 @@ export interface ActionContext {
   server_version: string;
   /** hub 的数据目录；只有 `system/backup` 用它定落点 */
   data_dir: string;
+  /** hub 配置；用于 M1/M2/M3 可选认知增强（缺省时不启用，保持纯历史行为） */
+  config?: HubConfig;
 }
 
-export type ActionHandler = (ctx: ActionContext, body: Record<string, unknown>) => unknown;
+export type ActionHandler = (ctx: ActionContext, body: Record<string, unknown>) => unknown | Promise<unknown>;
 
 const handlers = new Map<string, ActionHandler>();
 
@@ -126,6 +135,8 @@ interface Audited<T> {
   data: T;
   target?: { type: string; id: string };
   detail?: Record<string, unknown>;
+  /** 事务提交成功后的非事务轻钩子（自动配装刷新 / 异步补算向量），失败不回滚主写入。 */
+  afterCommit?: () => void;
 }
 
 type WriteHandler = (ctx: ActionContext, body: Record<string, unknown>) => Audited<unknown>;
@@ -136,7 +147,8 @@ type WriteHandler = (ctx: ActionContext, body: Record<string, unknown>) => Audit
  */
 function write(action: string, handler: WriteHandler): void {
   register(action, (ctx, body) => {
-    return core.withTx(ctx.db, () => {
+    let afterCommit: (() => void) | undefined;
+    const data = core.withTx(ctx.db, () => {
       const out = handler(ctx, body);
       core.writeAudit(ctx.db, {
         action,
@@ -147,8 +159,11 @@ function write(action: string, handler: WriteHandler): void {
         target_id: out.target?.id ?? null,
         detail: out.detail ?? {},
       });
+      afterCommit = out.afterCommit;
       return out.data;
     });
+    afterCommit?.();
+    return data;
   });
 }
 
@@ -339,6 +354,9 @@ write("agent/ensure", (ctx, body) => {
     data: out,
     target: { type: "agent", id: out.agent.id },
     detail: { created: out.created, template_applied: out.template_applied, host: out.agent.host },
+    afterCommit: out.created
+      ? () => refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { agentIds: [out.agent.id] })
+      : undefined,
   };
 });
 
@@ -450,6 +468,10 @@ write("asset/create", (ctx, body) => {
       ...(out.reused ? { reused: true } : {}),
       ...(pii.length > 0 ? { pii_kinds: pii.map((p) => p.kind) } : {}),
     },
+    afterCommit: () => {
+      schedulePostWriteEmbed(ctx.db, ctx.config, out.asset.id);
+      refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: team.id, ownerUserId: ctx.user.id });
+    },
   };
 });
 
@@ -494,6 +516,12 @@ write("asset/update", (ctx, body) => {
       version: out.applied ? { to: out.result.version } : { proposed: out.result.version },
       review_id: out.review?.id ?? null,
     },
+    afterCommit: out.applied
+      ? () => {
+          schedulePostWriteEmbed(ctx.db, ctx.config, asset.id);
+          refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id });
+        }
+      : undefined,
   };
 });
 
@@ -555,7 +583,21 @@ register("asset/list", (ctx, body) => {
   return { ...page, items: page.items.map((asset) => ({ ...asset, bindable: eligible(asset) })) };
 });
 
-register("asset/search", (ctx, body) => core.searchAssets(ctx.db, ctx.principal, body));
+register("asset/search", async (ctx, body) => {
+  // M2：调用方没传 query_embedding 且 hub 启用了常驻向量化时，服务端自动补算查询向量（失败优雅降级纯 FTS）
+  if (
+    body["query_embedding"] === undefined &&
+    typeof body["query"] === "string" &&
+    body["query"].trim() !== "" &&
+    ctx.config?.embedding?.provider !== undefined
+  ) {
+    const vec = await embedQuerySafe(ctx.db, ctx.config.embedding, body["query"]);
+    if (vec !== undefined) {
+      return core.searchAssets(ctx.db, ctx.principal, { ...body, query_embedding: vec });
+    }
+  }
+  return core.searchAssets(ctx.db, ctx.principal, body);
+});
 
 register("asset/history", (ctx, body) => {
   return { versions: core.getHistory(ctx.db, ctx.principal, reqString(body, "asset_id")) };
@@ -589,6 +631,9 @@ write("asset/set-visibility", (ctx, body) => {
       review_id: out.review?.id ?? null,
       ...(pii.length > 0 ? { pii_kinds: pii.map((p) => p.kind) } : {}),
     },
+    afterCommit: out.applied
+      ? () => refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id })
+      : undefined,
   };
 });
 
@@ -610,6 +655,12 @@ write("asset/set-status", (ctx, body) => {
     data,
     target: { type: "asset", id: asset.id },
     detail: { status: { from: asset.status, to: out.result.status }, review_id: out.review?.id ?? null },
+    afterCommit: out.applied
+      ? () => {
+          if (out.result.status === "active") schedulePostWriteEmbed(ctx.db, ctx.config, asset.id);
+          refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id });
+        }
+      : undefined,
   };
 });
 
@@ -808,13 +859,65 @@ register("audit/list", (ctx, body) => core.listAudit(ctx.db, ctx.user, body));
 register("system/stats", (ctx) => core.systemStats(ctx.db, ctx.user));
 register("system/integrity", (ctx) => core.checkIntegrity(ctx.db, ctx.user));
 
-// 自进化闭环（v1）：自动采纳带实证的草稿 + 归档无实证的陈旧草稿。
+// 效用反馈闭环（M4）：记录对可读资产的效用信号，驱动自进化显著性调整
+write("asset/feedback", (ctx, body) => {
+  rejectUnknownKeys(body, ["asset_id", "outcome", "note"]);
+  const asset = assetOf(ctx, body);
+  const out = core.recordFeedback(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "asset", id: asset.id },
+    detail: { outcome: out.feedback.outcome, net: out.summary.net },
+    afterCommit: () => refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id }),
+  };
+});
+
+// 自进化闭环（v1/v2）：自动采纳带实证的草稿 + 归档陈旧草稿 + 负反馈降权 + 可选自动工作记忆配装。
 // SA 手动触发；hub 定时器（config.evolution）走 core 直调，不经过 HTTP。
 register("evolution/tick", (ctx, body) => {
-  rejectUnknownKeys(body, ["adopt_after_hours", "archive_after_days"]);
-  const adoptAfterHours = optNumber(body, "adopt_after_hours") ?? 24;
-  const archiveAfterDays = optNumber(body, "archive_after_days") ?? 14;
-  return core.evolutionTickAsAdmin(ctx.db, ctx.user, { adoptAfterHours, archiveAfterDays });
+  rejectUnknownKeys(body, [
+    "adopt_after_hours",
+    "archive_after_days",
+    "auto_loadout",
+    "auto_budget_chars",
+    "auto_inject_max",
+    "auto_catalog_max",
+  ]);
+  const evo = ctx.config?.evolution;
+  const adoptAfterHours = optNumber(body, "adopt_after_hours") ?? evo?.adoptAfterHours ?? 24;
+  const archiveAfterDays = optNumber(body, "archive_after_days") ?? evo?.archiveAfterDays ?? 14;
+  const autoLoadout = optBoolean(body, "auto_loadout") ?? evo?.autoLoadout;
+  const autoBudgetChars = optNumber(body, "auto_budget_chars") ?? evo?.autoBudgetChars;
+  const autoInjectMax = optNumber(body, "auto_inject_max") ?? evo?.autoInjectMax;
+  const autoCatalogMax = optNumber(body, "auto_catalog_max") ?? evo?.autoCatalogMax;
+  return core.evolutionTickAsAdmin(ctx.db, ctx.user, {
+    adoptAfterHours,
+    archiveAfterDays,
+    ...(autoLoadout !== undefined ? { autoLoadout } : {}),
+    ...(autoBudgetChars !== undefined ? { autoBudgetChars } : {}),
+    ...(autoInjectMax !== undefined ? { autoInjectMax } : {}),
+    ...(autoCatalogMax !== undefined ? { autoCatalogMax } : {}),
+  });
+});
+
+// 认知睡眠整理（M2/M3）：SA 手动触发向量回填 + 自动归类 + Auto-Reflect 主题心智模型巩固。
+register("evolution/consolidate", async (ctx, body) => {
+  core.requireSystemAdmin(ctx.user);
+  rejectUnknownKeys(body, ["embed", "auto_tag", "auto_reflect", "limit", "dry_run"]);
+  if (!ctx.config) {
+    throw core.invalid("hub config unavailable");
+  }
+  const limit = optNumber(body, "limit");
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
+    throw core.invalid("invalid argument", ["limit must be an integer in 1..200"]);
+  }
+  return await runConsolidation(ctx.db, ctx.config, ctx.user, {
+    embed: optBoolean(body, "embed"),
+    autoTag: optBoolean(body, "auto_tag"),
+    autoReflect: optBoolean(body, "auto_reflect"),
+    ...(limit !== undefined ? { limit } : {}),
+    dryRun: optBoolean(body, "dry_run"),
+  });
 });
 
 // VACUUM 不能在事务里跑，所以不经 write()：先出备份，再单独记一条审计。
@@ -929,6 +1032,10 @@ write("inbox/adopt", (ctx, body) => {
     },
     target: { type: "asset", id: out.asset.id },
     detail: { status: { to: out.asset.status }, visibility: out.asset.visibility, review_id: out.review?.id ?? null, archived: out.archived },
+    afterCommit: () => {
+      schedulePostWriteEmbed(ctx.db, ctx.config, out.asset.id);
+      refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: out.asset.team_id, ownerUserId: out.asset.owner_user_id });
+    },
   };
 });
 

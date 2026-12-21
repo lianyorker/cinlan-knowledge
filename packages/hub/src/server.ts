@@ -202,7 +202,7 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
 
   try {
     const principal = resolvePrincipal(deps.db, auth.principal.user, req);
-    const data = handler(
+    const data = await handler(
       {
         db: deps.db,
         user: auth.principal.user,
@@ -210,6 +210,7 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
         request_id: rid,
         server_version: SERVER_VERSION,
         data_dir: deps.config.dataDir,
+        config: deps.config,
       },
       parsed as Record<string, unknown>,
     );

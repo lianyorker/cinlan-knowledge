@@ -307,6 +307,7 @@ function AgentDetail({ agentId }: { agentId: string }) {
                             </Tag>
                           ) : null}
                           {row?.source === "template" ? <Tag variant="outline">模板</Tag> : null}
+                          {row?.source === "auto" ? <Tag variant="light" theme="primary">自动</Tag> : null}
                         </div>
                         <span className="ck-muted ck-small">{row ? "已绑定" : "待保存 · 尚未绑定"}
                           {asset && ` · ${asset.visibility === "team" ? "团队可读" : visibilityLabel(asset.visibility)} · 最新 v${asset.current_version}`}

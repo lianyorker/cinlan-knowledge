@@ -4,11 +4,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeDatabase, openDatabase } from "../src/db.js";
-import { addMember, createTeam, createUser, type User } from "../src/meta.js";
-import { createAsset, reloadAsset } from "../src/asset.js";
+import { addMember, createAgent, createTeam, createUser, type User } from "../src/meta.js";
+import { createAsset, planVisibility, reloadAsset } from "../src/asset.js";
 import { captureCandidate } from "../src/capture.js";
+import { recordFeedback } from "../src/feedback.js";
+import { bindAsset, listBindings, resolveLoadout } from "../src/loadout.js";
+import { setVisibilityThroughGate } from "../src/review.js";
 import { searchAssets } from "../src/search.js";
-import { evolutionTick, evolutionTickAsAdmin } from "../src/evolution.js";
+import { reportUsage } from "../src/usage.js";
+import {
+  autoScheduleLoadouts,
+  computeSalience,
+  evolutionTick,
+  evolutionTickAsAdmin,
+} from "../src/evolution.js";
 import type { Principal } from "../src/access.js";
 
 /**
@@ -188,6 +197,176 @@ test("evolution: evolutionTickAsAdmin requires system admin and rejects negative
     assert.throws(() => evolutionTickAsAdmin(db, sa, { adoptAfterHours: 24, archiveAfterDays: -1 }));
     const out = evolutionTickAsAdmin(db, sa, { adoptAfterHours: 24, archiveAfterDays: 14 });
     assert.deepEqual(out, { scanned: 0, adopted: [], archived: [] });
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});
+
+test("evolution v2: computeSalience ranks core > profile > atom, decays cold items, boosts opened & feedback", () => {
+  const now = new Date("2026-12-21T12:00:00.000Z");
+  const freshIso = "2026-12-21T11:00:00.000Z";
+  const oldIso = "2026-10-01T11:00:00.000Z";
+
+  const coreScore = computeSalience({ type: "memory", layer: "core", status: "active", visibility: "private", updated_at: freshIso, last_used_at: null, now });
+  const profileScore = computeSalience({ type: "memory", layer: "profile", status: "active", visibility: "private", updated_at: freshIso, last_used_at: null, now });
+  const atomFresh = computeSalience({ type: "memory", layer: "atom", status: "active", visibility: "private", updated_at: freshIso, last_used_at: null, now });
+  const atomCold = computeSalience({ type: "memory", layer: "atom", status: "active", visibility: "private", updated_at: oldIso, last_used_at: null, now });
+  const atomHot = computeSalience({
+    type: "memory",
+    layer: "atom",
+    status: "active",
+    visibility: "private",
+    updated_at: freshIso,
+    last_used_at: freshIso,
+    usage30d: { injected: 2, opened: 5 },
+    feedback: { helpful: 2, outdated: 0, wrong: 0 },
+    now,
+  });
+  const atomWrong = computeSalience({
+    type: "memory",
+    layer: "atom",
+    status: "active",
+    visibility: "private",
+    updated_at: freshIso,
+    last_used_at: null,
+    feedback: { helpful: 0, outdated: 0, wrong: 2 },
+    now,
+  });
+
+  assert.ok(coreScore > profileScore && profileScore > atomFresh, "layer hierarchy core > profile > atom");
+  assert.ok(atomFresh > atomCold * 2, "forgetting curve decays cold atom");
+  assert.ok(atomHot > atomFresh * 2, "Hebbian opened + positive feedback boosts salience");
+  assert.ok(atomWrong < atomFresh * 0.5, "negative feedback sharply reduces salience");
+});
+
+test("evolution v2: autoScheduleLoadouts auto-binds core/hot to inject and rest to tool while preserving manual slots", () => {
+  const { db, dir, sa, alice, team } = fixture();
+  try {
+    addMember(db, sa, team, sa, "admin");
+    const agent = createAgent(db, alice, team, { name: "alice-windsurf", host: "windsurf" });
+    const tmpl = createAgent(db, sa, team, { name: "team-tmpl", host: "panel", is_template: true });
+
+    const manual = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "手工固定红线",
+      content: "这条是用户手工绑定的规则。",
+      layer: "atom",
+    }).asset;
+    bindAsset(db, as(alice), { agent_id: agent.id, asset_id: manual.id, priority: 10, injection_mode: "inject" });
+
+    const coreMem = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "核心部署规范",
+      content: "发版走 symlink 切换，禁止 firewall-cmd --reload。",
+      layer: "core",
+    }).asset;
+
+    const coldAtom = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "冷门备忘",
+      content: "两个月前的一次临时排查记录。",
+      layer: "atom",
+    }).asset;
+    db.prepare("UPDATE asset SET updated_at = ? WHERE id = ?").run("2026-10-01T00:00:00.000Z", coldAtom.id);
+
+    const hotAtom = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "高频排障命令",
+      content: "ssh prod-hub-direct 查看 journalctl。",
+      layer: "atom",
+    }).asset;
+    reportUsage(db, as(alice), {
+      agent_id: agent.id,
+      events: [
+        { asset_id: hotAtom.id, version: 1, kind: "opened" },
+        { asset_id: hotAtom.id, version: 1, kind: "opened" },
+        { asset_id: hotAtom.id, version: 1, kind: "opened" },
+      ],
+    });
+
+    const summary = autoScheduleLoadouts(db, { autoBudgetChars: 4500 });
+    assert.equal(summary.agents_scanned, 1, "template agent is skipped");
+    assert.equal(summary.agents_updated, 1);
+    assert.ok(summary.bound >= 3);
+
+    const bindings = listBindings(db, as(alice), agent.id);
+    const byId = new Map(bindings.map((b) => [b.asset_id, b]));
+    // 手工绑定完全不动
+    assert.equal(byId.get(manual.id)?.source, "manual");
+    assert.equal(byId.get(manual.id)?.priority, 10);
+    // core 与高频 atom 自动进入 inject
+    assert.equal(byId.get(coreMem.id)?.source, "auto");
+    assert.equal(byId.get(coreMem.id)?.injection_mode, "inject");
+    assert.equal(byId.get(hotAtom.id)?.source, "auto");
+    assert.equal(byId.get(hotAtom.id)?.injection_mode, "inject");
+    // 冷 atom 自动进入目录（tool）
+    assert.equal(byId.get(coldAtom.id)?.source, "auto");
+    assert.equal(byId.get(coldAtom.id)?.injection_mode, "tool");
+    // 模板 Agent 不被自动调度干扰
+    assert.equal(listBindings(db, as(sa), tmpl.id).length, 0);
+
+    // 二次运行完全幂等：零改动、零新审计
+    const second = autoScheduleLoadouts(db, { autoBudgetChars: 4500 });
+    assert.equal(second.agents_updated, 0);
+    assert.equal(second.bound, 0);
+    assert.equal(second.unbound, 0);
+
+    // resolve 结果真实包含自动注入内容
+    const resolved = resolveLoadout(db, as(alice), { agent_id: agent.id });
+    assert.match(resolved.text, /核心部署规范/);
+    assert.match(resolved.text, /高频排障命令/);
+    assert.match(resolved.text, /冷门备忘/);
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});
+
+test("evolution v2: repeated negative feedback auto-demotes private asset and excludes shared asset from auto-loadout", () => {
+  const { db, dir, sa, alice, team } = fixture();
+  try {
+    addMember(db, sa, team, sa, "admin");
+    const agent = createAgent(db, alice, team, { name: "alice-cc", host: "claude-code" });
+
+    const badPriv = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "错误私有经验",
+      content: "旧地址 1.2.3.4",
+      layer: "core",
+    }).asset;
+    const badTeam = createAsset(db, as(sa), team.id, {
+      type: "memory",
+      title: "过时团队公告",
+      content: "旧流程公告",
+      layer: "core",
+    }).asset;
+    const { plan, elevates } = planVisibility(db, as(sa), badTeam, { visibility: "team" });
+    setVisibilityThroughGate(db, as(sa), badTeam, plan, elevates);
+
+    // 初始自动调度把两条都绑进去
+    autoScheduleLoadouts(db);
+    assert.ok(listBindings(db, as(alice), agent.id).some((b) => b.asset_id === badPriv.id));
+    assert.ok(listBindings(db, as(alice), agent.id).some((b) => b.asset_id === badTeam.id));
+
+    // 各收 2 次负反馈
+    recordFeedback(db, as(alice), { asset_id: badPriv.id, outcome: "wrong", note: "IP 已变更" });
+    const fb2 = recordFeedback(db, as(alice), { asset_id: badPriv.id, outcome: "wrong" });
+    assert.equal(fb2.summary.wrong, 2);
+    assert.equal(fb2.summary.net, -2);
+
+    recordFeedback(db, as(alice), { asset_id: badTeam.id, outcome: "outdated" });
+    recordFeedback(db, as(alice), { asset_id: badTeam.id, outcome: "wrong" });
+
+    const out = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14, autoLoadout: true });
+    assert.deepEqual(out.demoted, [badPriv.id]);
+    assert.equal(reloadAsset(db, badPriv.id).status, "deprecated");
+    // 团队共享资产绝不静默改状态，守住治理红线
+    assert.equal(reloadAsset(db, badTeam.id).status, "active");
+    // 但两者都会立即移出自动配装槽位，不再污染 Agent
+    const afterBindings = listBindings(db, as(alice), agent.id);
+    assert.equal(afterBindings.some((b) => b.asset_id === badPriv.id), false);
+    assert.equal(afterBindings.some((b) => b.asset_id === badTeam.id), false);
   } finally {
     closeDatabase(db);
     cleanup(dir);

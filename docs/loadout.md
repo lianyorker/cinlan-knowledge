@@ -1,6 +1,6 @@
 # 配装与读档规范（Loadout）
 
-配装 = **固定绑定 + ACL**（腾讯的定义）：先按 Team / User / Agent / 可见性把范围收窄，再决定注入什么、按需检索什么。本文规定解析算法、文本格式、读档怎么送达宿主、工具、`ck` 运行时与缓存、skill 物化。各宿主的配置写法在 [hosts.md](hosts.md)。
+配装 = **固定绑定（`manual` / `template`）+ 可选自动工作记忆调度（`auto`）+ ACL**：先按 Team / User / Agent / 可见性把范围收窄，再决定注入什么、按需检索什么。当 Hub 启用 `evolution.auto_loadout: true` 时，显著性引擎会自动维护 `source = 'auto'` 槽位（绝不覆盖手工或模板固定绑定），实现零手工绑定的自进化工作记忆。本文规定解析算法、文本格式、读档怎么送达宿主、工具、`ck` 运行时与缓存、skill 物化。各宿主的配置写法在 [hosts.md](hosts.md)。
 
 ## 1. 三种消费方式
 
@@ -149,11 +149,16 @@ knowledge_search 查团队与个人记忆；knowledge_open 取全文；knowledge
 
 | 工具 | 入参 | 返回 | 对应动作 |
 | --- | --- | --- | --- |
-| `knowledge_search` | `query`，`types?`，`tags?`，`limit?`（默认 8，≤ 20） | `hits[]`：`id, type, title, summary, snippet, score, version, visibility, owner, deprecated` | `asset/search` |
-| `knowledge_open` | `id`，`path?`（skill 的附属文件） | `id, type, title, version, content`；skill 另带 `files[]`（路径与大小） | `asset/get` |
+| `knowledge_search` | `query`，`types?`，`tags?`，`limit?`（默认 8，≤ 20） | `hits[]`：`id, type, title, summary, snippet, score, version, visibility, owner, deprecated`（Hub 启用 M2 常驻向量时自动走 FTS5 + `sqlite-vec` 双路 RRF） | `asset/search` |
+| `knowledge_open` | `id`，`version?`，`path?`（skill 的附属文件） | `id, type, title, version, content`；skill 另带 `files[]`（路径与大小） | `asset/get` |
+| `knowledge_history` | `id` | `id, current_version, versions[]`（仅已提交版本的编号、标题与时间，不含正文） | `asset/history` |
 | `knowledge_save` | `title`，`content`，`tags?`，`layer?`（默认 `atom`）；改自己已有的：`id` + `base_version` | `id, version, visibility: "private"`；冲突时 `VERSION_CONFLICT` + `current_version` | `asset/create` / `asset/update` |
-| `knowledge_share` | `id`，`visibility`（`team` / `restricted`），`note` | `status: "applied"` 或 `"pending_review"` + `review_id` | `asset/set-visibility` |
-| `knowledge_status` | `reload?`（默认 `false`） | hub 连通性、user、team、agent、host；`baseline`（`delivery, digest, current_digest, changed, stale`）；配装摘要（`items, downgraded, skipped[]`）与来源回执（`sources[]`：`asset_id, type, title, version, mode, downgraded`）；skill 物化结果与冲突；我的审批单；`reload: true` 时另带完整配装 `text` | `auth/verify` + `loadout/resolve` + `review/list` |
+| `knowledge_forget` | `id` | `id, status: "archived"`（仅限本人当前团队私有记忆，可逆） | `asset/set-status` |
+| `knowledge_restore` | `id` | `id, status: "active"`（恢复已归档私有记忆，不新增绑定） | `asset/set-status` |
+| `knowledge_share` | `id`，`visibility`（`team` / `restricted`），`note?`，`acl?` | `status: "applied"` 或 `"pending_review"` + `review_id` | `asset/set-visibility` |
+| `knowledge_status` | `reload?`（默认 `false`） | hub 连通性、user、team、agent、host；`baseline`（`delivery, digest, current_digest, changed, stale`）；配装摘要（`items, downgraded, skipped[]`）与来源回执（`sources[]`）；skill 物化结果与冲突；我的审批单；`reload: true` 时另带完整配装 `text` | `auth/verify` + `loadout/resolve` + `review/list` |
+| `knowledge_session_report` | `candidates[]`（≤ 5 条），`session_id?` | `drafts[]`（落本人私有草稿收件箱，重复标题自动累积 `proof_count` / `session_ids`） | `session/report` |
+| `knowledge_feedback` | `id`，`outcome`（`helpful` / `outdated` / `wrong`），`note?` | `id, asset_id, outcome, summary`（驱动 M1/M4 自进化显著性加权与负反馈自动降权） | `asset/feedback` |
 
 - 检索范围 = 该 principal 的可读集合（本人资产 + 所在团队的 `team` 资产 + ACL 命中 + 绑定到本 Agent 的 `agent` 资产），先收窄再排序。
 - `knowledge_save` 只创建 `memory`；skill 的创建与修改走 panel、`ck rpc` 或 `ck import`。

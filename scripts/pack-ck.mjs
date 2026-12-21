@@ -137,7 +137,13 @@ try {
   mkdirSync(outDir, { recursive: true });
   const dest = join(outDir, "ck.tgz");
   rmSync(dest, { force: true });
-  renameSync(packed, dest);
+  try {
+    renameSync(packed, dest);
+  } catch (err) {
+    if (err?.code !== "EXDEV") throw err;
+    cpSync(packed, dest);
+    rmSync(packed, { force: true });
+  }
 
   const bytes = statSync(dest).size;
   const sha256 = createHash("sha256").update(readFileSync(dest)).digest("hex");

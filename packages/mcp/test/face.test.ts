@@ -105,6 +105,24 @@ function makeRpc(state: FakeState): KnowledgeRpc {
               status: "draft",
             })),
           };
+        case "asset/feedback":
+          return {
+            feedback: {
+              id: "fb_1",
+              asset_id: body["asset_id"],
+              user_id: "usr_bob",
+              agent_id: "agt_demo",
+              outcome: body["outcome"],
+              note: body["note"] ?? "",
+              created_at: "2026-12-21T00:00:00.000Z",
+            },
+            summary: {
+              helpful: body["outcome"] === "helpful" ? 1 : 0,
+              outdated: body["outcome"] === "outdated" ? 1 : 0,
+              wrong: body["outcome"] === "wrong" ? 1 : 0,
+              net: body["outcome"] === "helpful" ? 1 : -1,
+            },
+          };
         case "review/list":
           return { items: [] };
         default:
@@ -216,11 +234,12 @@ test("T10: official client completes the handshake against the face", async () =
   }
 });
 
-test("T10: tools/list exposes exactly the nine knowledge tools", async () => {
+test("T10: tools/list exposes exactly the ten knowledge tools", async () => {
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
+      "knowledge_feedback",
       "knowledge_forget",
       "knowledge_history",
       "knowledge_open",
@@ -491,6 +510,25 @@ test("knowledge_search with a broken embed endpoint degrades to pure FTS", async
     assert.equal(out.isError, undefined, "��������������������ʧ�ܶ�ʧ��");
     const call = state.calls.filter((c) => c.action === "asset/search").at(-1);
     assert.equal("query_embedding" in (call?.body ?? {}), false);
+  } finally {
+    await close();
+  }
+});
+
+test("knowledge_feedback forwards outcome and note to asset/feedback", async () => {
+  const { client, state, close } = await connect();
+  try {
+    const out = await client.callTool({
+      name: "knowledge_feedback",
+      arguments: { id: "mem_1", outcome: "helpful", note: "exact match" },
+    });
+    assert.equal(out.isError, undefined, textOf(out));
+    const parsed = JSON.parse(textOf(out)) as { id: string; asset_id: string; outcome: string; summary: { helpful: number; net: number } };
+    assert.equal(parsed.asset_id, "mem_1");
+    assert.equal(parsed.outcome, "helpful");
+    assert.equal(parsed.summary.net, 1);
+    const call = state.calls.filter((c) => c.action === "asset/feedback").at(-1);
+    assert.deepEqual(call?.body, { asset_id: "mem_1", outcome: "helpful", note: "exact match" });
   } finally {
     await close();
   }

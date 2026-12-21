@@ -1,23 +1,31 @@
-import type { User } from "@cinlan/knowledge-sdk";
+import type { Agent, FeedbackSummary, MemoryLayer, User } from "@cinlan/knowledge-sdk";
+import type { Principal } from "./access.js";
+import { accessibleParams, ACCESSIBLE_SQL, NOT_EXPIRED_SQL } from "./access.js";
 import type { Db } from "./db.js";
 import { applyStatus, reloadAsset } from "./asset.js";
 import { writeAudit } from "./audit.js";
 import { captureGroup } from "./capture.js";
 import { invalid } from "./errors.js";
+import { feedbackScoresByAsset } from "./feedback.js";
+import { nowIso } from "./ids.js";
 import { requireSystemAdmin } from "./meta.js";
 import { withTx } from "./tx.js";
 
 /**
- * 自进化闭环（evolution tick）：让记忆系统不依赖人手动审收件箱也能闭环。
+ * 自进化闭环（Evolution v1 + v2）：
  *
- * 规则（v1）：
+ * v1（草稿自愈）：
  * - 草稿带实证标记（正文含「实证」/「evidence」）且年龄 ≥ adoptAfterHours → 自动采纳
  *   （draft → active，仍 private：只对 owner 可检索，共享仍走审批门）；
  *   存在同名捕获冲突的草稿跳过，留给人工在收件箱裁决。
  * - 草稿无实证标记且年龄 ≥ archiveAfterDays → 自动归档（陈旧候选清出收件箱）。
  *
- * 语义全部复用既有状态机（applyStatus）；每步在单事务内写 audit 留痕。
- * 调用方：hub 定时器（config.evolution）或 SA 手动触发 `evolution/tick`。
+ * v2（外部 AGI 工作记忆调度 + 负反馈淘汰）：
+ * - 效用反馈闭环（M4）：私有资产连续收到负反馈（outdated/wrong ≥ 2 且净负）自动降级为 deprecated；
+ *   团队资产不静默改状态（守住人审治理边界），但自动工作记忆调度会立即将其移出 auto 槽位。
+ * - 零手工绑定（M1）：按显著性（层级 × 遗忘曲线 × 30天赫布使用强化 × 跨会话实证信念 × 效用反馈）
+ *   自动维护每个活跃非模板 Agent 的 `source = 'auto'` 绑定（`inject` 进 `<core>` / `tool` 进 `<catalog>`），
+ *   绝不触碰用户手工（`manual`）或团队模板（`template`）固定槽位。
  */
 
 export interface EvolutionOptions {
@@ -25,21 +33,475 @@ export interface EvolutionOptions {
   adoptAfterHours: number;
   /** 无实证标记的草稿超过该天数 → 自动归档 */
   archiveAfterDays: number;
+  /** 是否运行自动工作记忆配装调度（M1；缺省 false，保持历史契约兼容） */
+  autoLoadout?: boolean;
+  /** 自动调度允许占用的总注入字符上限（含已有手工/模板注入估算），默认 4500 */
+  autoBudgetChars?: number;
+  /** 自动调度最多提拔多少条进入 inject（<core>/<skills>），默认 6 */
+  autoInjectMax?: number;
+  /** 自动调度最多维护多少条目录条目（<catalog>），默认 25 */
+  autoCatalogMax?: number;
   now?: Date;
+}
+
+export interface AutoLoadoutSummary {
+  agents_scanned: number;
+  agents_updated: number;
+  bound: number;
+  unbound: number;
 }
 
 export interface EvolutionResult {
   scanned: number;
   adopted: string[];
   archived: string[];
+  demoted?: string[];
+  auto_loadout?: AutoLoadoutSummary;
+}
+
+export interface SalienceInput {
+  type: string;
+  layer: MemoryLayer | null;
+  status: string;
+  visibility: string;
+  updated_at: string;
+  last_used_at: string | null;
+  proof_count?: number;
+  usage30d?: { injected: number; opened: number };
+  feedback?: Pick<FeedbackSummary, "helpful" | "outdated" | "wrong">;
+  now?: Date;
+}
+
+export interface AutoLoadoutOptions {
+  autoBudgetChars?: number;
+  autoInjectMax?: number;
+  autoCatalogMax?: number;
+  /** 可选过滤：只刷新指定 Agent 列表 */
+  agentIds?: string[];
+  /** 可选过滤：只刷新指定团队内（及可选指定所有者）的 Agent */
+  teamId?: string;
+  ownerUserId?: string;
+  now?: Date;
 }
 
 const EVIDENCE_RE = /实证|evidence/i;
+const DEFAULT_AUTO_BUDGET_CHARS = 4500;
+const DEFAULT_AUTO_INJECT_MAX = 6;
+const DEFAULT_AUTO_CATALOG_MAX = 25;
+/** 单条记忆自动进 <core> 全文注入的最大正文字符数；超长参考文档降级进 <catalog> 按需打开。 */
+const AUTO_INJECT_ITEM_MAX_CHARS = 2400;
+const AUTO_INJECT_ATOM_MAX_CHARS = 1400;
 
 interface DraftRow {
   id: string;
   created_at: string;
   content: string;
+}
+
+interface ActiveAgentRow {
+  id: string;
+  team_id: string;
+  owner_user_id: string;
+  name: string;
+  host: string;
+  description: string;
+  is_template: number;
+  status: string;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+interface CandidateAssetRow {
+  id: string;
+  type: string;
+  title: string;
+  summary: string;
+  layer: string | null;
+  visibility: string;
+  status: string;
+  updated_at: string;
+  last_used_at: string | null;
+  source: string;
+  content_chars: number;
+}
+
+interface ExistingBindingRow {
+  asset_id: string;
+  priority: number;
+  injection_mode: string;
+  source: string;
+  content_chars: number | null;
+  asset_type: string | null;
+  asset_summary_chars: number | null;
+}
+
+/** 是否已因连续负反馈触发自动屏蔽（禁止自动进入工作记忆）。 */
+export function isNegativeFeedbackBlocked(fb: Pick<FeedbackSummary, "helpful" | "outdated" | "wrong"> | undefined): boolean {
+  if (!fb) return false;
+  const neg = fb.outdated + fb.wrong;
+  return neg >= 2 && fb.helpful < neg;
+}
+
+/**
+ * 记忆显著性公式（ACT-R 遗忘曲线 × 赫布强化 × 多会话实证 × 效用反馈）。
+ * 纯函数，确定性可测。
+ */
+export function computeSalience(input: SalienceInput): number {
+  const now = input.now ?? new Date();
+  let base = 1.1;
+  let halfLifeDays = 14;
+  if (input.type === "memory") {
+    if (input.layer === "core") {
+      base = 3.0;
+      halfLifeDays = 90;
+    } else if (input.layer === "profile") {
+      base = 2.2;
+      halfLifeDays = 45;
+    } else {
+      base = 1.1;
+      halfLifeDays = 14;
+    }
+  } else if (input.type === "skill" || input.type === "wiki") {
+    base = 1.65;
+    halfLifeDays = 60;
+  } else {
+    base = 1.3;
+    halfLifeDays = 30;
+  }
+
+  const refIso = input.last_used_at && input.last_used_at > input.updated_at ? input.last_used_at : input.updated_at;
+  const refMs = Date.parse(refIso);
+  const ageDays = Number.isFinite(refMs) ? Math.max(0, (now.getTime() - refMs) / 86_400_000) : 0;
+  const decay = Math.pow(0.5, ageDays / halfLifeDays);
+  // 留 0.25 基底，确保高权 core/profile 不会因久未编辑彻底归零，同时让冷 atom 明显衰减
+  const recencyFactor = 0.25 + 0.75 * decay;
+
+  const opened = Math.max(0, input.usage30d?.opened ?? 0);
+  const injected = Math.max(0, input.usage30d?.injected ?? 0);
+  const usageBoost = 1 + 0.55 * Math.log1p(opened) + 0.15 * Math.log1p(injected);
+
+  const proof = Math.max(1, input.proof_count ?? 1);
+  const proofBoost = 1 + 0.25 * Math.min(4, proof - 1);
+
+  const fb = input.feedback ?? { helpful: 0, outdated: 0, wrong: 0 };
+  const netSignal = fb.helpful * 1.0 - fb.outdated * 1.2 - fb.wrong * 2.0;
+  const feedbackMult = Math.max(0.1, Math.min(2.0, 1 + 0.2 * netSignal));
+
+  const visBonus = input.visibility === "team" ? 1.15 : 1.0;
+  const statusMult = input.status === "deprecated" ? 0.1 : 1.0;
+
+  return Math.round(base * recencyFactor * usageBoost * proofBoost * feedbackMult * visBonus * statusMult * 10_000) / 10_000;
+}
+
+function usage30dMap(db: Db, now: Date): Map<string, { injected: number; opened: number }> {
+  const from = new Date(now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const rows = db
+    .prepare(
+      `SELECT asset_id, SUM(injected) AS injected, SUM(opened) AS opened
+         FROM usage_daily
+        WHERE day >= ?
+        GROUP BY asset_id`,
+    )
+    .all(from) as unknown as { asset_id: string; injected: number; opened: number }[];
+  const map = new Map<string, { injected: number; opened: number }>();
+  for (const r of rows) {
+    map.set(r.asset_id, { injected: Number(r.injected ?? 0), opened: Number(r.opened ?? 0) });
+  }
+  return map;
+}
+
+function parseProofCount(sourceJson: string): number {
+  try {
+    const src = JSON.parse(sourceJson) as { proof_count?: unknown; session_ids?: unknown };
+    if (typeof src.proof_count === "number" && Number.isFinite(src.proof_count) && src.proof_count >= 1) {
+      return src.proof_count;
+    }
+    if (Array.isArray(src.session_ids) && src.session_ids.length >= 1) {
+      return src.session_ids.length;
+    }
+  } catch {
+    // malformed json fallback
+  }
+  return 1;
+}
+
+function estimateInjectChars(type: string, contentChars: number, summaryChars: number): number {
+  if (type === "skill") {
+    return 40 + Math.min(summaryChars, 120);
+  }
+  return 72 + contentChars;
+}
+
+/** 负反馈自动降权：仅对私有活跃资产自动标 deprecated（团队资产走人审，不静默修改）。 */
+function autoDemoteByFeedback(db: Db, feedbackMap: Map<string, FeedbackSummary>): string[] {
+  const demoted: string[] = [];
+  for (const [assetId, fb] of feedbackMap) {
+    const neg = fb.outdated + fb.wrong;
+    const shouldDeprecate = neg >= 2 && (fb.helpful === 0 || (fb.wrong >= 2 && fb.wrong > fb.helpful));
+    if (!shouldDeprecate) continue;
+    const row = db
+      .prepare("SELECT id, status, visibility FROM asset WHERE id = ?")
+      .get(assetId) as { id: string; status: string; visibility: string } | undefined;
+    if (!row || row.status !== "active" || row.visibility !== "private") continue;
+    const asset = reloadAsset(db, assetId);
+    withTx(db, () => {
+      applyStatus(db, asset, "deprecated");
+      writeAudit(db, {
+        action: "evolution/auto-demote",
+        actor_user_id: asset.owner_user_id,
+        target_type: "asset",
+        target_id: asset.id,
+        detail: { reason: "negative feedback", helpful: fb.helpful, outdated: fb.outdated, wrong: fb.wrong },
+      });
+    });
+    demoted.push(asset.id);
+  }
+  return demoted;
+}
+
+/**
+ * M1 零手工绑定：自动为活跃非模板 Agent 调度 `source = 'auto'` 工作记忆槽位。
+ * - `manual` 与 `template` 绑定永久受保护，绝不改动或覆盖；
+ * - 预算受控：默认给自动注入预留至多 autoBudgetChars（减去手工/模板已占用的注入字符）；
+ * - 幂等零噪声：当目标 auto 槽位与当前一致时，不写库、不写审计、不改变 loadout digest。
+ */
+export function autoScheduleLoadouts(db: Db, options: AutoLoadoutOptions = {}): AutoLoadoutSummary {
+  const now = options.now ?? new Date();
+  const autoBudgetChars = options.autoBudgetChars ?? DEFAULT_AUTO_BUDGET_CHARS;
+  const autoInjectMax = options.autoInjectMax ?? DEFAULT_AUTO_INJECT_MAX;
+  const autoCatalogMax = options.autoCatalogMax ?? DEFAULT_AUTO_CATALOG_MAX;
+  if (!Number.isFinite(autoBudgetChars) || autoBudgetChars < 0) {
+    throw invalid("invalid argument", ["auto_budget_chars must be a non-negative number"]);
+  }
+  if (!Number.isInteger(autoInjectMax) || autoInjectMax < 0 || autoInjectMax > 50) {
+    throw invalid("invalid argument", ["auto_inject_max must be an integer in 0..50"]);
+  }
+  if (!Number.isInteger(autoCatalogMax) || autoCatalogMax < 0 || autoCatalogMax > 50) {
+    throw invalid("invalid argument", ["auto_catalog_max must be an integer in 0..50"]);
+  }
+
+  const where: string[] = ["status = 'active'", "is_template = 0"];
+  const params: Record<string, string> = {};
+  if (options.teamId !== undefined) {
+    where.push("team_id = :teamId");
+    params["teamId"] = options.teamId;
+  }
+  if (options.ownerUserId !== undefined) {
+    where.push("owner_user_id = :ownerUserId");
+    params["ownerUserId"] = options.ownerUserId;
+  }
+  if (options.agentIds !== undefined) {
+    if (options.agentIds.length === 0) {
+      return { agents_scanned: 0, agents_updated: 0, bound: 0, unbound: 0 };
+    }
+    const placeholders = options.agentIds.map((id, i) => {
+      params[`aid${i}`] = id;
+      return `:aid${i}`;
+    });
+    where.push(`id IN (${placeholders.join(", ")})`);
+  }
+
+  const agents = db
+    .prepare(`SELECT * FROM agent WHERE ${where.join(" AND ")} ORDER BY id`)
+    .all(params) as unknown as ActiveAgentRow[];
+
+  if (agents.length === 0) {
+    return { agents_scanned: 0, agents_updated: 0, bound: 0, unbound: 0 };
+  }
+
+  const usageMap = usage30dMap(db, now);
+  const feedbackMap = feedbackScoresByAsset(db, 90, now);
+  const nowStr = now.toISOString();
+  const createdAt = nowIso();
+
+  let agentsUpdated = 0;
+  let totalBound = 0;
+  let totalUnbound = 0;
+
+  const bindingsStmt = db.prepare(
+    `SELECT b.asset_id, b.priority, b.injection_mode, b.source,
+            LENGTH(v.content) AS content_chars, a.type AS asset_type, LENGTH(a.summary) AS asset_summary_chars
+       FROM agent_asset b
+       LEFT JOIN asset a ON a.id = b.asset_id
+       LEFT JOIN asset_version v ON v.asset_id = a.id AND v.version = COALESCE(b.pin_version, a.current_version)
+      WHERE b.agent_id = ?
+      ORDER BY b.priority, b.created_at, b.asset_id`,
+  );
+
+  const candidatesStmt = db.prepare(
+    `SELECT a.id, a.type, a.title, a.summary, a.layer, a.visibility, a.status,
+            a.updated_at, a.last_used_at, a.source, LENGTH(v.content) AS content_chars
+       FROM asset a
+       JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
+      WHERE ${ACCESSIBLE_SQL}
+        AND a.team_id = :tid
+        AND a.status = 'active'
+        AND ${NOT_EXPIRED_SQL}`,
+  );
+
+  for (const agentRow of agents) {
+    const agent: Pick<Agent, "id" | "team_id" | "owner_user_id"> = {
+      id: agentRow.id,
+      team_id: agentRow.team_id,
+      owner_user_id: agentRow.owner_user_id,
+    };
+    const existing = bindingsStmt.all(agent.id) as unknown as ExistingBindingRow[];
+    const pinnedIds = new Set<string>();
+    const existingAuto = new Map<string, { priority: number; injection_mode: string }>();
+    let pinnedInjectChars = 0;
+    let pinnedToolCount = 0;
+
+    for (const row of existing) {
+      if (row.source === "auto") {
+        existingAuto.set(row.asset_id, { priority: row.priority, injection_mode: row.injection_mode });
+      } else {
+        pinnedIds.add(row.asset_id);
+        if (row.injection_mode === "inject") {
+          pinnedInjectChars += estimateInjectChars(
+            row.asset_type ?? "memory",
+            row.content_chars ?? 0,
+            row.asset_summary_chars ?? 0,
+          );
+        } else {
+          pinnedToolCount++;
+        }
+      }
+    }
+
+    const principal: Principal = {
+      user: { id: agent.owner_user_id },
+      agent: { id: agent.id, owner_user_id: agent.owner_user_id },
+    };
+    const rawCandidates = candidatesStmt.all({
+      ...accessibleParams(principal),
+      tid: agent.team_id,
+      now: nowStr,
+    }) as unknown as CandidateAssetRow[];
+
+    const scored = rawCandidates
+      .filter((c) => !pinnedIds.has(c.id) && !isNegativeFeedbackBlocked(feedbackMap.get(c.id)))
+      .map((c) => {
+        const salience = computeSalience({
+          type: c.type,
+          layer: (c.layer as MemoryLayer | null) ?? null,
+          status: c.status,
+          visibility: c.visibility,
+          updated_at: c.updated_at,
+          last_used_at: c.last_used_at,
+          proof_count: parseProofCount(c.source),
+          usage30d: usageMap.get(c.id),
+          feedback: feedbackMap.get(c.id),
+          now,
+        });
+        return { row: c, salience };
+      })
+      .sort(
+        (a, b) =>
+          b.salience - a.salience ||
+          (a.row.updated_at < b.row.updated_at ? 1 : a.row.updated_at > b.row.updated_at ? -1 : 0) ||
+          (a.row.id < b.row.id ? -1 : 1),
+      );
+
+    const desired: { asset_id: string; priority: number; injection_mode: "inject" | "tool" }[] = [];
+    const chosenInject = new Set<string>();
+    let usedInjectChars = pinnedInjectChars;
+    let autoInjectCount = 0;
+
+    for (const item of scored) {
+      if (autoInjectCount >= autoInjectMax) break;
+      const c = item.row;
+      const est = estimateInjectChars(c.type, c.content_chars, c.summary.length);
+      const isSkill = c.type === "skill";
+      const isCoreOrProfile = c.type === "memory" && (c.layer === "core" || c.layer === "profile");
+      const isHotConciseAtom =
+        c.type === "memory" &&
+        (c.layer === "atom" || c.layer === null) &&
+        item.salience >= 1.35 &&
+        c.content_chars <= AUTO_INJECT_ATOM_MAX_CHARS;
+
+      const eligibleForInject =
+        (isSkill && item.salience >= 0.8) ||
+        (isCoreOrProfile && item.salience >= 0.8 && c.content_chars <= AUTO_INJECT_ITEM_MAX_CHARS) ||
+        isHotConciseAtom;
+
+      if (!eligibleForInject) continue;
+      if (usedInjectChars + est > autoBudgetChars) continue;
+
+      desired.push({
+        asset_id: c.id,
+        priority: 500 + autoInjectCount * 10,
+        injection_mode: "inject",
+      });
+      chosenInject.add(c.id);
+      usedInjectChars += est;
+      autoInjectCount++;
+    }
+
+    const maxAutoCatalog = Math.max(0, autoCatalogMax - pinnedToolCount);
+    let autoCatalogCount = 0;
+    for (const item of scored) {
+      if (autoCatalogCount >= maxAutoCatalog) break;
+      if (chosenInject.has(item.row.id)) continue;
+      if (item.salience < 0.2) continue;
+      desired.push({
+        asset_id: item.row.id,
+        priority: 700 + autoCatalogCount * 10,
+        injection_mode: "tool",
+      });
+      autoCatalogCount++;
+    }
+
+    // 检查是否发生变化（零变动不落盘、不污染审计）
+    const desiredMap = new Map(desired.map((d) => [d.asset_id, d]));
+    let addedOrChanged = 0;
+    let removed = 0;
+    for (const [aid, d] of desiredMap) {
+      const prev = existingAuto.get(aid);
+      if (!prev || prev.injection_mode !== d.injection_mode || prev.priority !== d.priority) {
+        addedOrChanged++;
+      }
+    }
+    for (const aid of existingAuto.keys()) {
+      if (!desiredMap.has(aid)) removed++;
+    }
+
+    if (addedOrChanged === 0 && removed === 0) continue;
+
+    withTx(db, () => {
+      db.prepare("DELETE FROM agent_asset WHERE agent_id = ? AND source = 'auto'").run(agent.id);
+      const ins = db.prepare(
+        `INSERT OR IGNORE INTO agent_asset (agent_id, asset_id, priority, injection_mode, pin_version, source, bound_by, created_at)
+         VALUES (?, ?, ?, ?, NULL, 'auto', ?, ?)`,
+      );
+      for (const d of desired) {
+        ins.run(agent.id, d.asset_id, d.priority, d.injection_mode, agent.owner_user_id, createdAt);
+      }
+      writeAudit(db, {
+        action: "evolution/auto-loadout",
+        actor_user_id: agent.owner_user_id,
+        actor_agent_id: agent.id,
+        target_type: "agent",
+        target_id: agent.id,
+        detail: {
+          bound: addedOrChanged,
+          unbound: removed,
+          inject_count: autoInjectCount,
+          tool_count: autoCatalogCount,
+        },
+      });
+    });
+
+    agentsUpdated++;
+    totalBound += addedOrChanged;
+    totalUnbound += removed;
+  }
+
+  return {
+    agents_scanned: agents.length,
+    agents_updated: agentsUpdated,
+    bound: totalBound,
+    unbound: totalUnbound,
+  };
 }
 
 export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResult {
@@ -94,7 +556,27 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
       archived.push(asset.id);
     }
   }
-  return { scanned: rows.length, adopted, archived };
+
+  const feedbackMap = feedbackScoresByAsset(db, 90, now);
+  const demoted = autoDemoteByFeedback(db, feedbackMap);
+
+  const autoSummary =
+    options.autoLoadout === true
+      ? autoScheduleLoadouts(db, {
+          autoBudgetChars: options.autoBudgetChars,
+          autoInjectMax: options.autoInjectMax,
+          autoCatalogMax: options.autoCatalogMax,
+          now,
+        })
+      : undefined;
+
+  return {
+    scanned: rows.length,
+    adopted,
+    archived,
+    ...(demoted.length > 0 || options.autoLoadout === true ? { demoted } : {}),
+    ...(autoSummary !== undefined ? { auto_loadout: autoSummary } : {}),
+  };
 }
 
 /** SA 手动触发入口（`evolution/tick` 动作）：权限判定在 core。 */

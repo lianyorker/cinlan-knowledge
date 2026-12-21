@@ -13,6 +13,7 @@ import {
 } from "@cinlan/knowledge-core";
 import { createHubServer, SERVER_VERSION } from "./server.js";
 import { loadConfig } from "./config.js";
+import { backfillEmbeddings, runConsolidation } from "./cognitive.js";
 
 /** 发布目录与仓库同构（install.md §3）：panel 的构建产物在兄弟包 `packages/panel/dist`。 */
 const PANEL_DIR = fileURLToPath(new URL("../../panel/dist", import.meta.url));
@@ -97,18 +98,55 @@ async function serve(argv: string[]): Promise<void> {
       }
     }, hours * 3600_000);
   }
-  // 自进化闭环（v1）：配置了 evolution.every 才开定时 tick（自动采纳带实证草稿 + 归档陈旧草稿）
+  // 自进化闭环（v1/v2）：草稿自愈 + 负反馈降权 + 可选 M1 自动工作记忆调度
   let evolutionTimer: ReturnType<typeof setInterval> | null = null;
   if (config.evolution !== undefined) {
     const evo = config.evolution;
     const hours = Number(evo.every.slice(0, -1));
     evolutionTimer = setInterval(() => {
       try {
-        const out = evolutionTick(db, { adoptAfterHours: evo.adoptAfterHours, archiveAfterDays: evo.archiveAfterDays });
+        const out = evolutionTick(db, {
+          adoptAfterHours: evo.adoptAfterHours,
+          archiveAfterDays: evo.archiveAfterDays,
+          autoLoadout: evo.autoLoadout,
+          autoBudgetChars: evo.autoBudgetChars,
+          autoInjectMax: evo.autoInjectMax,
+          autoCatalogMax: evo.autoCatalogMax,
+        });
         process.stderr.write(JSON.stringify({ level: "info", msg: "evolution tick", ...out }) + "\n");
       } catch (err) {
         process.stderr.write(JSON.stringify({ level: "error", msg: "evolution tick failed", error: (err as Error).message }) + "\n");
       }
+    }, hours * 3600_000);
+  }
+  // M2 启动轻回填 + M3 睡眠整理定时器
+  if (config.embedding?.provider !== undefined) {
+    void backfillEmbeddings(db, config.embedding, { limit: 100 })
+      .then((out) => {
+        if (out.embedded > 0 || out.errors.length > 0) {
+          process.stderr.write(JSON.stringify({ level: "info", msg: "startup embedding backfill", ...out }) + "\n");
+        }
+      })
+      .catch((err) => {
+        process.stderr.write(JSON.stringify({ level: "warn", msg: "startup embedding backfill failed", error: (err as Error).message }) + "\n");
+      });
+  }
+  let cognitiveTimer: ReturnType<typeof setInterval> | null = null;
+  if (config.cognitive?.every !== undefined) {
+    const hours = Number(config.cognitive.every.slice(0, -1));
+    cognitiveTimer = setInterval(() => {
+      const sa = db
+        .prepare("SELECT id, name, display_name, is_system_admin, status, created_at FROM user WHERE is_system_admin = 1 AND status = 'active' ORDER BY created_at LIMIT 1")
+        .get() as { id: string; name: string; display_name: string; is_system_admin: number; status: "active" | "disabled"; created_at: string } | undefined;
+      if (!sa) return;
+      const actor = { ...sa, is_system_admin: true };
+      void runConsolidation(db, config, actor)
+        .then((out) => {
+          process.stderr.write(JSON.stringify({ level: "info", msg: "cognitive consolidation", ...out }) + "\n");
+        })
+        .catch((err) => {
+          process.stderr.write(JSON.stringify({ level: "error", msg: "cognitive consolidation failed", error: (err as Error).message }) + "\n");
+        });
     }, hours * 3600_000);
   }
   const server = createHubServer({ db, config, panelDir: PANEL_DIR });
@@ -136,6 +174,7 @@ async function serve(argv: string[]): Promise<void> {
   const shutdown = () => {
     if (backupTimer !== null) clearInterval(backupTimer);
     if (evolutionTimer !== null) clearInterval(evolutionTimer);
+    if (cognitiveTimer !== null) clearInterval(cognitiveTimer);
     server.close(() => {
       closeDatabase(db);
       process.exit(0);

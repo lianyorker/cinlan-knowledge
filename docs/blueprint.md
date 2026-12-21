@@ -53,7 +53,7 @@
 
 | 定案 | 来源 | 红线 |
 | --- | --- | --- |
-| `packages/mcp`：五个工具 `knowledge_search / open / save / share / status` + `instructions` 生成 + 固定模板；对 `Rpc` 接口编程 | 两段式（search + open）同腾讯 knowledge tools 与 mcp-memory；一份定义给 `/mcp` 与 `ck mcp` 共用 | 全仓库只有这个包 import MCP SDK；不加第六个工具，新能力优先加参数 |
+| `packages/mcp`：十个工具 `knowledge_search / open / history / save / forget / restore / share / status / session_report / feedback` + `instructions` 生成 + 固定模板；对 `Rpc` 接口编程 | 两段式（search + open）+ 可逆遗忘 + 自动沉淀 + 效用反馈；一份定义给 `/mcp` 与 `ck mcp` 共用 | 全仓库只有这个包 import MCP SDK；工具面与动作注册表同源 |
 | `packages/cli`（`ck`）：`login / setup / mcp / hook / skills / import / doctor / rpc` | 宿主侧唯一可执行文件 | 不实现权限、不拼配装文本、不写宿主分支 |
 | `ck setup`：结构化合并宿主配置，dry-run 默认，`.bak` 备份，同名条目内容不同即拒绝 | 宿主配置格式各异（JSON / YAML / TOML） | 不覆盖他人条目；不做整文件重写式格式化 |
 | 三种投递（hook / `instructions` / `tool`）同源，每宿主只用一种完整投递 | 宿主对超长文本的处置不同 | 不截断；超限降级为 `brief` + 重读提示 |
@@ -75,7 +75,7 @@
 
 | 定案 | 来源 | 红线 |
 | --- | --- | --- |
-| `cinlan-knowledge serve --config knowledge.config.json` | 沿用 | 配置只有 `dataDir / listen / limits / log`（P3 加 `llm`），无密钥 |
+| `cinlan-knowledge serve --config knowledge.config.json` | 沿用 | 配置含 `dataDir / listen / limits / log` 及可选 `embedding / backup / evolution / cognitive`；外部模型密钥只走 `apiKeyEnv` 或 `0600` `apiKeyFile`，配置文件本身永不存明文密钥 |
 | 首个管理员：`cinlan-knowledge bootstrap`，key 只打印一次 | — | 不提供"默认密码" |
 | `/dl/ck.tgz` 与 sha256 随 hub release 一起构建 | 客户端与服务端版本配套 | 不改用手工分发 `ck` 包 |
 | systemd：release 目录 + symlink `current` | 本仓库惯例 | 服务器上不 git pull |

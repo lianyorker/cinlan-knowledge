@@ -4,12 +4,15 @@ import type {
   AclSubjectType,
   Agent,
   Asset,
+  AssetFeedback,
   AssetHit,
   AssetStatus,
   AssetType,
   AssetVersion,
   AuditRecord,
   BackupInfo,
+  FeedbackOutcome,
+  FeedbackSummary,
   Id,
   ImportedAsset,
   ImportStatus,
@@ -566,11 +569,45 @@ export interface RpcActions {
     req: { asset_id: Id; visibility?: Visibility; note?: string; acl?: AclEntry[]; snapshot?: string };
     res: { asset_id: Id; status: AssetStatus; visibility: Visibility; review_id: Id | null };
   };
-  /** 自进化闭环（v1）：自动采纳带实证标记的草稿（draft→active，仍 private）+ 归档无实证的陈旧草稿。
+  /** 效用反馈（M4）：标记一条可读资产对本次任务是否有用、过时或有误，驱动自进化显著性调整。 */
+  "asset/feedback": {
+    req: { asset_id: Id; outcome: FeedbackOutcome; note?: string };
+    res: { feedback: AssetFeedback; summary: FeedbackSummary };
+  };
+  /** 自进化闭环（v1/v2）：自动采纳带实证标记的草稿 + 归档陈旧草稿 + 负反馈自动降权 + 自动工作记忆配装调度。
    *  SA 手动触发或 hub 定时器（config.evolution）调用；每步写 audit 留痕。 */
   "evolution/tick": {
-    req: { adopt_after_hours?: number; archive_after_days?: number };
-    res: { scanned: number; adopted: Id[]; archived: Id[] };
+    req: {
+      adopt_after_hours?: number;
+      archive_after_days?: number;
+      auto_loadout?: boolean;
+      auto_budget_chars?: number;
+      auto_inject_max?: number;
+      auto_catalog_max?: number;
+    };
+    res: {
+      scanned: number;
+      adopted: Id[];
+      archived: Id[];
+      demoted?: Id[];
+      auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
+    };
+  };
+  /** 认知睡眠整理（M2/M3）：SA 手动触发一轮向量回填 + 无标签自动归类 + 碎片主题摘要巩固。 */
+  "evolution/consolidate": {
+    req: {
+      embed?: boolean;
+      auto_tag?: boolean;
+      auto_reflect?: boolean;
+      limit?: number;
+      dry_run?: boolean;
+    };
+    res: {
+      embedded: number;
+      tagged: { asset_id: Id; tags: string[] }[];
+      reflected: { team_id: Id; topic: string; asset_id: Id | null; action: "created" | "updated" | "pending_review" | "dry_run"; review_id?: Id | null }[];
+      errors: string[];
+    };
   };
 }
 

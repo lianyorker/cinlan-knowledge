@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Asset } from "@cinlan/knowledge-sdk";
 import { deliveryStatus, ORBIT_INNER, ORBIT_OUTER, orbit, preferredView, spaceQuery, topicMass } from "../src/lib/space.js";
+import { computeConstellationLayout, computeStarHeat, mobiusPoint } from "../src/lib/nebula.js";
 
 test("少量与无标签内容优先列表，显式视图覆盖默认选择", () => {
   assert.equal(preferredView([{ topic: "", count: 90 }], null), "list");
@@ -52,4 +53,62 @@ test("主题质量权重按知识数量单调拉开层级", () => {
   assert.ok(medium > 0.7 && medium <= 1, `5 条主题质量应明显放大，实际 ${medium}`);
   assert.ok(topicMass(1, 1) < topicMass(6, 6));
   assert.equal(topicMass(59, 59), 1);
+});
+
+test("莫比乌斯环满足单侧半扭转拓扑闭合，且星座解算器在窄屏与宽屏下均零重叠", () => {
+  const start = mobiusPoint(0, 1, 1, 0.3);
+  const halfTurn = mobiusPoint(Math.PI * 2, -1, 1, 0.3);
+  const fullLoop = mobiusPoint(Math.PI * 4, 1, 1, 0.3);
+  assert.ok(Math.hypot(start.x - halfTurn.x, start.y - halfTurn.y, start.z - halfTurn.z) < 1e-9);
+  assert.ok(Math.hypot(start.x - fullLoop.x, start.y - fullLoop.y, start.z - fullLoop.z) < 1e-9);
+
+  const topics = [
+    ["发布运维", 6], ["工程架构", 6], ["团队协作", 5], ["个人偏好", 5], ["", 2],
+  ].map(([topic, count], colorIndex) => ({
+    topic: String(topic),
+    count: Number(count),
+    colorIndex,
+    stars: Array.from({ length: Number(count) }, (_, i) => ({ id: `${colorIndex}-${i}`, title: `星点 ${i}`, type: i === 0 ? "wiki" : "memory" })),
+  }));
+
+  for (const [width, height] of [[292, 380], [360, 380], [720, 440], [1200, 500]] as const) {
+    const layout = computeConstellationLayout({ width, height, topics, grouped: false, compact: false });
+    assert.equal(layout.stars.length, 24);
+    for (const s of layout.stars) {
+      assert.ok(s.x > 0 && s.x < width && s.y > 0 && s.y < height, `越界 (${s.x},${s.y}) in ${width}x${height}`);
+      for (const t of layout.topics) {
+        const hitPill = Math.abs(s.x - t.x) < t.halfW && Math.abs(s.y - t.y) < t.halfH;
+        assert.equal(hitPill, false, `星点 ${s.id} 被主题胶囊 ${t.topic} 遮挡 in ${width}x${height}`);
+      }
+    }
+    for (let i = 0; i < layout.stars.length; i++) {
+      for (let j = i + 1; j < layout.stars.length; j++) {
+        const d = Math.hypot(layout.stars[i]!.x - layout.stars[j]!.x, layout.stars[i]!.y - layout.stars[j]!.y);
+        assert.ok(d >= 18, `星点过近 ${d.toFixed(1)}px in ${width}x${height}`);
+      }
+    }
+  }
+});
+
+test("跨主题多标签生成神经突触连线，且显著度随层级与使用热度单调上升", () => {
+  const layout = computeConstellationLayout({
+    width: 820,
+    height: 440,
+    grouped: false,
+    compact: false,
+    topics: [
+      { topic: "deploy", count: 2, colorIndex: 0, stars: [
+        { id: "a1", title: "发版SOP", type: "memory", tier: "direct", heat: 0.95, tags: ["deploy", "ops", "release"] },
+        { id: "a2", title: "打包脚本", type: "memory", tier: "pool", heat: 0.4, tags: ["deploy"] },
+      ] },
+      { topic: "ops", count: 1, colorIndex: 1, stars: [
+        { id: "b1", title: "165巡检", type: "memory", tier: "catalog", heat: 0.7, tags: ["ops", "release"] },
+      ] },
+    ],
+  });
+  assert.ok(layout.synapses.some((s) => s.kind === "topic-bridge" && s.fromStarId === "a1" && s.toTopic === "ops"));
+  assert.ok(layout.synapses.some((s) => s.kind === "star-bridge" && s.tag === "release"));
+  const cold = computeStarHeat({ layer: "atom", tier: "pool", usageCount: 0, updatedAt: "2025-01-01T00:00:00Z", nowMs: Date.parse("2026-12-21T00:00:00Z") });
+  const hot = computeStarHeat({ layer: "core", tier: "direct", usageCount: 12, proofCount: 4, updatedAt: "2026-12-21T00:00:00Z", nowMs: Date.parse("2026-12-21T00:00:00Z") });
+  assert.ok(hot > cold + 0.5, `hot=${hot} should clearly exceed cold=${cold}`);
 });

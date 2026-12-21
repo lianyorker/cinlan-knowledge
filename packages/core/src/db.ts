@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import * as sqliteVec from "sqlite-vec";
 import migration0001 from "./migrations/0001.js";
 import migration0002 from "./migrations/0002.js";
+import migration0003 from "./migrations/0003.js";
 
 /**
  * 全仓库唯一 import node:sqlite 的地方。
@@ -15,7 +16,7 @@ export interface Migration {
   sql: string;
 }
 
-export const MIGRATIONS: Migration[] = [migration0001, migration0002];
+export const MIGRATIONS: Migration[] = [migration0001, migration0002, migration0003];
 
 export type Db = DatabaseSync;
 

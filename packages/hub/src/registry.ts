@@ -70,7 +70,9 @@ export const P1_ACTIONS = [
   "inbox/compare",
   "inbox/adopt",
   "asset/rollback",
+  "asset/feedback",
   "evolution/tick",
+  "evolution/consolidate",
 ] as const satisfies readonly ActionName[];
 
 const P1_SET: ReadonlySet<string> = new Set(P1_ACTIONS);

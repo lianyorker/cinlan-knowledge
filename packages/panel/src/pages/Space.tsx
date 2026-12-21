@@ -185,7 +185,7 @@ function Workspace({ teamId }: { teamId: string }) {
           <div className="sp-main">
             {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : !data ? <LoadingState /> :
               !rows.length ? empty : view === "map" ?
-              <TopicMap key={requestKey} topics={topics} rows={rows} topic={topic} selected={visible?.id}
+              <TopicMap key={requestKey} topics={topics} rows={rows} receipt={preview.receipt} topic={topic} selected={visible?.id}
                 select={setPicked} filter={chooseTopic} toList={() => selectView("list")} /> :
               view === "timeline" ? <Timeline {...rowProps} /> : <section className="sp-card"><KnowledgeRows {...rowProps} /></section>}
             {(view !== "map" || topic !== undefined || !rows.length) && data && controls}

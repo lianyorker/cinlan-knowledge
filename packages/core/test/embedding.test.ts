@@ -63,7 +63,7 @@ function makeAsset(db: Fixture["db"], who: User, teamId: string, title: string, 
 test("migration 0002 applied, vec0 opportunistically creatable, extension loaded", () => {
   const { db, dir } = fixture();
   try {
-    assert.equal(currentVersion(db), 2);
+    assert.ok(currentVersion(db) >= 2);
     assert.ok(vecAvailable(db), "sqlite-vec should load on this platform");
     assert.equal(vecTableExists(db), false, "vec0 is not created by the versioned migration");
     assert.equal(ensureVec0(db, 4), true);
