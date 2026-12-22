@@ -9,6 +9,7 @@ import { ReviewsPage } from "./Reviews.js";
 import { AssetMark, EmptyState, ErrorBlock, LoadingState, PageHeader, ReadonlyContent, RecordEntry, WorkDrawer, toApiError, useAsync } from "../app/ui.js";
 import { assetTypeLabel, formatTime } from "../lib/format.js";
 import { ApiError } from "../lib/api.js";
+import { tr } from "../lib/i18n.js";
 import "./inbox.css";
 
 /**
@@ -17,21 +18,18 @@ import "./inbox.css";
  * 草稿仅 owner 可见（access.ts 的 draft 谓词），他人的收件箱天然是空的。
  */
 
-const DRAFT_TITLE = "收件箱";
-const DRAFT_HINT = "查看从会话中提取的知识草稿。采纳前仅自己可见，采纳后再决定是否共享。";
-
 export function InboxPage() {
   const { currentTeam, verification, route } = useApp();
   const navigate = useNavigate();
   const sections = [
-    { name: "drafts", label: "个人草稿" },
-    { name: "conflicts", label: "记忆冲突" },
-    ...(isTeamAdmin(verification!, currentTeam) ? [{ name: "team", label: "团队审批" }] : []),
-    { name: "mine", label: "我的申请" },
+    { name: "drafts", label: tr("个人草稿", "Personal Drafts") },
+    { name: "conflicts", label: tr("记忆冲突", "Conflicts") },
+    ...(isTeamAdmin(verification!, currentTeam) ? [{ name: "team", label: tr("团队审批", "Team Reviews") }] : []),
+    { name: "mine", label: tr("我的申请", "My Requests") },
   ];
   const active = sections.find((item) => item.name === route.query.get("section"))?.name ?? "drafts";
   return <>
-    <nav className="ck-inbox-nav" aria-label="收件箱分组">
+    <nav className="ck-inbox-nav" aria-label={tr("收件箱分组", "Inbox sections")}>
       {sections.map((s) => <button key={s.name} aria-current={active === s.name ? "page" : undefined}
         onClick={() => navigate(buildPath({ name: "inbox", query: { team: currentTeam ?? undefined, section: s.name } }))}>
         {s.label}
@@ -47,16 +45,16 @@ function DraftQueue({ conflicts }: { conflicts: boolean }) {
   const [extracting, setExtracting] = useState(false);
   const state = useDrafts();
   const rows = conflicts ? state.items.filter((item) => item.conflict) : state.items;
-  const emptyTitle = conflicts ? "暂无待核对的冲突" : "收件箱是空的";
+  const emptyTitle = conflicts ? tr("暂无待核对的冲突", "No conflicts to resolve") : tr("收件箱是空的", "Your Inbox is empty");
 
   return (
     <>
       <PageHeader
-        title={DRAFT_TITLE}
-        description={DRAFT_HINT}
+        title={tr("收件箱", "Inbox")}
+        description={tr("查看从会话中提取的知识草稿。采纳前仅自己可见，采纳后再决定是否共享。", "Review knowledge drafts captured from sessions. Drafts stay private until you adopt and optionally share them.")}
         actions={
           <Button variant="outline" icon={<Sparkles size={14} />} onClick={() => setExtracting(true)}>
-            从对话提炼草稿
+            {tr("从对话提炼草稿", "Extract from Transcript")}
           </Button>
         }
       />
@@ -66,7 +64,7 @@ function DraftQueue({ conflicts }: { conflicts: boolean }) {
       {!state.loading && !state.error && rows.length === 0 ? (
         <EmptyState
           title={emptyTitle}
-          hint="会话生成的知识草稿会出现在这里，采纳后可在资产库中检索。"
+          hint={tr("会话生成的知识草稿会出现在这里，采纳后可在资产库中检索。", "Drafts extracted from agent sessions appear here and enter active search once adopted.")}
         />
       ) : null}
 
@@ -77,17 +75,17 @@ function DraftQueue({ conflicts }: { conflicts: boolean }) {
             data={rows}
             hover
             columns={[
-              { colKey: "title", title: "草稿名称", cell: ({ row }) => <RecordEntry icon={<AssetMark type={row.type} />}
+              { colKey: "title", title: tr("草稿名称", "Draft Title"), cell: ({ row }) => <RecordEntry icon={<AssetMark type={row.type} />}
                 title={row.title} meta={assetTypeLabel(row.type)} onOpen={() => setOpenId(row.id)} /> },
-              { colKey: "layer", title: "记忆层", width: "16%", cell: ({ row }) => <span className="ck-muted">{row.layer ?? "—"}</span> },
-              { colKey: "created_at", title: "收到时间", width: "23%", cell: ({ row }) => <span className="ck-time">{formatTime(row.created_at)}</span> },
+              { colKey: "layer", title: tr("记忆层", "Layer"), width: "16%", cell: ({ row }) => <span className="ck-muted">{row.layer ?? "—"}</span> },
+              { colKey: "created_at", title: tr("收到时间", "Received"), width: "23%", cell: ({ row }) => <span className="ck-time">{formatTime(row.created_at)}</span> },
               {
                 colKey: "ops",
                 title: "",
                 width: 120,
                 cell: ({ row }) => (
                   <Button variant="text" size="small" theme="primary" onClick={() => setOpenId(row.id)}>
-                    {row.conflict ? "核对冲突" : "处理"}
+                    {row.conflict ? tr("核对冲突", "Resolve") : tr("处理", "Review")}
                   </Button>
                 ),
               },
@@ -128,11 +126,11 @@ function ExtractDrawer(props: { onClose(): void; onDone(): void }) {
 
   const runExtract = async (save: boolean) => {
     if (!app.currentTeam) {
-      MessagePlugin.warning("请先选择当前团队");
+      MessagePlugin.warning(tr("请先选择当前团队", "Please select a team first"));
       return;
     }
     if (transcript.trim().length < 16) {
-      MessagePlugin.warning("请粘贴至少 16 字的对话、排障或会议记录");
+      MessagePlugin.warning(tr("请粘贴至少 16 字的对话、排障或会议记录", "Please paste at least 16 characters of transcript or debugging notes"));
       return;
     }
     setBusy(save ? "save" : "preview");
@@ -143,13 +141,18 @@ function ExtractDrawer(props: { onClose(): void; onDone(): void }) {
         transcript: transcript.trim(),
         save_drafts: save,
       });
-      setMode(res.mode === "llm" ? `LLM · ${res.model}` : "规则分段提炼");
+      setMode(res.mode === "llm" ? `LLM · ${res.model}` : tr("规则分段提炼", "Heuristic extraction"));
       setCandidates(res.candidates);
       if (save) {
-        MessagePlugin.success(`已提炼并写入 ${res.created_draft_ids.length} 条草稿到收件箱${res.skipped ? `（跳过重复 ${res.skipped} 条）` : ""}`);
+        MessagePlugin.success(
+          tr(
+            `已提炼并写入 ${res.created_draft_ids.length} 条草稿到收件箱${res.skipped ? `（跳过重复 ${res.skipped} 条）` : ""}`,
+            `Extracted and saved ${res.created_draft_ids.length} draft(s) to Inbox${res.skipped ? ` (${res.skipped} duplicate skipped)` : ""}`,
+          ),
+        );
         props.onDone();
       } else if (res.candidates.length === 0) {
-        MessagePlugin.info("未发现值得长期沉淀的独立知识点");
+        MessagePlugin.info(tr("未发现值得长期沉淀的独立知识点", "No standalone reusable takeaways detected"));
       }
     } catch (err) {
       setError(toApiError(err));
@@ -159,40 +162,43 @@ function ExtractDrawer(props: { onClose(): void; onDone(): void }) {
   };
 
   return (
-    <WorkDrawer context="收件箱 · 自动沉淀" title="从原始对话记录提炼记忆草稿" onClose={props.onClose}>
+    <WorkDrawer context={tr("收件箱 · 自动沉淀", "Inbox · Auto Extraction")} title={tr("从原始对话记录提炼记忆草稿", "Extract Memory Drafts from Transcript")} onClose={props.onClose}>
       <div className="ck-drawer-body" style={{ display: "grid", gap: 14 }}>
         <p className="ck-muted" style={{ margin: 0 }}>
-          粘贴一段排障过程、会议纪要或 Agent 会话日志；大脑会自动抽取可独立复用的原子知识，并做敏感凭据与相似记忆预检，最终落为仅自己可见的私有草稿。
+          {tr(
+            "粘贴一段排障过程、会议纪要或 Agent 会话日志；大脑会自动抽取可独立复用的原子知识，并做敏感凭据与相似记忆预检，最终落为仅自己可见的私有草稿。",
+            "Paste debugging logs, meeting notes, or agent transcripts. The engine extracts reusable atomic takeaways, scans for secrets and similar memories, and saves them as private drafts.",
+          )}
         </p>
         {error && <ErrorBlock error={error} onRetry={() => setError(null)} />}
         <Textarea
           value={transcript}
           autosize={{ minRows: 6, maxRows: 12 }}
-          placeholder="粘贴原始对话、报错排查总结或评审结论…"
+          placeholder={tr("粘贴原始对话、报错排查总结或评审结论…", "Paste raw conversation, debugging summary, or review takeaways…")}
           onChange={(v) => setTranscript(String(v))}
         />
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <Button variant="outline" loading={busy === "preview"} disabled={busy !== null} onClick={() => void runExtract(false)}>
-            预览提炼结果
+            {tr("预览提炼结果", "Preview Candidates")}
           </Button>
           <Button theme="primary" loading={busy === "save"} disabled={busy !== null} onClick={() => void runExtract(true)}>
-            提炼并写入收件箱草稿
+            {tr("提炼并写入收件箱草稿", "Extract & Save to Inbox")}
           </Button>
         </div>
         {candidates.length > 0 && (
           <div style={{ display: "grid", gap: 10 }}>
             <div className="ck-muted">
-              共提炼 {candidates.length} 条候选（{mode}）：
+              {tr(`共提炼 ${candidates.length} 条候选（${mode}）：`, `Extracted ${candidates.length} candidate(s) (${mode}):`)}
             </div>
             {candidates.map((c, idx) => (
               <section key={idx} className="ck-inbox-choice">
                 <div style={{ fontWeight: 600 }}>{c.title} <span className="ck-muted">· {c.layer}{c.tags.length ? ` · #${c.tags.join(" #")}` : ""}</span></div>
                 <ReadonlyContent text={c.content} />
                 {c.warnings?.similar && c.warnings.similar.length > 0 && (
-                  <div className="ck-muted">相似预警：已有高度相关记忆「{c.warnings.similar[0]!.title}」</div>
+                  <div className="ck-muted">{tr(`相似预警：已有高度相关记忆「${c.warnings.similar[0]!.title}」`, `Similar existing asset: "${c.warnings.similar[0]!.title}"`)}</div>
                 )}
                 {c.warnings?.pii && c.warnings.pii.length > 0 && (
-                  <div style={{ color: "var(--ck-danger)", fontSize: 12 }}>凭据预警：疑似包含 {c.warnings.pii.map((p) => p.kind).join(", ")}</div>
+                  <div style={{ color: "var(--ck-danger)", fontSize: 12 }}>{tr(`凭据预警：疑似包含 ${c.warnings.pii.map((p) => p.kind).join(", ")}`, `Secret warning: detected possible ${c.warnings.pii.map((p) => p.kind).join(", ")}`)}</div>
                 )}
               </section>
             ))}
@@ -233,11 +239,11 @@ export function DraftDrawer(props: { assetId: string; onClose(): void; onDone():
         ...(!keepActive && visibility === "team" ? { visibility: "team", note: note.trim() || undefined } : {}),
       });
       if (keepActive) {
-        MessagePlugin.success("已保留当前记忆，其他版本已归档。");
+        MessagePlugin.success(tr("已保留当前记忆，其他版本已归档。", "Kept active memory; other versions archived."));
       } else if (out.review_id !== null && out.review_id !== undefined) {
-        MessagePlugin.success("已采纳；共享申请进入审批队列。");
+        MessagePlugin.success(tr("已采纳；共享申请进入审批队列。", "Adopted; share request submitted for review."));
       } else {
-        MessagePlugin.success(visibility === "team" ? "已采纳并共享给团队。" : "已采纳（保持私有）。");
+        MessagePlugin.success(visibility === "team" ? tr("已采纳并共享给团队。", "Adopted and shared with the team.") : tr("已采纳（保持私有）。", "Adopted (kept private)."));
       }
       setNote("");
       props.onDone();
@@ -253,8 +259,8 @@ export function DraftDrawer(props: { assetId: string; onClose(): void; onDone():
     setBusy(true);
     setError(null);
     try {
-      await app.call("asset/set-status", { asset_id: asset.id, action: "archive", note: "草稿丢弃" });
-      MessagePlugin.success("已丢弃（归档）。");
+      await app.call("asset/set-status", { asset_id: asset.id, action: "archive", note: tr("草稿丢弃", "Draft discarded") });
+      MessagePlugin.success(tr("已丢弃（归档）。", "Discarded (archived)."));
       props.onDone();
     } catch (cause) {
       setError(toApiError(cause));
@@ -264,13 +270,13 @@ export function DraftDrawer(props: { assetId: string; onClose(): void; onDone():
   };
 
   return (
-    <WorkDrawer context="收件箱 · 草稿" title={asset?.title ?? "草稿详情"} onClose={props.onClose}>
+    <WorkDrawer context={tr("收件箱 · 草稿", "Inbox · Draft")} title={asset?.title ?? tr("草稿详情", "Draft Detail")} onClose={props.onClose}>
       {state.loading ? <LoadingState /> : null}
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : null}
       {asset && !state.loading && !state.error ? (
         <div className="ck-drawer-body">
           {error ? <ErrorBlock error={error} onRetry={() => { setError(null); setSelected(null); state.reload(); }} /> : null}
-          {snapshot && <div role="note"><strong>同名记忆冲突</strong> · 请选择保留的版本，确认后其余版本将归档。</div>}
+          {snapshot && <div role="note"><strong>{tr("同名记忆冲突", "Title Conflict")}</strong> · {tr("请选择保留的版本，确认后其余版本将归档。", "Pick the version to keep; other versions will be archived.")}</div>}
           <div className="ck-inbox-choices">
             {choices.map(({ asset: item, content }, index) => {
               const ids = item.source.session_ids ?? (item.source.session_id ? [item.source.session_id] : []);
@@ -278,32 +284,32 @@ export function DraftDrawer(props: { assetId: string; onClose(): void; onDone():
                 <section key={item.id} className="ck-inbox-choice" data-selected={selected === item.id}>
                   {snapshot && <label>
                     <input type="radio" name="fact" disabled={busy} checked={selected === item.id} onChange={() => setSelected(item.id)} />
-                    保留版本 {index + 1}{item.status === "active" ? "（当前生效）" : ""}
+                    {tr(`保留版本 ${index + 1}`, `Keep version ${index + 1}`)}{item.status === "active" ? tr("（当前生效）", " (currently active)") : ""}
                   </label>}
                   <ReadonlyContent text={content} />
-                  <div className="ck-muted">收到于 {formatTime(item.created_at)} · {ids.length ? `${ids.length} 份来源` : "未提供会话 ID"}</div>
+                  <div className="ck-muted">{tr(`收到于 ${formatTime(item.created_at)}`, `Received ${formatTime(item.created_at)}`)} · {ids.length ? tr(`${ids.length} 份来源`, `${ids.length} source(s)`) : tr("未提供会话 ID", "No session ID")}</div>
                   {ids.map((id) => {
                     const at = item.source.session_times?.find((entry) => entry.session_id === id)?.at;
-                    return <div key={id} className="ck-muted">会话 {id}{at && ` · ${formatTime(at)}`}</div>;
+                    return <div key={id} className="ck-muted">{tr("会话", "Session")} {id}{at && ` · ${formatTime(at)}`}</div>;
                   })}
                 </section>
               );
             })}
           </div>
           <div className="ck-section">
-            <h3 className="ck-section-title">采纳</h3>
+            <h3 className="ck-section-title">{tr("采纳", "Adopt")}</h3>
             <div className="ck-row-actions">
               {!keepActive && <Select
                 value={visibility}
                 options={[
-                  { label: "保持私有", value: "keep" },
-                  { label: "同时申请共享给团队", value: "team" },
+                  { label: tr("保持私有", "Keep Private"), value: "keep" },
+                  { label: tr("同时申请共享给团队", "Also Share with Team"), value: "team" },
                 ]}
                 onChange={(value) => setVisibility(value === "team" ? "team" : "keep")}
                 style={{ width: 220 }}
               />}
               <Button theme="primary" loading={busy} disabled={!chosen} onClick={() => void adopt()}>
-                {snapshot ? "确认保留并归档其他版本" : "采纳"}
+                {snapshot ? tr("确认保留并归档其他版本", "Keep Selected & Archive Others") : tr("采纳", "Adopt")}
               </Button>
             </div>
             {!keepActive && visibility === "team" ? (
@@ -311,20 +317,20 @@ export function DraftDrawer(props: { assetId: string; onClose(): void; onDone():
                 <Input
                   value={note}
                   onChange={(value) => setNote(value)}
-                  placeholder="给审批人的说明（可留空）"
+                  placeholder={tr("给审批人的说明（可留空）", "Note for reviewer (optional)")}
                   style={{ flex: 1 }}
                 />
               </div>
             ) : null}
             <p className="ck-muted" style={{ marginTop: 8 }}>
-              采纳后草稿转正进入检索；共享到团队按团队策略可能需要管理员审批。
+              {tr("采纳后草稿转正进入检索；共享到团队按团队策略可能需要管理员审批。", "Once adopted, the draft enters active search; sharing to team follows your team's review policy.")}
             </p>
           </div>
           {!snapshot && <div className="ck-section">
-            <h3 className="ck-section-title">丢弃</h3>
-            <Popconfirm content="丢弃即归档，之后可在资产库里恢复。继续？" onConfirm={() => void discard()}>
+            <h3 className="ck-section-title">{tr("丢弃", "Discard")}</h3>
+            <Popconfirm content={tr("丢弃即归档，之后可在资产库里恢复。继续？", "Discarding archives this draft (restorable from Assets). Continue?")} onConfirm={() => void discard()}>
               <Button variant="outline" theme="danger" loading={busy}>
-                丢弃这条草稿
+                {tr("丢弃这条草稿", "Discard Draft")}
               </Button>
             </Popconfirm>
           </div>}

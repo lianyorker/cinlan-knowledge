@@ -1,4 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { ConfigProvider } from "tdesign-react";
+import enUS from "tdesign-react/es/locale/en_US";
+import zhCN from "tdesign-react/es/locale/zh_CN";
 import { useApp } from "./context.js";
 import { Shell } from "./Shell.js";
 import { LoginPage } from "../pages/Login.js";
@@ -7,6 +10,7 @@ import { AssetsPage } from "../pages/Assets.js";
 import { InboxPage } from "../pages/Inbox.js";
 import { ReviewsPage } from "../pages/Reviews.js";
 import { EmptyState, LoadingState } from "./ui.js";
+import { useI18n } from "../lib/i18n.js";
 
 const SearchPage = lazy(() => import("../pages/Search.js").then((m) => ({ default: m.SearchPage })));
 const AgentsPage = lazy(() => import("../pages/Agents.js").then((m) => ({ default: m.AgentsPage })));
@@ -22,6 +26,7 @@ const GuidePage = lazy(() => import("../pages/Guide.js").then((m) => ({ default:
 /** 顶层路由（lib/router.ts）：没有会话一律进登录页；详情页可深链。 */
 export function App() {
   const app = useApp();
+  const { lang, tr } = useI18n();
   const [dark, setDark] = useState(() => {
     try { return localStorage.getItem("ck.panel.theme") === "dark"; }
     catch { return false; }
@@ -42,7 +47,7 @@ export function App() {
   // 不把登录页留在历史栈里；原有深链仍在验证后原地打开。
   useEffect(() => {
     if (app.key === null || app.verification === null) {
-      document.title = "登录 · 星澜记忆";
+      document.title = tr("登录 · 星澜记忆", "Sign In · Cinlan Memory");
       return;
     }
     if (app.route.name === "login") {
@@ -51,35 +56,43 @@ export function App() {
     } else if (location.pathname === "/panel" || location.pathname === "/panel/") {
       history.replaceState(history.state, "", `/panel/space${location.search}${location.hash}`);
     }
-  }, [app.key, app.verification, app.route]);
+  }, [app.key, app.verification, app.route, lang, tr]);
+
+  const globalConfig = lang === "en" ? enUS : zhCN;
 
   if (app.key === null || app.verification === null) {
-    return <LoginPage />;
+    return (
+      <ConfigProvider globalConfig={globalConfig}>
+        <LoginPage key={lang} dark={dark} toggleTheme={toggleTheme} />
+      </ConfigProvider>
+    );
   }
 
   const route = app.route;
 
   return (
-    <Shell dark={dark} toggleTheme={toggleTheme}>
-      <Suspense fallback={<LoadingState />}>
-        {route.name === "space" && <SpacePage key={app.currentTeam} />}
-        {route.name === "search" && <SearchPage key={app.currentTeam} />}
-        {route.name === "assets" && <AssetsPage key={app.currentTeam} />}
-        {route.name === "inbox" && <InboxPage key={app.currentTeam} />}
-        {route.name === "reviews" && <ReviewsPage key={app.currentTeam} />}
-        {route.name === "agents" && <AgentsPage key={app.currentTeam} />}
-        {route.name === "agent" && <AgentDetailPage key={route.id} agentId={route.id} />}
-        {route.name === "teams" && <TeamsPage />}
-        {route.name === "team" && <TeamDetailPage key={route.id} teamId={route.id} />}
-        {route.name === "access" && <AccessPage />}
-        {route.name === "usage" && <UsagePage />}
-        {route.name === "audit" && <AuditPage key={app.currentTeam} />}
-        {route.name === "evolution" && <EvolutionPage key={app.currentTeam} />}
-        {route.name === "guide" && <GuidePage />}
-        {route.name === "notFound" && (
-          <EmptyState title="页面不存在" hint="检查地址，或从左侧菜单进入。" />
-        )}
-      </Suspense>
-    </Shell>
+    <ConfigProvider globalConfig={globalConfig}>
+      <Shell key={lang} dark={dark} toggleTheme={toggleTheme}>
+        <Suspense fallback={<LoadingState />}>
+          {route.name === "space" && <SpacePage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "search" && <SearchPage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "assets" && <AssetsPage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "inbox" && <InboxPage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "reviews" && <ReviewsPage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "agents" && <AgentsPage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "agent" && <AgentDetailPage key={`${lang}:${route.id}`} agentId={route.id} />}
+          {route.name === "teams" && <TeamsPage key={lang} />}
+          {route.name === "team" && <TeamDetailPage key={`${lang}:${route.id}`} teamId={route.id} />}
+          {route.name === "access" && <AccessPage key={lang} />}
+          {route.name === "usage" && <UsagePage key={lang} />}
+          {route.name === "audit" && <AuditPage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "evolution" && <EvolutionPage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "guide" && <GuidePage key={lang} />}
+          {route.name === "notFound" && (
+            <EmptyState title={tr("页面不存在", "Page Not Found")} hint={tr("检查地址，或从左侧菜单进入。", "Check the URL or navigate from the sidebar menu.")} />
+          )}
+        </Suspense>
+      </Shell>
+    </ConfigProvider>
   );
 }

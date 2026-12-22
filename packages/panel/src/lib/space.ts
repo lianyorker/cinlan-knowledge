@@ -1,5 +1,6 @@
 import type { Asset, ResolveResult } from "@cinlan/knowledge-sdk";
 import { formatTime, skipReasonLabel } from "./format.js";
+import { tr } from "./i18n.js";
 
 export type SpaceView = "map" | "list" | "timeline";
 export type Topic = { topic: string; count: number };
@@ -18,7 +19,7 @@ export function total(topics: Topic[]) {
   return topics.reduce((n, t) => n + t.count, 0);
 }
 
-export function topicName(tag: string) { return tag || "未分类"; }
+export function topicName(tag: string) { return tag || tr("未分类", "Untagged"); }
 export function primaryTopic(asset: Asset) { return asset.tags[0] ?? ""; }
 
 export function groupDays(items: Asset[]) {
@@ -33,17 +34,25 @@ export function groupDays(items: Asset[]) {
 
 export type Receipt = Pick<ResolveResult, "items" | "skipped" | "chars">;
 export function deliveryStatus(result: Receipt | null, asset: Asset) {
-  if (!result) return { label: "—", tone: "muted", detail: "尚未解析" };
+  if (!result) return { label: "—", tone: "muted", detail: tr("尚未解析", "Not resolved yet") };
   const skip = result.skipped.find((s) => s.asset_id === asset.id);
-  if (skip) return { label: "跳过", tone: "warn", detail: skipReasonLabel(skip.reason) };
+  if (skip) return { label: tr("跳过", "Skipped"), tone: "warn", detail: skipReasonLabel(skip.reason) };
   const hit = result.items.find((i) => i.asset_id === asset.id);
-  if (!hit) return { label: "未绑定", tone: "muted", detail: "未加入固定配装，可按权限检索。" };
+  if (!hit) return { label: tr("未绑定", "Unbound"), tone: "muted", detail: tr("未加入固定配装，可按权限检索。", "Not in pinned loadout; searchable on demand.") };
   const catalog = hit.downgraded || hit.mode === "tool";
-  const label = hit.downgraded ? "降为目录" : catalog ? "仅目录" : hit.type === "skill" ? "技能摘要" : "全文";
+  const label = hit.downgraded
+    ? tr("降为目录", "Downgraded")
+    : catalog
+      ? tr("仅目录", "Catalog")
+      : hit.type === "skill"
+        ? tr("技能摘要", "Skill Summary")
+        : tr("全文", "Full Text");
   const difference = hit.version !== asset.current_version;
-  const version = difference ? `配装 v${hit.version}，最新 v${asset.current_version}` : `v${hit.version}`;
+  const version = difference
+    ? tr(`配装 v${hit.version}，最新 v${asset.current_version}`, `Pinned v${hit.version}, latest v${asset.current_version}`)
+    : `v${hit.version}`;
   return { label: difference ? `${label} v${hit.version}` : label, tone: difference ? "warn" : catalog ? "catalog" : "direct",
-    detail: `${version} · ${label} · ${hit.chars} 字符` };
+    detail: `${version} · ${label} · ${hit.chars} ${tr("字符", "chars")}` };
 }
 
 export function spaceQuery(query: URLSearchParams, changes: Record<string, string | undefined>) {

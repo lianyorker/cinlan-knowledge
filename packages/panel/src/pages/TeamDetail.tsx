@@ -17,12 +17,15 @@ import { formatTime, hostLabel } from "../lib/format.js";
 import { BASE, buildPath } from "../lib/router.js";
 import { canManageTeam } from "../lib/roles.js";
 import { ApiError } from "../lib/api.js";
+import { tr } from "../lib/i18n.js";
 
-const REVIEW_MODE_OPTIONS = [
-  { label: "免审", value: "off" },
-  { label: "共享需审批", value: "share" },
-  { label: "全部需审批", value: "all" },
-];
+function getReviewModeOptions() {
+  return [
+    { label: tr("免审", "Off (Direct)"), value: "off" },
+    { label: tr("共享需审批", "Share Only"), value: "share" },
+    { label: tr("全部需审批", "All Changes"), value: "all" },
+  ];
+}
 
 /** 团队详情（panel-design.md §4.4）：成员与角色、审批策略、默认模板；深链 /panel/teams/:id。 */
 export function TeamDetailPage({ teamId }: { teamId: string }) {
@@ -48,26 +51,26 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
 
   if (state.loading) return <LoadingState />;
   if (state.error) return <ErrorBlock error={state.error} onRetry={state.reload} />;
-  if (!team) return <EmptyState title="团队不存在或无权查看" />;
+  if (!team) return <EmptyState title={tr("团队不存在或无权查看", "Team does not exist or access denied")} />;
 
   return (
     <>
       <PageHeader
         title={team.title}
-        description={`团队标识 ${team.name} · 创建于 ${formatTime(team.created_at)}`}
+        description={tr(`团队标识 ${team.name} · 创建于 ${formatTime(team.created_at)}`, `Slug ${team.name} · Created ${formatTime(team.created_at)}`)}
         actions={
           <Button variant="outline" icon={<ArrowLeftIcon />} onClick={() => navigate(`${BASE}/teams`)}>
-            返回团队列表
+            {tr("返回团队列表", "Back to Teams")}
           </Button>
         }
       />
 
       <div className="ck-detail-grid ck-team-grid">
         <section className="ck-panel ck-members">
-          <h2 className="ck-panel-title"><UsergroupIcon />团队成员 <span className="ck-count">{members.length}</span></h2>
+          <h2 className="ck-panel-title"><UsergroupIcon />{tr("团队成员", "Team Members")} <span className="ck-count">{members.length}</span></h2>
           {canManage ? <AddMember teamId={team.id} onDone={reload} /> : null}
           {members.length === 0 ? (
-            <EmptyState title="还没有成员" hint={canManage ? "输入用户名，将已有账号加入团队。" : "请团队管理员添加成员。"} />
+            <EmptyState title={tr("还没有成员", "No members yet")} hint={canManage ? tr("输入用户名，将已有账号加入团队。", "Enter an existing username to add them to this team.") : tr("请团队管理员添加成员。", "Ask a Team Admin to add members.")} />
           ) : (
             <Table
               rowKey="user_id"
@@ -75,12 +78,12 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
               columns={[
                 {
                   colKey: "display_name",
-                  title: "成员",
+                  title: tr("成员", "Member"),
                   cell: ({ row }) => (
                     <span className="ck-record">
                       <UserMark name={row.display_name || row.user_name} />
                       <span className="ck-record-text">
-                        <span className="ck-record-title">{row.display_name}{row.user_id === app.verification?.user.id && "（我）"}</span>
+                        <span className="ck-record-title">{row.display_name}{row.user_id === app.verification?.user.id && tr("（我）", " (me)")}</span>
                         <span className="ck-muted ck-meta">@{row.user_name}</span>
                       </span>
                     </span>
@@ -88,16 +91,16 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
                 },
                 {
                   colKey: "role",
-                  title: "角色",
+                  title: tr("角色", "Role"),
                   width: 128,
                   cell: ({ row }) =>
                     canManage ? (
                       <Select
-                        aria-label={`${row.display_name} 的角色`}
+                        aria-label={tr(`${row.display_name} 的角色`, `${row.display_name}'s role`)}
                         value={row.role}
                         options={[
-                          { label: "成员", value: "member" },
-                          { label: "管理员", value: "admin" },
+                          { label: tr("成员", "Member"), value: "member" },
+                          { label: tr("管理员", "Admin"), value: "admin" },
                         ]}
                         onChange={(value) => {
                           if (typeof value !== "string") return;
@@ -105,24 +108,24 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
                         }}
                       />
                     ) : (
-                      <Tag variant="light">{row.role === "admin" ? "管理员" : "成员"}</Tag>
+                      <Tag variant="light">{row.role === "admin" ? tr("管理员", "Admin") : tr("成员", "Member")}</Tag>
                     ),
                 },
-                { colKey: "joined_at", title: "加入时间", width: 156, cell: ({ row }) => <span className="ck-time">
-                  <span className="ck-mobile-label">加入于 </span>{formatTime(row.joined_at)}
+                { colKey: "joined_at", title: tr("加入时间", "Joined"), width: 156, cell: ({ row }) => <span className="ck-time">
+                  <span className="ck-mobile-label">{tr("加入于 ", "Joined ")}</span>{formatTime(row.joined_at)}
                 </span> },
                 {
                   colKey: "ops",
-                  title: canManage ? "操作" : "",
+                  title: canManage ? tr("操作", "Action") : "",
                   width: canManage ? 82 : 1,
                   cell: ({ row }) =>
                     canManage ? (
                       <Popconfirm
-                        content={`把 ${row.user_name} 移出 ${team.name}？`}
+                        content={tr(`把 ${row.user_name} 移出 ${team.name}？`, `Remove ${row.user_name} from ${team.name}?`)}
                         onConfirm={() => void removeMember(team.id, row)}
                       >
                         <Button variant="text" size="small" theme="danger">
-                          移除
+                          {tr("移除", "Remove")}
                         </Button>
                       </Popconfirm>
                     ) : null,
@@ -134,19 +137,19 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
 
         <aside className="ck-team-settings">
           <section className="ck-panel">
-          <h2 className="ck-panel-title"><TaskCheckedIcon />审核设置</h2>
+          <h2 className="ck-panel-title"><TaskCheckedIcon />{tr("审核设置", "Review Policy")}</h2>
           {canManage ? (
             <PolicyForm team={team} onDone={() => { app.reloadTeams(); reload(); }} />
           ) : (
             <>
-              <KV label="审批策略">{team.review_mode === "off" ? "免审" : team.review_mode === "share" ? "共享需审批" : "全部需审批"}</KV>
-              <KV label="自审">团队管理员可审自己的申请：{team.allow_self_approve ? "是" : "否"}</KV>
+              <KV label={tr("审批策略", "Policy")}>{team.review_mode === "off" ? tr("免审", "Off (Direct)") : team.review_mode === "share" ? tr("共享需审批", "Share Only") : tr("全部需审批", "All Changes")}</KV>
+              <KV label={tr("自审", "Self-Approval")}>{tr("团队管理员可审自己的申请：", "Admins may approve their own requests: ")}{team.allow_self_approve ? tr("是", "Yes") : tr("否", "No")}</KV>
             </>
           )}
 
           </section>
           <section className="ck-panel">
-            <h2 className="ck-panel-title"><RobotIcon />默认 Agent 模板</h2>
+            <h2 className="ck-panel-title"><RobotIcon />{tr("默认 Agent 模板", "Default Agent Template")}</h2>
             {template ? (
               <>
                 <button type="button" className="ck-entry ck-template-link" onClick={() => navigate(buildPath({ name: "agent", id: template.id, query: { team: team.name } }))}>
@@ -156,16 +159,16 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
                 {canManage ? <SyncTemplateButton teamId={team.id} onDone={reload} /> : null}
               </>
             ) : (
-              <p className="ck-muted">尚未设置默认模板。{canManage && "请在模板 Agent 的详情页选择「设为团队默认」。"}</p>
+              <p className="ck-muted">{tr("尚未设置默认模板。", "No default template set.")} {canManage && tr("请在模板 Agent 的详情页选择「设为团队默认」。", "Open a template Agent's detail page and click 'Set as Team Default'.")}</p>
             )}
           </section>
 
           {app.verification?.is_system_admin ? (
             <section className="ck-panel ck-danger-zone">
-              <h3 className="ck-section-title">危险操作</h3>
-              <Popconfirm content="删除团队会连同成员关系一起移除；资产与 Agent 需先自行清理。确认？" onConfirm={() => void deleteTeam()}>
+              <h3 className="ck-section-title">{tr("危险操作", "Danger Zone")}</h3>
+              <Popconfirm content={tr("删除团队会连同成员关系一起移除；资产与 Agent 需先自行清理。确认？", "Deleting this team removes all memberships; assets and Agents must be cleaned up first. Confirm?")} onConfirm={() => void deleteTeam()}>
                 <Button variant="outline" theme="danger">
-                  删除团队
+                  {tr("删除团队", "Delete Team")}
                 </Button>
               </Popconfirm>
             </section>
@@ -178,7 +181,7 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
   async function setRole(id: string, row: TeamMember, role: TeamRole) {
     try {
       await app.call("team-member/set-role", { team_id: id, user_id: row.user_id, role });
-      MessagePlugin.success(`${row.user_name} 的角色已改为 ${role === "admin" ? "管理员" : "成员"}`);
+      MessagePlugin.success(tr(`${row.user_name} 的角色已改为 ${role === "admin" ? "管理员" : "成员"}`, `${row.user_name}'s role updated to ${role === "admin" ? "Admin" : "Member"}`));
       reload();
     } catch (cause) {
       MessagePlugin.error(toApiError(cause).detail || describe(toApiError(cause)));
@@ -188,7 +191,7 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
   async function removeMember(id: string, row: TeamMember) {
     try {
       await app.call("team-member/remove", { team_id: id, user_id: row.user_id });
-      MessagePlugin.success("已移除");
+      MessagePlugin.success(tr("已移除", "Member removed"));
       reload();
     } catch (cause) {
       MessagePlugin.error(describe(toApiError(cause)));
@@ -198,7 +201,7 @@ export function TeamDetailPage({ teamId }: { teamId: string }) {
   async function deleteTeam() {
     try {
       await app.call("team/delete", { team_id: team!.id });
-      MessagePlugin.success("团队已删除");
+      MessagePlugin.success(tr("团队已删除", "Team deleted"));
       app.reloadTeams();
       navigate(`${BASE}/teams`);
     } catch (cause) {
@@ -223,7 +226,7 @@ function AddMember(props: { teamId: string; onDone(): void }) {
     setError(null);
     try {
       await app.call("team-member/add", { team_id: props.teamId, user: user.trim(), role });
-      MessagePlugin.success("已加入");
+      MessagePlugin.success(tr("已加入", "Member added"));
       setUser("");
       props.onDone();
     } catch (cause) {
@@ -238,16 +241,16 @@ function AddMember(props: { teamId: string; onDone(): void }) {
       {error ? <ErrorBlock error={error} /> : null}
       <div className="ck-row-actions">
         <label className="ck-field">
-          <span className="ck-field-label">用户名</span>
-          <Input value={user} onChange={setUser} placeholder="输入已有账号的用户名" />
+          <span className="ck-field-label">{tr("用户名", "Username")}</span>
+          <Input value={user} onChange={setUser} placeholder={tr("输入已有账号的用户名", "Existing user slug")} />
         </label>
         <label className="ck-field">
-          <span className="ck-field-label">团队角色</span>
+          <span className="ck-field-label">{tr("团队角色", "Team Role")}</span>
         <Select
           value={role}
           options={[
-            { label: "成员", value: "member" },
-            { label: "管理员", value: "admin" },
+            { label: tr("成员", "Member"), value: "member" },
+            { label: tr("管理员", "Admin"), value: "admin" },
           ]}
           onChange={(value) => {
             if (typeof value === "string") setRole(value as TeamRole);
@@ -255,10 +258,10 @@ function AddMember(props: { teamId: string; onDone(): void }) {
         />
         </label>
         <Button theme="primary" icon={<UserAddIcon />} loading={busy} disabled={user.trim() === ""} onClick={() => void submit()}>
-          添加
+          {tr("添加", "Add")}
         </Button>
       </div>
-      <p className="ck-muted">还没有账号？请系统管理员先在「访问控制」中创建用户。</p>
+      <p className="ck-muted">{tr("还没有账号？请系统管理员先在「访问控制」中创建用户。", "User doesn't exist yet? Ask a System Admin to create one under Access Control.")}</p>
     </div>
   );
 }
@@ -281,7 +284,7 @@ function PolicyForm(props: { team: Team; onDone(): void }) {
         review_mode: reviewMode,
         allow_self_approve: selfApprove,
       });
-      MessagePlugin.success("策略已更新");
+      MessagePlugin.success(tr("策略已更新", "Policy updated"));
       props.onDone();
     } catch (cause) {
       setError(toApiError(cause));
@@ -294,18 +297,18 @@ function PolicyForm(props: { team: Team; onDone(): void }) {
     <div className="ck-section ck-policy">
       {error ? <ErrorBlock error={error} /> : null}
       <label className="ck-field">
-        <span className="ck-field-label">审批策略</span>
-        <Select value={reviewMode} options={REVIEW_MODE_OPTIONS} onChange={(value) => setReviewMode(value as Team["review_mode"])} />
+        <span className="ck-field-label">{tr("审批策略", "Review Gate")}</span>
+        <Select value={reviewMode} options={getReviewModeOptions()} onChange={(value) => setReviewMode(value as Team["review_mode"])} />
       </label>
       <label className="ck-check">
         <input type="checkbox" checked={selfApprove} onChange={(e) => setSelfApprove(e.target.checked)} />
-        <span>允许管理员审批自己的申请</span>
+        <span>{tr("允许管理员审批自己的申请", "Allow Team Admins to approve their own requests")}</span>
       </label>
       <div className="ck-row-actions">
         <Button theme="primary" loading={busy} disabled={!dirty} onClick={() => void save()}>
-          保存策略
+          {tr("保存策略", "Save Policy")}
         </Button>
-        {dirty && <span className="ck-muted ck-small">有未保存的修改</span>}
+        {dirty && <span className="ck-muted ck-small">{tr("有未保存的修改", "Unsaved changes")}</span>}
       </div>
     </div>
   );
@@ -329,7 +332,8 @@ function SyncTemplateButton(props: { teamId: string; onDone(): void }) {
         applied += res.applied;
         removed += res.removed;
       }
-      MessagePlugin.success(`模板已同步到团队 Agent：新增 ${applied} 条绑定`);
+      void removed;
+      MessagePlugin.success(tr(`模板已同步到团队 Agent：新增 ${applied} 条绑定`, `Template synced to team Agents: +${applied} binding(s)`));
       props.onDone();
     } catch (cause) {
       setError(toApiError(cause));
@@ -341,10 +345,10 @@ function SyncTemplateButton(props: { teamId: string; onDone(): void }) {
   return (
     <div className="ck-sync">
       {error ? <ErrorBlock error={error} /> : null}
-      <p className="ck-muted">只补充缺少的绑定，保留每个 Agent 的手动配置。</p>
-      <Popconfirm content="确认向团队在用 Agent 补充默认模板的绑定？" onConfirm={() => void sync()}>
+      <p className="ck-muted">{tr("只补充缺少的绑定，保留每个 Agent 的手动配置。", "Adds missing template bindings while preserving each Agent's manual items.")}</p>
+      <Popconfirm content={tr("确认向团队在用 Agent 补充默认模板的绑定？", "Sync missing default template bindings to all active team Agents?")} onConfirm={() => void sync()}>
         <Button variant="outline" loading={busy}>
-          同步到团队 Agent
+          {tr("同步到团队 Agent", "Sync to Team Agents")}
         </Button>
       </Popconfirm>
     </div>

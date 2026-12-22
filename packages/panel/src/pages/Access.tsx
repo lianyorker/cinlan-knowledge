@@ -14,6 +14,7 @@ import {
 } from "../app/ui.js";
 import { formatTime } from "../lib/format.js";
 import { ApiError } from "../lib/api.js";
+import { localizedRecord, tr } from "../lib/i18n.js";
 
 /** 访问控制（panel-design.md §4.5）：ACL、我的 key、SA 用户管理。 */
 export function AccessPage() {
@@ -24,18 +25,18 @@ export function AccessPage() {
   return (
     <>
       <PageHeader
-        title="访问控制"
-        description="谁能读、谁能管；key 只在创建时显示一次。"
+        title={tr("访问控制", "Access Control")}
+        description={tr("谁能读、谁能管；key 只在创建时显示一次。", "Manage personal keys, restricted ACLs, and users. Plaintext keys are shown only once upon creation.")}
       />
       <Tabs value={tab} onChange={(value) => setTab(value)}>
-        <Tabs.TabPanel value="keys" label="我的 key">
+        <Tabs.TabPanel value="keys" label={tr("我的 key", "My Keys")}>
           <MyKeys />
         </Tabs.TabPanel>
-        <Tabs.TabPanel value="acl" label="资产 ACL">
+        <Tabs.TabPanel value="acl" label={tr("资产 ACL", "Asset ACL")}>
           <AclPanel />
         </Tabs.TabPanel>
         {isSA ? (
-          <Tabs.TabPanel value="users" label="用户">
+          <Tabs.TabPanel value="users" label={tr("用户", "Users")}>
             <UsersPanel />
           </Tabs.TabPanel>
         ) : null}
@@ -46,19 +47,19 @@ export function AccessPage() {
 
 /* ---------- 我的 key ---------- */
 
-const SCOPE_PRESETS: { label: string; value: string; scopes: KeyScope[] | null }[] = [
-  { label: "全部权限（默认）", value: "all", scopes: null },
-  { label: "仅 MCP + 读写", value: "rw_mcp", scopes: ["read", "write", "mcp"] },
-  { label: "仅 MCP + 只读", value: "ro_mcp", scopes: ["read", "mcp"] },
-  { label: "仅只读（检索/导出）", value: "ro", scopes: ["read"] },
-];
+function getScopePresets(): { label: string; value: string; scopes: KeyScope[] | null }[] {
+  return [
+    { label: tr("全部权限（默认）", "Full Access (Default)"), value: "all", scopes: null },
+    { label: tr("仅 MCP + 读写", "MCP + Read/Write"), value: "rw_mcp", scopes: ["read", "write", "mcp"] },
+    { label: tr("仅 MCP + 只读", "MCP + Read-Only"), value: "ro_mcp", scopes: ["read", "mcp"] },
+    { label: tr("仅只读（检索/导出）", "Read-Only (Search / Export)"), value: "ro", scopes: ["read"] },
+  ];
+}
 
-const SCOPE_LABELS: Record<KeyScope, string> = {
-  read: "只读",
-  write: "写入",
-  mcp: "MCP",
-  admin: "管理",
-};
+const SCOPE_LABELS: Record<KeyScope, string> = localizedRecord(
+  { read: "只读", write: "写入", mcp: "MCP", admin: "管理" },
+  { read: "Read", write: "Write", mcp: "MCP", admin: "Admin" },
+);
 
 function MyKeys() {
   const app = useApp();
@@ -69,6 +70,7 @@ function MyKeys() {
   const [revealed, setRevealed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const scopePresets = getScopePresets();
 
   const state = useAsync((signal) => app.call("user-key/list", { user_id: me.id }, { signal }), [me.id, version]);
   const keys: UserKeyInfo[] = state.data?.keys ?? [];
@@ -78,7 +80,7 @@ function MyKeys() {
     setBusy(true);
     setError(null);
     try {
-      const picked = SCOPE_PRESETS.find((p) => p.value === scopePreset)?.scopes ?? null;
+      const picked = scopePresets.find((p) => p.value === scopePreset)?.scopes ?? null;
       const res = await app.call("user-key/create", {
         user_id: me.id,
         name: name.trim(),
@@ -100,7 +102,7 @@ function MyKeys() {
     try {
       const res = await app.call("user-key/rotate", { key_id: key.id, user_id: me.id, grace_hours: 24 });
       setRevealed(res.key.key);
-      MessagePlugin.success(`已签发新 key，旧 key ${key.prefix}… 将在 24 小时后自动失效`);
+      MessagePlugin.success(tr(`已签发新 key，旧 key ${key.prefix}… 将在 24 小时后自动失效`, `New key issued; previous key ${key.prefix}… expires automatically in 24 hours`));
       setVersion((v) => v + 1);
     } catch (cause) {
       setError(toApiError(cause));
@@ -111,7 +113,7 @@ function MyKeys() {
     setError(null);
     try {
       await app.call("user-key/revoke", { key_id: key.id, user_id: me.id });
-      MessagePlugin.success(`已吊销 ${key.name}`);
+      MessagePlugin.success(tr(`已吊销 ${key.name}`, `Revoked ${key.name}`));
       setVersion((v) => v + 1);
     } catch (cause) {
       setError(toApiError(cause));
@@ -122,35 +124,35 @@ function MyKeys() {
     <div className="ck-panel">
       {error ? <ErrorBlock error={error} /> : null}
       <div className="ck-row-actions">
-        <Input value={name} onChange={(value) => setName(value)} placeholder="key 名称，如 laptop" style={{ width: 220 }} />
+        <Input value={name} onChange={(value) => setName(value)} placeholder={tr("key 名称，如 laptop", "Key name, e.g. laptop")} style={{ width: 220 }} />
         <Select
-          aria-label="权限范围"
+          aria-label={tr("权限范围", "Key scopes")}
           value={scopePreset}
-          options={SCOPE_PRESETS.map((p) => ({ label: p.label, value: p.value }))}
+          options={scopePresets.map((p) => ({ label: p.label, value: p.value }))}
           onChange={(v) => setScopePreset(String(v))}
-          style={{ width: 190 }}
+          style={{ width: 210 }}
         />
         <Button theme="primary" loading={busy} disabled={name.trim() === ""} onClick={() => void create()}>
-          新建 key
+          {tr("新建 key", "New Key")}
         </Button>
       </div>
-      <p className="ck-muted">同一用户可持有多把 key，可按用途收窄权限范围，或点击「轮换」无缝签发新 key（旧 key 保留 24 小时过渡期）。明文仅显示一次。</p>
+      <p className="ck-muted">{tr("同一用户可持有多把 key，可按用途收窄权限范围，或点击「轮换」无缝签发新 key（旧 key 保留 24 小时过渡期）。明文仅显示一次。", "Issue multiple keys per user with least-privilege scopes, or click 'Rotate' for zero-downtime replacement (24h grace period). Plaintext is shown once.")}</p>
 
       {state.loading ? <LoadingState /> : null}
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : null}
       {!state.loading && !state.error && keys.length === 0 ? (
-        <EmptyState title="还没有 key" hint="上面的表单建一把。" />
+        <EmptyState title={tr("还没有 key", "No keys yet")} hint={tr("上面的表单建一把。", "Create one using the form above.")} />
       ) : null}
       {keys.length > 0 ? (
         <Table
           rowKey="id"
           data={keys}
           columns={[
-            { colKey: "name", title: "名称" },
-            { colKey: "prefix", title: "前缀", width: 120, cell: ({ row }) => <code>{row.prefix}…</code> },
+            { colKey: "name", title: tr("名称", "Name") },
+            { colKey: "prefix", title: tr("前缀", "Prefix"), width: 120, cell: ({ row }) => <code>{row.prefix}…</code> },
             {
               colKey: "scopes",
-              title: "权限范围",
+              title: tr("权限范围", "Scopes"),
               width: 150,
               cell: ({ row }) =>
                 row.scopes && row.scopes.length > 0 ? (
@@ -162,34 +164,34 @@ function MyKeys() {
                     ))}
                   </span>
                 ) : (
-                  <Tag size="small" variant="light">全部</Tag>
+                  <Tag size="small" variant="light">{tr("全部", "Full")}</Tag>
                 ),
             },
-            { colKey: "created_at", title: "创建", width: 145, cell: ({ row }) => formatTime(row.created_at) },
-            { colKey: "last_used_at", title: "最近使用", width: 145, cell: ({ row }) => formatTime(row.last_used_at) },
-            { colKey: "expires_at", title: "过期", width: 145, cell: ({ row }) => (row.expires_at ? formatTime(row.expires_at) : <span className="ck-muted">不过期</span>) },
+            { colKey: "created_at", title: tr("创建", "Created"), width: 145, cell: ({ row }) => formatTime(row.created_at) },
+            { colKey: "last_used_at", title: tr("最近使用", "Last Used"), width: 145, cell: ({ row }) => formatTime(row.last_used_at) },
+            { colKey: "expires_at", title: tr("过期", "Expires"), width: 145, cell: ({ row }) => (row.expires_at ? formatTime(row.expires_at) : <span className="ck-muted">{tr("不过期", "Never")}</span>) },
             {
               colKey: "state",
-              title: "状态",
-              width: 84,
+              title: tr("状态", "Status"),
+              width: 96,
               cell: ({ row }) =>
-                row.revoked_at ? <Tag variant="light" theme="default">已吊销</Tag> : <Tag variant="light" theme="success">有效</Tag>,
+                row.revoked_at ? <Tag variant="light" theme="default">{tr("已吊销", "Revoked")}</Tag> : <Tag variant="light" theme="success">{tr("有效", "Active")}</Tag>,
             },
             {
               colKey: "ops",
               title: "",
-              width: 130,
+              width: 140,
               cell: ({ row }) =>
                 row.revoked_at ? null : (
                   <span style={{ display: "inline-flex", gap: 4 }}>
-                    <Popconfirm content={`轮换 ${row.name}？将立即签发继承同权限的新 key，旧 key 保留 24 小时后自动失效。`} onConfirm={() => void rotate(row)}>
+                    <Popconfirm content={tr(`轮换 ${row.name}？将立即签发继承同权限的新 key，旧 key 保留 24 小时后自动失效。`, `Rotate ${row.name}? Issues a new key with identical scopes immediately; old key expires in 24h.`)} onConfirm={() => void rotate(row)}>
                       <Button variant="text" size="small">
-                        轮换
+                        {tr("轮换", "Rotate")}
                       </Button>
                     </Popconfirm>
-                    <Popconfirm content={`吊销 ${row.name}？使用它的宿主会立即失效。`} onConfirm={() => void revoke(row)}>
+                    <Popconfirm content={tr(`吊销 ${row.name}？使用它的宿主会立即失效。`, `Revoke ${row.name}? Any client using it will lose access immediately.`)} onConfirm={() => void revoke(row)}>
                       <Button variant="text" size="small" theme="danger">
-                        吊销
+                        {tr("吊销", "Revoke")}
                       </Button>
                     </Popconfirm>
                   </span>
@@ -198,10 +200,10 @@ function MyKeys() {
           ]}
         />
       ) : null}
-      {active.length === 0 && keys.length > 0 ? <p className="ck-muted">当前没有有效 key，宿主会连不上 hub。</p> : null}
+      {active.length === 0 && keys.length > 0 ? <p className="ck-muted">{tr("当前没有有效 key，宿主会连不上 hub。", "No active keys remain; external hosts cannot connect.")}</p> : null}
 
       <KeyReveal open={revealed !== null} text={revealed ?? ""} onClose={() => setRevealed(null)} />
-      <p className="ck-muted ck-small">当前登录用的 key 若在这里吊销，本页会在下一次请求时退回登录页。</p>
+      <p className="ck-muted ck-small">{tr("当前登录用的 key 若在这里吊销，本页会在下一次请求时退回登录页。", "Revoking the key used for your current browser session will sign you out on the next request.")}</p>
     </div>
   );
 }
@@ -221,7 +223,6 @@ function AclPanel() {
     [app.currentTeam],
   );
 
-  // ACL 只适用于 restricted 资产（acl/list 对 team/private 会直接 400）：先看 visibility 再决定是否发请求
   const selectedAsset = (assets.data?.items ?? []).find((a) => a.id === assetId) ?? null;
   const aclApplies = selectedAsset?.visibility === "restricted";
 
@@ -241,7 +242,7 @@ function AclPanel() {
     if (assetId === null) return;
     try {
       const res = await app.call("asset/set-visibility", { asset_id: assetId, visibility: "restricted" });
-      MessagePlugin.success(res.status === "pending_review" ? "已提交审批" : "已转为 restricted，现在可以按人授权了");
+      MessagePlugin.success(res.status === "pending_review" ? tr("已提交审批", "Submitted for review") : tr("已转为 restricted，现在可以按人授权了", "Switched to restricted visibility; you can now grant ACL entries"));
       assets.reload();
       setVersion((v) => v + 1);
     } catch (cause) {
@@ -257,7 +258,7 @@ function AclPanel() {
         <Select
           value={assetId ?? undefined}
           options={(assets.data?.items ?? []).map((a) => ({ label: a.title, value: a.id }))}
-          placeholder="选一条资产看它的 ACL"
+          placeholder={tr("选一条资产看它的 ACL", "Select an asset to inspect ACL")}
           filterable
           clearable
           loading={assets.loading}
@@ -268,17 +269,17 @@ function AclPanel() {
 
       {assets.error ? <ErrorBlock error={assets.error} onRetry={assets.reload} /> : null}
       {assetId === null ? (
-        <EmptyState title="先选一条资产" hint="ACL 是按资产授权的；asset 所有者与团队角色另有隐式权限。" />
+        <EmptyState title={tr("先选一条资产", "Select an asset first")} hint={tr("ACL 是按资产授权的；asset 所有者与团队角色另有隐式权限。", "ACLs grant per-asset permissions on restricted assets.")} />
       ) : selectedAsset !== null && !aclApplies ? (
         <div style={{ margin: "24px 0", maxWidth: 560 }}>
           <p className="ck-muted">
-            这条资产是 <strong>{selectedAsset.visibility}</strong> 可见性——ACL 只适用于 restricted 资产。
+            {tr(`这条资产是 `, `This asset currently uses `)}<strong>{selectedAsset.visibility}</strong>{tr(" 可见性——ACL 只适用于 restricted 资产。", " visibility — explicit ACLs apply only to restricted assets. ")}
             {selectedAsset.visibility === "team"
-              ? "team 可见资产全队本就能读，逐人授权没有意义；要按人控制，先转成 restricted。"
-              : "私有资产只有所有者能读；要按人授权，先转成 restricted。"}
+              ? tr("team 可见资产全队本就能读，逐人授权没有意义；要按人控制，先转成 restricted。", "Team-visible assets are already readable by all members; switch to restricted to grant per-user access.")
+              : tr("私有资产只有所有者能读；要按人授权，先转成 restricted。", "Private assets are readable only by their owner; switch to restricted to grant specific access.")}
           </p>
           <Button theme="primary" onClick={() => void convertToRestricted()}>
-            转为 restricted
+            {tr("转为 restricted", "Convert to Restricted")}
           </Button>
         </div>
       ) : (
@@ -287,41 +288,40 @@ function AclPanel() {
           {acl.error ? <ErrorBlock error={acl.error} onRetry={acl.reload} /> : null}
           {check.data ? (
             <p className="ck-muted">
-              我的权限：读 {check.data.read ? "有" : "无"} · 管 {check.data.manage ? "有" : "无"}
-              {check.data.via ? `（来源：${check.data.via}）` : ""}
+              {tr(`我的权限：读 ${check.data.read ? "有" : "无"} · 管 ${check.data.manage ? "有" : "无"}`, `My effective access: Read ${check.data.read ? "Yes" : "No"} · Manage ${check.data.manage ? "Yes" : "No"}`)}
+              {check.data.via ? tr(`（来源：${check.data.via}）`, ` (via: ${check.data.via})`) : ""}
             </p>
           ) : null}
 
           <GrantForm assetId={assetId} onDone={() => setVersion((v) => v + 1)} />
 
           {entries.length === 0 && !acl.loading ? (
-            <EmptyState title="没有显式 ACL" hint="共享给团队（visibility=team）走的是可见性，不是 ACL。" />
+            <EmptyState title={tr("没有显式 ACL", "No explicit ACL entries")} hint={tr("共享给团队（visibility=team）走的是可见性，不是 ACL。", "Team-wide sharing uses visibility=team rather than individual ACL rows.")} />
           ) : null}
           {entries.length > 0 ? (
             <Table
               rowKey="row_key"
               data={entries.map((entry) => ({
                 ...entry,
-                // AclEntry 没有 id；TDesign rowKey 只接受字符串字段名，这里拼一个稳定键。
                 row_key: `${entry.asset_id}:${entry.subject_type}:${entry.subject_id}:${entry.permission}`,
               }))}
               columns={[
-                { colKey: "subject_type", title: "主体", width: 100, cell: ({ row }) => subjectLabel(row.subject_type) },
-                { colKey: "subject_id", title: "对象", cell: ({ row }) => <code>{row.subject_id}</code> },
-                { colKey: "permission", title: "权限", width: 90, cell: ({ row }) => <PermissionTag permission={row.permission} /> },
-                { colKey: "granted_by", title: "授予人", width: 180, cell: ({ row }) => row.granted_by },
-                { colKey: "created_at", title: "时间", width: 150, cell: ({ row }) => formatTime(row.created_at) },
+                { colKey: "subject_type", title: tr("主体", "Subject Type"), width: 120, cell: ({ row }) => subjectLabel(row.subject_type) },
+                { colKey: "subject_id", title: tr("对象", "Subject"), cell: ({ row }) => <code>{row.subject_id}</code> },
+                { colKey: "permission", title: tr("权限", "Permission"), width: 110, cell: ({ row }) => <PermissionTag permission={row.permission} /> },
+                { colKey: "granted_by", title: tr("授予人", "Granted By"), width: 180, cell: ({ row }) => row.granted_by },
+                { colKey: "created_at", title: tr("时间", "Granted At"), width: 150, cell: ({ row }) => formatTime(row.created_at) },
                 {
                   colKey: "ops",
                   title: "",
-                  width: 80,
+                  width: 90,
                   cell: ({ row }) => (
                     <Popconfirm
-                      content="撤销这条授权？"
+                      content={tr("撤销这条授权？", "Revoke this ACL entry?")}
                       onConfirm={() => void revokeAcl(app, assetId, row, () => setVersion((v) => v + 1))}
                     >
                       <Button variant="text" size="small" theme="danger">
-                        撤销
+                        {tr("撤销", "Revoke")}
                       </Button>
                     </Popconfirm>
                   ),
@@ -336,7 +336,7 @@ function AclPanel() {
 }
 
 function subjectLabel(type: AclSubjectType): string {
-  return type === "user" ? "用户" : type === "role" ? "角色" : "Agent";
+  return type === "user" ? tr("用户", "User") : type === "role" ? tr("角色", "Role") : "Agent";
 }
 
 async function revokeAcl(
@@ -352,7 +352,7 @@ async function revokeAcl(
       subject_id: String(entry.subject_id),
       permission: entry.permission,
     });
-    MessagePlugin.success("已撤销");
+    MessagePlugin.success(tr("已撤销", "ACL revoked"));
     done();
   } catch (cause) {
     MessagePlugin.error(toApiError(cause).detail || toApiError(cause).code);
@@ -377,7 +377,7 @@ function GrantForm(props: { assetId: string; onDone(): void }) {
         subject_id: subjectId.trim(),
         permission,
       });
-      MessagePlugin.success("已授权");
+      MessagePlugin.success(tr("已授权", "ACL granted"));
       setSubjectId("");
       props.onDone();
     } catch (cause) {
@@ -394,8 +394,8 @@ function GrantForm(props: { assetId: string; onDone(): void }) {
         <Select
           value={subjectType}
           options={[
-            { label: "用户", value: "user" },
-            { label: "角色", value: "role" },
+            { label: tr("用户", "User"), value: "user" },
+            { label: tr("角色", "Role"), value: "role" },
             { label: "Agent", value: "agent" },
           ]}
           onChange={(value) => setSubjectType(value as AclSubjectType)}
@@ -404,20 +404,20 @@ function GrantForm(props: { assetId: string; onDone(): void }) {
         <Input
           value={subjectId}
           onChange={(value) => setSubjectId(value)}
-          placeholder={subjectType === "role" ? "member 或 admin" : subjectType === "user" ? "user slug 或 id" : "agent id"}
+          placeholder={subjectType === "role" ? tr("member 或 admin", "member or admin") : subjectType === "user" ? tr("user slug 或 id", "user slug or id") : "agent id"}
           style={{ flex: 1 }}
         />
         <Select
           value={permission}
           options={[
-            { label: "读取", value: "read" },
-            { label: "管理", value: "manage" },
+            { label: tr("读取", "Read"), value: "read" },
+            { label: tr("管理", "Manage"), value: "manage" },
           ]}
           onChange={(value) => setPermission(value as AclPermission)}
           style={{ width: 110 }}
         />
         <Button variant="outline" loading={busy} disabled={subjectId.trim() === ""} onClick={() => void submit()}>
-          授权
+          {tr("授权", "Grant")}
         </Button>
       </div>
     </div>
@@ -469,7 +469,7 @@ function UsersPanel() {
     setError(null);
     try {
       await app.call("user/disable", { user_id: user.id, disabled: user.status !== "disabled" });
-      MessagePlugin.success(user.status === "disabled" ? "已启用" : "已禁用");
+      MessagePlugin.success(user.status === "disabled" ? tr("已启用", "User enabled") : tr("已禁用", "User disabled"));
       setVersion((v) => v + 1);
     } catch (cause) {
       setError(toApiError(cause));
@@ -490,9 +490,9 @@ function UsersPanel() {
     <div className="ck-panel">
       {error ? <ErrorBlock error={error} /> : null}
       <div className="ck-row-actions">
-        <Input value={query} onChange={(value) => setQuery(value)} placeholder="搜名字" style={{ width: 240 }} clearable />
+        <Input value={query} onChange={(value) => setQuery(value)} placeholder={tr("搜名字", "Search users")} style={{ width: 240 }} clearable />
         <Button theme="primary" variant="outline" onClick={() => setCreating((c) => !c)}>
-          {creating ? "收起" : "新建用户"}
+          {creating ? tr("收起", "Cancel") : tr("新建用户", "New User")}
         </Button>
       </div>
 
@@ -503,11 +503,11 @@ function UsersPanel() {
             <Input value={newUser.name} onChange={(value) => setNewUser((u) => ({ ...u, name: value }))} placeholder="kebab-case" />
           </label>
           <label className="ck-field">
-            <span className="ck-field-label">显示名</span>
+            <span className="ck-field-label">{tr("显示名", "Display Name")}</span>
             <Input value={newUser.display_name} onChange={(value) => setNewUser((u) => ({ ...u, display_name: value }))} />
           </label>
           <label className="ck-field">
-            <span className="ck-field-label">首个 key 名称</span>
+            <span className="ck-field-label">{tr("首个 key 名称", "Initial Key Name")}</span>
             <Input value={newUser.key_name} onChange={(value) => setNewUser((u) => ({ ...u, key_name: value }))} />
           </label>
           <label className="ck-check">
@@ -525,23 +525,23 @@ function UsersPanel() {
               disabled={!/^[a-z0-9][a-z0-9-]*$/.test(newUser.name.trim()) || newUser.display_name.trim() === ""}
               onClick={() => void createUser()}
             >
-              创建并签发 key
+              {tr("创建并签发 key", "Create User & Issue Key")}
             </Button>
           </div>
-          <p className="ck-muted">新用户的 key 明文只在这里出现一次。</p>
+          <p className="ck-muted">{tr("新用户的 key 明文只在这里出现一次。", "The new user's plaintext key will be shown only once.")}</p>
         </div>
       ) : null}
 
       {state.loading ? <LoadingState /> : null}
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : null}
-      {!state.loading && !state.error && users.length === 0 ? <EmptyState title="没有用户" hint="换个搜索词，或新建。" /> : null}
+      {!state.loading && !state.error && users.length === 0 ? <EmptyState title={tr("没有用户", "No users found")} hint={tr("换个搜索词，或新建。", "Try another search query or create a new user.")} /> : null}
       {users.length > 0 ? (
         <Table
           rowKey="id"
           data={users}
           columns={[
             { colKey: "name", title: "slug" },
-            { colKey: "display_name", title: "显示名" },
+            { colKey: "display_name", title: tr("显示名", "Display Name") },
             {
               colKey: "is_system_admin",
               title: "SA",
@@ -550,26 +550,26 @@ function UsersPanel() {
             },
             {
               colKey: "status",
-              title: "状态",
-              width: 90,
-              cell: ({ row }) => (row.status === "active" ? <Tag variant="light" theme="success">有效</Tag> : <Tag variant="light" theme="default">已禁用</Tag>),
+              title: tr("状态", "Status"),
+              width: 100,
+              cell: ({ row }) => (row.status === "active" ? <Tag variant="light" theme="success">{tr("有效", "Active")}</Tag> : <Tag variant="light" theme="default">{tr("已禁用", "Disabled")}</Tag>),
             },
-            { colKey: "created_at", title: "创建", width: 150, cell: ({ row }) => formatTime(row.created_at) },
+            { colKey: "created_at", title: tr("创建", "Created"), width: 150, cell: ({ row }) => formatTime(row.created_at) },
             {
               colKey: "ops",
               title: "",
-              width: 190,
+              width: 200,
               cell: ({ row }) => (
                 <div className="ck-row-actions">
                   <Button variant="text" size="small" onClick={() => void issueKey(row)}>
-                    签发 key
+                    {tr("签发 key", "Issue Key")}
                   </Button>
                   <Popconfirm
-                    content={row.status === "disabled" ? "重新启用这个用户？" : "禁用后该用户所有 key 立即失效。继续？"}
+                    content={row.status === "disabled" ? tr("重新启用这个用户？", "Re-enable this user?") : tr("禁用后该用户所有 key 立即失效。继续？", "Disabling immediately invalidates all keys owned by this user. Continue?")}
                     onConfirm={() => void toggleDisabled(row)}
                   >
                     <Button variant="text" size="small" theme="danger">
-                      {row.status === "disabled" ? "启用" : "禁用"}
+                      {row.status === "disabled" ? tr("启用", "Enable") : tr("禁用", "Disable")}
                     </Button>
                   </Popconfirm>
                 </div>

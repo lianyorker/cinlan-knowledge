@@ -24,20 +24,25 @@ import { lineDiff } from "../lib/diff.js";
 import { isTeamAdmin } from "../lib/roles.js";
 import { mayDecide, reviewLabels, selected } from "../workflow.js";
 import { ApiError } from "../lib/api.js";
+import { tr } from "../lib/i18n.js";
 
-const STATUS_OPTIONS: { label: string; value: ReviewStatus }[] = [
-  { label: "待审核", value: "pending" },
-  { label: "已通过", value: "approved" },
-  { label: "被退回", value: "rejected" },
-  { label: "已撤回", value: "withdrawn" },
-  { label: "已失效", value: "stale" },
-];
+function getStatusOptions(): { label: string; value: ReviewStatus }[] {
+  return [
+    { label: reviewLabels.pending, value: "pending" },
+    { label: reviewLabels.approved, value: "approved" },
+    { label: reviewLabels.rejected, value: "rejected" },
+    { label: reviewLabels.withdrawn, value: "withdrawn" },
+    { label: reviewLabels.stale, value: "stale" },
+  ];
+}
 
-const KIND_OPTIONS: { label: string; value: ReviewKind }[] = [
-  { label: "共享", value: "share" },
-  { label: "修改", value: "update" },
-  { label: "下线", value: "retire" },
-];
+function getKindOptions(): { label: string; value: ReviewKind }[] {
+  return [
+    { label: reviewKindLabel("share"), value: "share" },
+    { label: reviewKindLabel("update"), value: "update" },
+    { label: reviewKindLabel("retire"), value: "retire" },
+  ];
+}
 
 /** 审批队列（panel-design.md §4.2）：团队维度的待办；mine 只看自己发起的。 */
 export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
@@ -46,8 +51,10 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
   const admin = isTeamAdmin(app.verification!, app.currentTeam);
   const people = useMemberNames(app.teams.find((team) => team.name === app.currentTeam)?.id);
   const mine = !admin || (inbox ? inbox === "mine" : query.get("mine") === "1");
-  const status = selected(query.get("status"), STATUS_OPTIONS) ?? (!mine && !query.has("status") ? "pending" : undefined);
-  const kind = selected(query.get("kind"), KIND_OPTIONS);
+  const statusOptions = getStatusOptions();
+  const kindOptions = getKindOptions();
+  const status = selected(query.get("status"), statusOptions) ?? (!mine && !query.has("status") ? "pending" : undefined);
+  const kind = selected(query.get("kind"), kindOptions);
   const openId = query.get("id");
   const cursor = query.get("cursor") ?? "";
   const open = (id: string) => change({ id }, true);
@@ -86,7 +93,7 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
   const runBatch = async (decision: "approve" | "reject") => {
     if (activePicked.length === 0) return;
     if (decision === "reject" && batchReason.trim() === "") {
-      MessagePlugin.warning("批量驳回请填写统一退回理由");
+      MessagePlugin.warning(tr("批量驳回请填写统一退回理由", "Please enter a rejection reason for batch reject"));
       return;
     }
     setBatchBusy(true);
@@ -96,8 +103,13 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
         decision,
         ...(batchReason.trim() ? { reason: batchReason.trim() } : {}),
       });
-      const failNote = res.failed.length > 0 ? `，失败 ${res.failed.length} 条` : "";
-      MessagePlugin.success(`批量处理完成：${decision === "approve" ? "通过" : "驳回"} ${res.decided.length} 条${failNote}`);
+      const failNote = res.failed.length > 0 ? tr(`，失败 ${res.failed.length} 条`, `, ${res.failed.length} failed`) : "";
+      MessagePlugin.success(
+        tr(
+          `批量处理完成：${decision === "approve" ? "通过" : "驳回"} ${res.decided.length} 条${failNote}`,
+          `Batch ${decision === "approve" ? "approved" : "rejected"} ${res.decided.length} item(s)${failNote}`,
+        ),
+      );
       setPickedIds([]);
       setBatchReason("");
       state.reload();
@@ -111,11 +123,11 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
   return (
     <>
       <PageHeader
-        title={inbox ? "收件箱" : "审批"}
-        description={mine ? "我的申请 · 查看审核结果和退回理由，待审核的申请可以撤回。" : "核对团队、范围和正文后再裁决。通过共享不会自动绑定 Agent。"}
+        title={inbox ? tr("收件箱", "Inbox") : tr("审批", "Reviews")}
+        description={mine ? tr("我的申请 · 查看审核结果和退回理由，待审核的申请可以撤回。", "My Requests · Track review status and reasons; pending requests can be withdrawn.") : tr("核对团队、范围和正文后再裁决。通过共享不会自动绑定 Agent。", "Verify team, visibility scope, and content before deciding. Approving a share does not auto-bind Agents.")}
         actions={
           <Button variant="outline" icon={<RefreshIcon />} onClick={state.reload}>
-            刷新
+            {tr("刷新", "Refresh")}
           </Button>
         }
       />
@@ -123,24 +135,24 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
       <section className="ck-panel ck-library">
       <div className="ck-filters ck-tools">
         <Select
-          aria-label="审批状态"
+          aria-label={tr("审批状态", "Review status")}
           value={status ?? "all"}
-          options={[{ label: "全部状态", value: "all" }, ...STATUS_OPTIONS]}
+          options={[{ label: tr("全部状态", "All Statuses"), value: "all" }, ...statusOptions]}
           onChange={(value) => change({ status: value as string, cursor: undefined })}
-          style={{ width: 140 }}
+          style={{ width: 150 }}
         />
         <Select
-          aria-label="申请类型"
+          aria-label={tr("申请类型", "Review kind")}
           value={kind}
-          options={KIND_OPTIONS}
-          placeholder="类型"
+          options={kindOptions}
+          placeholder={tr("类型", "Kind")}
           clearable
           onChange={(value) => change({ kind: value as string | undefined, cursor: undefined })}
           style={{ width: 140 }}
         />
         {admin && !inbox && <label className="ck-check">
           <input type="checkbox" checked={mine} onChange={(event) => change({ mine: event.target.checked ? "1" : undefined, cursor: undefined })} />
-          <span>只看我发起的</span>
+          <span>{tr("只看我发起的", "Only my requests")}</span>
         </label>}
       </div>
 
@@ -149,8 +161,8 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
 
       {!state.loading && !state.error && rows.length === 0 ? (
         <EmptyState
-          title={status !== "pending" ? "暂无符合条件的申请" : mine ? "你没有待处理的申请" : "当前没有待办的审批"}
-          hint={status === "pending" ? "团队共享或修改提交后会出现在这里。" : "换个状态筛选看看。"}
+          title={status !== "pending" ? tr("暂无符合条件的申请", "No matching review requests") : mine ? tr("你没有待处理的申请", "You have no pending requests") : tr("当前没有待办的审批", "No pending reviews")}
+          hint={status === "pending" ? tr("团队共享或修改提交后会出现在这里。", "Team share and update proposals will appear here.") : tr("换个状态筛选看看。", "Try changing the status filter above.")}
         />
       ) : null}
 
@@ -164,22 +176,22 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
                   checked={activePicked.length > 0 && activePicked.length === selectableIds.length}
                   onChange={(e) => setPickedIds(e.target.checked ? selectableIds : [])}
                 />
-                <span>全选待审（已选 {activePicked.length}/{selectableIds.length}）</span>
+                <span>{tr(`全选待审（已选 ${activePicked.length}/${selectableIds.length}）`, `Select all pending (${activePicked.length}/${selectableIds.length})`)}</span>
               </label>
               {activePicked.length > 0 && (
                 <>
                   <input
-                    aria-label="批量审批理由"
+                    aria-label={tr("批量审批理由", "Batch decision reason")}
                     value={batchReason}
                     onChange={(e) => setBatchReason(e.target.value)}
-                    placeholder="批量意见（驳回必填）"
+                    placeholder={tr("批量意见（驳回必填）", "Batch note (required to reject)")}
                     style={{ height: 30, padding: "0 10px", border: "1px solid var(--ck-line)", borderRadius: 6, background: "var(--ck-card)", color: "var(--ck-ink)", minWidth: 180 }}
                   />
                   <Button size="small" theme="primary" loading={batchBusy} onClick={() => void runBatch("approve")}>
-                    批量通过 ({activePicked.length})
+                    {tr(`批量通过 (${activePicked.length})`, `Batch Approve (${activePicked.length})`)}
                   </Button>
                   <Button size="small" variant="outline" theme="danger" loading={batchBusy} onClick={() => void runBatch("reject")}>
-                    批量驳回
+                    {tr("批量驳回", "Batch Reject")}
                   </Button>
                 </>
               )}
@@ -200,7 +212,7 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
                         selectableIds.includes(row.id) ? (
                           <input
                             type="checkbox"
-                            aria-label={`选择 ${row.asset_title || row.asset_id}`}
+                            aria-label={tr(`选择 ${row.asset_title || row.asset_id}`, `Select ${row.asset_title || row.asset_id}`)}
                             checked={activePicked.includes(row.id)}
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => togglePick(row.id, e.target.checked)}
@@ -209,21 +221,21 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
                     },
                   ]
                 : []),
-              { colKey: "asset_title", title: "申请内容", cell: ({ row }) => (
+              { colKey: "asset_title", title: tr("申请内容", "Subject"), cell: ({ row }) => (
                 <RecordEntry icon={<span className="ck-record-icon"><TaskCheckedIcon /></span>} title={row.asset_title || row.asset_id}
-                  onOpen={() => open(row.id)} meta={row.reason ? `${row.status === "rejected" ? "退回理由" : "裁决说明"}：${row.reason}` : row.note} />
+                  onOpen={() => open(row.id)} meta={row.reason ? `${row.status === "rejected" ? tr("退回理由", "Rejection reason") : tr("裁决说明", "Decision note")}: ${row.reason}` : row.note} />
               ) },
-              { colKey: "kind", title: "申请类型", width: "12%", cell: ({ row }) => <ReviewKindTag kind={row.kind} /> },
-              { colKey: "requester", title: "发起人", width: "15%", cell: ({ row }) => <>
-                <span className="ck-mobile-label ck-muted">发起人：</span>{people.name(row.requester_user_id)}
+              { colKey: "kind", title: tr("申请类型", "Kind"), width: "12%", cell: ({ row }) => <ReviewKindTag kind={row.kind} /> },
+              { colKey: "requester", title: tr("发起人", "Requester"), width: "15%", cell: ({ row }) => <>
+                <span className="ck-mobile-label ck-muted">{tr("发起人：", "Requester: ")}</span>{people.name(row.requester_user_id)}
               </> },
               {
                 colKey: "status",
-                title: "审批状态",
+                title: tr("审批状态", "Status"),
                 width: "14%",
                 cell: ({ row }) => <ReviewStatusTag status={row.status} />,
               },
-              { colKey: "created_at", title: "申请时间", width: "19%", cell: ({ row }) => <span className="ck-time">{formatTime(row.created_at)}</span> },
+              { colKey: "created_at", title: tr("申请时间", "Submitted"), width: "19%", cell: ({ row }) => <span className="ck-time">{formatTime(row.created_at)}</span> },
               { colKey: "detail", title: "", width: 44, cell: () => <ChevronRightIcon className="ck-row-arrow" /> },
             ]}
             onRowClick={({ row }) => open(row.id)}
@@ -268,7 +280,6 @@ function ReviewDrawer(props: { reviewId: string; onClose(): void; onDone(): void
     setReason("");
     setDecideError(null);
   }, [id]);
-  // 仅在成功读取新快照后解除旧版裁决的冲突提示。加载失败仍不可操作。
   useEffect(() => {
     if (state.data) setDecideError(null);
   }, [state.data]);
@@ -284,8 +295,8 @@ function ReviewDrawer(props: { reviewId: string; onClose(): void; onDone(): void
         reason: reason.trim() || undefined,
         expected_version: review.kind === "share" && decision === "approve" ? base.version : undefined,
       });
-      if (result.review.status === "stale") MessagePlugin.warning("现行版本已变化，申请已失效，请重新提交。");
-      else MessagePlugin.success(result.review.status === "rejected" ? "已驳回，理由已返回申请人" : reviewLabels[result.review.status]);
+      if (result.review.status === "stale") MessagePlugin.warning(tr("现行版本已变化，申请已失效，请重新提交。", "Base version changed; request is now stale. Please resubmit."));
+      else MessagePlugin.success(result.review.status === "rejected" ? tr("已驳回，理由已返回申请人", "Rejected; reason returned to requester") : reviewLabels[result.review.status]);
       props.onDone();
     } catch (cause) {
       setDecideError(toApiError(cause));
@@ -296,7 +307,7 @@ function ReviewDrawer(props: { reviewId: string; onClose(): void; onDone(): void
   };
 
   return (
-    <WorkDrawer context={review ? `${reviewKindLabel(review.kind)}审批` : "审批"} title={base?.title ?? review?.asset_id ?? "审批详情"} onClose={props.onClose}>
+    <WorkDrawer context={review ? tr(`${reviewKindLabel(review.kind)}审批`, `${reviewKindLabel(review.kind)} Review`) : tr("审批", "Review")} title={base?.title ?? review?.asset_id ?? tr("审批详情", "Review Detail")} onClose={props.onClose}>
       {state.loading ? <LoadingState /> : null}
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : null}
       {review && info ? (
@@ -307,47 +318,56 @@ function ReviewDrawer(props: { reviewId: string; onClose(): void; onDone(): void
           </div>
           {info.is_stale && (
             <p className="ck-feedback" role="alert">
-              注意：原资产现行版本已变化，此修改申请已落后于最新基线，审批通过将转为「已失效」，建议退回由申请人基于最新版重提。
+              {tr(
+                "注意：原资产现行版本已变化，此修改申请已落后于最新基线，审批通过将转为「已失效」，建议退回由申请人基于最新版重提。",
+                "Note: The asset's active version has changed since this proposal was filed. Approving will mark it stale; consider rejecting so the requester can rebase on the latest version.",
+              )}
             </p>
           )}
           {info.warnings?.pii && info.warnings.pii.length > 0 && (
             <p className="ck-feedback" role="alert">
-              敏感信息提醒：检测到疑似 {info.warnings.pii.map((p) => p.kind).join("、")}，请核对是否已脱敏后再批准团队共享。
+              {tr(
+                `敏感信息提醒：检测到疑似 ${info.warnings.pii.map((p) => p.kind).join("、")}，请核对是否已脱敏后再批准团队共享。`,
+                `Sensitive data warning: detected possible ${info.warnings.pii.map((p) => p.kind).join(", ")}. Verify redaction before approving team share.`,
+              )}
             </p>
           )}
           {info.warnings?.similar && info.warnings.similar.length > 0 && (
             <p className="ck-feedback" role="status">
-              相似条目提醒：团队内已存在相近资产（{info.warnings.similar.map((s) => `《${s.title}》`).slice(0, 3).join("、")}），通过前建议确认是否需合并或去重。
+              {tr(
+                `相似条目提醒：团队内已存在相近资产（${info.warnings.similar.map((s) => `《${s.title}》`).slice(0, 3).join("、")}），通过前建议确认是否需合并或去重。`,
+                `Similar asset warning: close matches already exist (${info.warnings.similar.map((s) => `"${s.title}"`).slice(0, 3).join(", ")}). Consider merging or deduplicating.`,
+              )}
             </p>
           )}
-          <KV label="目标团队">{team ? `${team.title} · ${team.name}` : review.team_id}</KV>
+          <KV label={tr("目标团队", "Team")}>{team ? `${team.title} · ${team.name}` : review.team_id}</KV>
           {review.kind === "share" && info.requested_visibility && <>
-            <KV label="申请变更">私有 → {visibilityLabel(info.requested_visibility)}{info.requested_visibility === "team" && "（团队成员可读，不自动绑定）"}</KV>
-            {info.requested_acl?.map((entry, index) => <KV key={index} label="授权对象">
-              {entry.subject_type === "user" ? people.name(entry.subject_id) : `${entry.subject_type} · ${entry.subject_id}`} · {entry.permission === "read" ? "读取" : "管理"}
+            <KV label={tr("申请变更", "Requested Scope")}>{tr("私有", "Private")} → {visibilityLabel(info.requested_visibility)}{info.requested_visibility === "team" && tr("（团队成员可读，不自动绑定）", " (readable by team; not auto-bound)")}</KV>
+            {info.requested_acl?.map((entry, index) => <KV key={index} label={tr("授权对象", "ACL Subject")}>
+              {entry.subject_type === "user" ? people.name(entry.subject_id) : `${entry.subject_type} · ${entry.subject_id}`} · {entry.permission === "read" ? tr("读取", "Read") : tr("管理", "Manage")}
             </KV>)}
           </>}
-          {info.requested_status && <KV label="申请下线">{assetStatusLabel(info.requested_status)}</KV>}
-          {info.current_visibility && <KV label="当前范围">{visibilityLabel(info.current_visibility)}</KV>}
-          <KV label="发起人">{people.name(review.requester_user_id)}</KV>
-          <KV label="发起时间">{formatTime(review.created_at)}</KV>
-          <KV label="说明">{review.note || "—"}</KV>
-          {review.reason ? <KV label={review.status === "rejected" ? "退回理由" : "裁决说明"}>{review.reason}</KV> : null}
-          {review.decided_at ? <KV label="裁决时间">{formatTime(review.decided_at)}</KV> : null}
+          {info.requested_status && <KV label={tr("申请下线", "Requested Status")}>{assetStatusLabel(info.requested_status)}</KV>}
+          {info.current_visibility && <KV label={tr("当前范围", "Current Scope")}>{visibilityLabel(info.current_visibility)}</KV>}
+          <KV label={tr("发起人", "Requester")}>{people.name(review.requester_user_id)}</KV>
+          <KV label={tr("发起时间", "Submitted")}>{formatTime(review.created_at)}</KV>
+          <KV label={tr("说明", "Note")}>{review.note || "—"}</KV>
+          {review.reason ? <KV label={review.status === "rejected" ? tr("退回理由", "Rejection Reason") : tr("裁决说明", "Decision Note")}>{review.reason}</KV> : null}
+          {review.decided_at ? <KV label={tr("裁决时间", "Decided At")}>{formatTime(review.decided_at)}</KV> : null}
 
           {review.kind === "update" ? (
             <div className="ck-section">
               <h3 className="ck-section-title">
-                拟议变更（v{base?.version ?? "?"} → v{proposed?.version ?? "?"}）
+                {tr(`拟议变更（v${base?.version ?? "?"} → v${proposed?.version ?? "?"}）`, `Proposed Diff (v${base?.version ?? "?"} → v${proposed?.version ?? "?"})`)}
               </h3>
               {proposed && base ? (
                 <>
                   {proposed.title !== base.title ? (
                     <p>
-                      标题：<span className="ck-muted">{base.title}</span> → {proposed.title}
+                      {tr("标题：", "Title: ")}<span className="ck-muted">{base.title}</span> → {proposed.title}
                     </p>
                   ) : null}
-                  <div className="ck-diff" role="table" aria-label="拟议变更差异">
+                  <div className="ck-diff" role="table" aria-label={tr("拟议变更差异", "Proposed change diff")}>
                     {lineDiff(base.content, proposed.content).map((row, index) => (
                       <div key={index} className={`ck-diff-row ck-diff-${row.kind}`} role="row">
                         <span className="ck-diff-no">{row.oldNo ?? ""}</span>
@@ -361,17 +381,17 @@ function ReviewDrawer(props: { reviewId: string; onClose(): void; onDone(): void
                   </div>
                 </>
               ) : (
-                <p className="ck-muted">这个审批没有拟议正文（历史数据）。</p>
+                <p className="ck-muted">{tr("这个审批没有拟议正文（历史数据）。", "No proposed body available for this historical review.")}</p>
               )}
             </div>
           ) : proposed ? (
             <div className="ck-section">
-              <h3 className="ck-section-title">拟议正文</h3>
+              <h3 className="ck-section-title">{tr("拟议正文", "Proposed Content")}</h3>
               <ReadonlyContent text={proposed.content} />
             </div>
           ) : base ? (
             <div className="ck-section">
-              <h3 className="ck-section-title">现行正文 · v{base.version}</h3>
+              <h3 className="ck-section-title">{tr("现行正文", "Current Content")} · v{base.version}</h3>
               <ReadonlyContent text={base.content} />
             </div>
           ) : null}
@@ -382,7 +402,7 @@ function ReviewDrawer(props: { reviewId: string; onClose(): void; onDone(): void
             reason={reason} setReason={setReason} decide={decide} decideError={decideError} />}
           {(review.requester_user_id === app.verification!.user.id || (review.status === "approved" && info.current_visibility !== "private")) && (
             <Button variant="outline" onClick={() => navigate(buildPath({ name: "assets", query: { team: team?.name, id: review.asset_id } }))}>
-              {review.status === "rejected" ? "返回资产修改" : "查看资产与绑定"}
+              {review.status === "rejected" ? tr("返回资产修改", "Edit Asset") : tr("查看资产与绑定", "View Asset & Bindings")}
             </Button>
           )}
         </div>
@@ -411,7 +431,7 @@ function DecideForm(props: {
     setWithdrawError(null);
     try {
       await app.call("review/withdraw", { review_id: props.review.id });
-      MessagePlugin.success("已撤回");
+      MessagePlugin.success(tr("已撤回", "Request withdrawn"));
       props.onDone();
     } catch (cause) {
       setWithdrawError(toApiError(cause));
@@ -424,11 +444,11 @@ function DecideForm(props: {
   if (!canDecide) {
     return (
       <div className="ck-section">
-        <h3 className="ck-section-title">裁决</h3>
-        <p className="ck-muted">等待有权限的团队管理员处理。</p>
+        <h3 className="ck-section-title">{tr("裁决", "Decision")}</h3>
+        <p className="ck-muted">{tr("等待有权限的团队管理员处理。", "Awaiting decision from an authorized Team Admin.")}</p>
         {isMine ? (
           <Button variant="outline" loading={busy} onClick={() => void withdraw()}>
-            撤回我的申请
+            {tr("撤回我的申请", "Withdraw My Request")}
           </Button>
         ) : null}
         {error ? <ErrorBlock error={error} onRetry={props.onRefresh} /> : null}
@@ -440,21 +460,21 @@ function DecideForm(props: {
 
   return (
     <div className="ck-section">
-      <h3 className="ck-section-title">审批裁决</h3>
-      {error ? <ErrorBlock error={error} onRetry={props.onRefresh} retryLabel="重新读取申请"
-        hint={error.code === "VERSION_CONFLICT" ? "正文已更新，本次通过未生效。请重新读取申请，核对版本和正文后再决定。" : undefined} /> : null}
-      {!props.complete && <p className="ck-feedback">缺少正文或申请范围，请刷新核对后再通过。</p>}
+      <h3 className="ck-section-title">{tr("审批裁决", "Review Decision")}</h3>
+      {error ? <ErrorBlock error={error} onRetry={props.onRefresh} retryLabel={tr("重新读取申请", "Reload Request")}
+        hint={error.code === "VERSION_CONFLICT" ? tr("正文已更新，本次通过未生效。请重新读取申请，核对版本和正文后再决定。", "Base version changed; approval was not applied. Reload to inspect the latest version before deciding.") : undefined} /> : null}
+      {!props.complete && <p className="ck-feedback">{tr("缺少正文或申请范围，请刷新核对后再通过。", "Missing content or target scope; refresh to verify before approving.")}</p>}
       <Textarea
-        aria-label="审批意见"
+        aria-label={tr("审批意见", "Review comment")}
         value={props.reason}
         onChange={props.setReason}
-        placeholder="通过时可留空；驳回必须填写理由"
+        placeholder={tr("通过时可留空；驳回必须填写理由", "Optional when approving; required when rejecting")}
         maxlength={500}
         autosize={{ minRows: 3, maxRows: 6 }}
       />
       <div className="ck-row-actions">
         <Button theme="primary" loading={busy} disabled={!props.complete || error?.code === "VERSION_CONFLICT"} onClick={() => void props.decide("approve")}>
-          通过
+          {tr("通过", "Approve")}
         </Button>
         <Button
           theme="danger"
@@ -463,15 +483,15 @@ function DecideForm(props: {
           disabled={reasonEmpty}
           onClick={() => void props.decide("reject")}
         >
-          驳回
+          {tr("驳回", "Reject")}
         </Button>
         {isMine ? (
           <Button variant="text" loading={busy} onClick={() => void withdraw()}>
-            撤回我的申请
+            {tr("撤回我的申请", "Withdraw My Request")}
           </Button>
         ) : null}
       </div>
-      {reasonEmpty ? <p className="ck-field-hint">驳回要写明原因，对方会在详情里看到。</p> : null}
+      {reasonEmpty ? <p className="ck-field-hint">{tr("驳回要写明原因，对方会在详情里看到。", "A reason is required to reject; it will be shown to the requester.")}</p> : null}
     </div>
   );
 }

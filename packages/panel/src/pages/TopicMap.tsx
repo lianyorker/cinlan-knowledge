@@ -11,6 +11,7 @@ import type {
 /** 按需懒加载 Three.js 旋涡星云引擎（546KB），列表/检索/控制台首屏零加载开销。 */
 const BinaryOrbits = lazy(() => import("../components/cosmos/BinaryOrbits.js"));
 import { assetTypeLabel } from "../lib/format.js";
+import { tr } from "../lib/i18n.js";
 import { deliveryStatus, MAX_STARS, primaryTopic, topicName, total, type Receipt, type Topic } from "../lib/space.js";
 import {
   computeConstellationLayout,
@@ -41,13 +42,13 @@ export function hue(index: number): CSSProperties {
 function tierOf(asset: Asset, receipt: Receipt | null | undefined): { tier: CognitiveTier; tierNum: number; label: string } {
   const expired = asset.expires_at !== null && Date.parse(asset.expires_at) <= Date.now();
   if (expired || asset.status === "deprecated") {
-    return { tier: "warn", tierNum: 3, label: expired ? "已过期" : "已弃用" };
+    return { tier: "warn", tierNum: 3, label: expired ? tr("已过期", "Expired") : tr("已弃用", "Deprecated") };
   }
   const d = deliveryStatus(receipt ?? null, asset);
   if (d.tone === "direct") return { tier: "direct", tierNum: 2, label: d.label };
   if (d.tone === "catalog") return { tier: "catalog", tierNum: 1, label: d.label };
   if (d.tone === "warn") return { tier: "warn", tierNum: 3, label: d.label };
-  return { tier: "pool", tierNum: 0, label: "检索池" };
+  return { tier: "pool", tierNum: 0, label: tr("检索池", "Search Pool") };
 }
 
 /** 确定性字符串哈希 -> [0, 1)，确保同一记忆在旋臂里的轨道要素稳定可复现。 */
@@ -524,7 +525,7 @@ function GalaxyViewport({
       className="space-sky sp-cosmos-sky"
       tabIndex={0}
       role="region"
-      aria-label="3D 旋涡记忆星图，可拖动立体旋转、滚轮飞入或点击恒星查看记忆"
+      aria-label={tr("3D 旋涡记忆星图，可拖动立体旋转、滚轮飞入或点击恒星查看记忆", "3D Spiral Memory Nebula — drag to orbit, scroll to zoom in, click stars to inspect")}
       data-zoomed={zoom > 1}
       onPointerDown={(event) => {
         if (event.button !== 0 || (event.target as Element).closest("button")) return;
@@ -770,7 +771,7 @@ function TopicRibbon({
         <button
           type="button"
           className="sp-ribbon-nav sp-ribbon-nav-left"
-          aria-label="向左滚动主题"
+          aria-label={tr("向左滚动主题", "Scroll topics left")}
           onClick={() => scrollByStep(-1)}
         >
           <ChevronLeft />
@@ -781,7 +782,7 @@ function TopicRibbon({
         className="sp-topic-ribbon"
         data-dragging={dragging || undefined}
         role="list"
-        aria-label="星图主题索引"
+        aria-label={tr("星图主题索引", "Galaxy topic ribbon")}
         onScroll={syncEdges}
         onPointerDown={(event) => {
           if (event.pointerType !== "mouse" || event.button !== 0) return;
@@ -853,7 +854,7 @@ function TopicRibbon({
         <button
           type="button"
           className="sp-ribbon-nav sp-ribbon-nav-right"
-          aria-label="向右滚动主题"
+          aria-label={tr("向右滚动主题", "Scroll topics right")}
           onClick={() => scrollByStep(1)}
         >
           <ChevronRight />
@@ -927,16 +928,16 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
   const plot = (large: boolean) => (
     <div className="space-atlas-inner sp-cosmos-shell">
       <header>
-        <h2 className="sp-cosmos-title"><Orbit />主题星图</h2>
-        <small>{shown.length} 个主题 · {count} 条知识</small>
+        <h2 className="sp-cosmos-title"><Orbit />{tr("主题星图", "Topic Nebula")}</h2>
+        <small>{tr(`${shown.length} 个主题 · ${count} 条知识`, `${shown.length} topics · ${count} items`)}</small>
         {topic !== undefined && (
-          <button className="sp-link" onClick={() => { if (large) dialog.current?.close(); filter(); }}>全部主题</button>
+          <button className="sp-link" onClick={() => { if (large) dialog.current?.close(); filter(); }}>{tr("全部主题", "All Topics")}</button>
         )}
         <div className="sp-cosmos-tools">
           <button
             className="sp-icon sp-tool-rot"
-            title="旋转 3D 视角并触发引力波"
-            aria-label="旋转星图视角"
+            title={tr("旋转 3D 视角并触发引力波", "Rotate 3D view & emit ripple")}
+            aria-label={tr("旋转星图视角", "Rotate galaxy view")}
             onClick={() => {
               setYaw((v) => v + Math.PI / 5);
               setPulseSeq((n) => n + 1);
@@ -946,15 +947,15 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
           </button>
           <button
             className="sp-icon"
-            title={flowing ? "暂停旋涡公转" : "开启旋涡公转"}
-            aria-label={flowing ? "暂停星云流光" : "开启星云流光"}
+            title={flowing ? tr("暂停旋涡公转", "Pause galaxy rotation") : tr("开启旋涡公转", "Resume galaxy rotation")}
+            aria-label={flowing ? tr("暂停星云流光", "Pause nebula motion") : tr("开启星云流光", "Resume nebula motion")}
             onClick={() => setFlowing((v) => !v)}
           >
             {flowing ? <Pause /> : <Play />}
           </button>
           <button
             className="sp-icon"
-            aria-label={large ? "收起星图" : "展开星图"}
+            aria-label={large ? tr("收起星图", "Collapse galaxy") : tr("展开星图", "Expand galaxy")}
             onClick={() => {
               if (large) dialog.current?.close();
               else { setExpanded(true); dialog.current?.showModal(); }
@@ -1010,20 +1011,20 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
           {hover ? (
             `${hover.title} · v${hover.current_version}`
           ) : grouped ? (
-            "知识量较多，点击下方主题钻取对应旋臂星系"
+            tr("知识量较多，点击下方主题钻取对应旋臂星系", "Large knowledge volume — click a topic chip above to drill into its spiral arm")
           ) : (
             <span className="sp-cosmos-legend">
-              <span><i className="lg-direct" />核心恒星</span>
-              <span><i className="lg-catalog" />目录星粒</span>
-              <span><i className="lg-pool" />旋臂星尘</span>
-              <span className="lg-meta">· 拖动 3D 旋转 · 滚轮飞入 · 悬停定格读卡 · {rows.length} 颗记忆恒星</span>
+              <span><i className="lg-direct" />{tr("核心恒星", "Core Stars")}</span>
+              <span><i className="lg-catalog" />{tr("目录星粒", "Catalog Stars")}</span>
+              <span><i className="lg-pool" />{tr("旋臂星尘", "Search Pool")}</span>
+              <span className="lg-meta">{tr(`· 拖动 3D 旋转 · 滚轮飞入 · 悬停定格读卡 · ${rows.length} 颗记忆恒星`, `· Drag 3D orbit · Scroll zoom · Hover card · ${rows.length} memory stars`)}</span>
             </span>
           )}
         </div>
-        <div className="sp-scale" role="group" aria-label="星图缩放">
-          <button aria-label="缩小星图" disabled={zoom <= 0.75} onClick={() => zoomTo(zoom - 0.25)}><Minus /></button>
-          <button aria-label="复位星图" onClick={resetView}>{Math.round(zoom * 100)}%</button>
-          <button aria-label="放大星图" disabled={zoom >= 2} onClick={() => zoomTo(zoom + 0.25)}><Plus /></button>
+        <div className="sp-scale" role="group" aria-label={tr("星图缩放", "Galaxy zoom")}>
+          <button aria-label={tr("缩小星图", "Zoom out")} disabled={zoom <= 0.75} onClick={() => zoomTo(zoom - 0.25)}><Minus /></button>
+          <button aria-label={tr("复位星图", "Reset view")} onClick={resetView}>{Math.round(zoom * 100)}%</button>
+          <button aria-label={tr("放大星图", "Zoom in")} disabled={zoom >= 2} onClick={() => zoomTo(zoom + 0.25)}><Plus /></button>
         </div>
       </footer>
     </div>
@@ -1032,7 +1033,7 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
   return (
     <section ref={mapRef} className="sp-card space-atlas">
       {plot(false)}
-      <dialog ref={dialog} aria-label="展开的主题星图" onClose={() => setExpanded(false)}>
+      <dialog ref={dialog} aria-label={tr("展开的主题星图", "Expanded Topic Nebula")} onClose={() => setExpanded(false)}>
         {expanded && plot(true)}
       </dialog>
     </section>

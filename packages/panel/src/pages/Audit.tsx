@@ -10,14 +10,13 @@ import {
 import { auditActions, auditTargets, auditWindow, shortId } from "../lib/audit.js";
 import { formatTime } from "../lib/format.js";
 import { canSeeAudit } from "../lib/roles.js";
+import { isEn, tr } from "../lib/i18n.js";
 
 const PAGE = 50;
 const EMPTY = { action: "", actor: "", targetType: "", targetId: "", since: "", until: "" };
-const ACTIONS = Object.entries(auditActions).map(([value, label]) => ({ label, value }));
-const TARGETS = Object.entries(auditTargets).map(([value, label]) => ({ label, value }));
 
 function targetName(record: AuditRecord) {
-  return record.target_type ? auditTargets[record.target_type] ?? record.target_type : "未指定";
+  return record.target_type ? auditTargets[record.target_type] ?? record.target_type : tr("未指定", "Unspecified");
 }
 
 function csvCell(v: unknown): string {
@@ -63,6 +62,8 @@ export function AuditPage() {
   const [exporting, setExporting] = useState<"csv" | "json" | null>(null);
   const valid = auditWindow(fields.since, fields.until) !== null;
   const advanced = [fields.targetId, fields.since, fields.until].filter(Boolean).length;
+  const actionOptions = Object.keys(auditActions).map((value) => ({ label: auditActions[value] ?? value, value }));
+  const targetOptions = Object.keys(auditTargets).map((value) => ({ label: auditTargets[value] ?? value, value }));
   const apply = (next: typeof EMPTY) => {
     setQuery({ ...next });
     setCursor("");
@@ -93,7 +94,7 @@ export function AuditPage() {
         next = res.next_cursor;
       }
       if (!collected.length) {
-        MessagePlugin.warning("当前筛选条件下没有可导出的审计记录");
+        MessagePlugin.warning(tr("当前筛选条件下没有可导出的审计记录", "No audit records match the active filters"));
         return;
       }
       const stamp = new Date().toISOString().slice(0, 10);
@@ -119,14 +120,13 @@ export function AuditPage() {
           r.request_id ?? "",
           JSON.stringify(r.detail),
         ].map(csvCell).join(","));
-        // 带 UTF-8 BOM，确保 Excel 打开中文不乱码
         triggerDownload(
           `cinlan-audit-${scope}-${stamp}.csv`,
           `\uFEFF${[header.join(","), ...rows].join("\n")}\n`,
           "text/csv;charset=utf-8",
         );
       }
-      MessagePlugin.success(`已导出 ${collected.length} 条审计记录（${format.toUpperCase()}）`);
+      MessagePlugin.success(tr(`已导出 ${collected.length} 条审计记录（${format.toUpperCase()}）`, `Exported ${collected.length} audit record(s) (${format.toUpperCase()})`));
     } catch (err) {
       MessagePlugin.error(toApiError(err).message);
     } finally {
@@ -143,103 +143,103 @@ export function AuditPage() {
   }, { signal }) : Promise.resolve(null), [query, cursor, canSee, app.currentTeam]);
 
   if (!canSee) return <>
-    <PageHeader title="审计" />
-    <EmptyState title="当前身份看不到审计" hint="仅系统管理员和团队管理员可查看操作记录。" />
+    <PageHeader title={tr("审计", "Audit Log")} />
+    <EmptyState title={tr("当前身份看不到审计", "Audit Log requires Admin privileges")} hint={tr("仅系统管理员和团队管理员可查看操作记录。", "Only System Admins and Team Admins can inspect operation logs.")} />
   </>;
 
   return (
     <>
-      <PageHeader title="审计" description="按时间倒序查看操作记录。审计仅保存操作信息，不含资产正文和密钥。"
+      <PageHeader title={tr("审计", "Audit Log")} description={tr("按时间倒序查看操作记录。审计仅保存操作信息，不含资产正文和密钥。", "Append-only operational trail in reverse chronological order. Never stores asset bodies or secrets.")}
         actions={<div className="ck-actions">
-          <Button variant="outline" icon={<DownloadIcon />} loading={exporting === "csv"} disabled={exporting !== null} onClick={() => void exportAudit("csv")}>导出 CSV</Button>
-          <Button variant="outline" icon={<DownloadIcon />} loading={exporting === "json"} disabled={exporting !== null} onClick={() => void exportAudit("json")}>导出 JSON</Button>
-          <Button variant="outline" icon={<RefreshIcon />} onClick={() => apply(query)}>刷新</Button>
+          <Button variant="outline" icon={<DownloadIcon />} loading={exporting === "csv"} disabled={exporting !== null} onClick={() => void exportAudit("csv")}>{tr("导出 CSV", "Export CSV")}</Button>
+          <Button variant="outline" icon={<DownloadIcon />} loading={exporting === "json"} disabled={exporting !== null} onClick={() => void exportAudit("json")}>{tr("导出 JSON", "Export JSON")}</Button>
+          <Button variant="outline" icon={<RefreshIcon />} onClick={() => apply(query)}>{tr("刷新", "Refresh")}</Button>
         </div>} />
       <section className="ck-panel ck-library ck-audit">
-        <form className="ck-audit-form" role="search" aria-label="筛选操作记录" onSubmit={(event) => {
+        <form className="ck-audit-form" role="search" aria-label={tr("筛选操作记录", "Filter audit records")} onSubmit={(event) => {
           event.preventDefault();
           if (valid) apply(fields);
         }}>
           <div className="ck-audit-fields">
-            <AuditFilter label="操作" placeholder="全部操作" value={fields.action} options={ACTIONS}
+            <AuditFilter label={tr("操作", "Action")} placeholder={tr("全部操作", "All actions")} value={fields.action} options={actionOptions}
               onChange={(action) => setFields({ ...fields, action })} />
-            <AuditFilter label="执行人" placeholder="成员或用户 ID" value={fields.actor}
+            <AuditFilter label={tr("执行人", "Actor")} placeholder={tr("成员或用户 ID", "Member or user ID")} value={fields.actor}
               options={people.members.map((person) => ({ label: `${person.display_name} · ${person.user_name}`, value: person.user_id }))}
               onChange={(actor) => setFields({ ...fields, actor })} />
-            <AuditFilter label="对象类型" placeholder="全部对象" value={fields.targetType} options={TARGETS}
+            <AuditFilter label={tr("对象类型", "Target Type")} placeholder={tr("全部对象", "All targets")} value={fields.targetType} options={targetOptions}
               onChange={(targetType) => setFields({ ...fields, targetType })} />
             <div className="ck-audit-actions">
               <Button variant="outline" icon={<FilterIcon />} aria-expanded={more} onClick={() => setMore(!more)}>
-                {more ? "收起筛选" : `更多筛选${advanced ? ` (${advanced})` : ""}`}
+                {more ? tr("收起筛选", "Less") : `${tr("更多筛选", "More Filters")}${advanced ? ` (${advanced})` : ""}`}
               </Button>
-              <Button theme="primary" type="submit" icon={<SearchIcon />} disabled={!valid}>查询</Button>
-              <Button variant="text" onClick={reset}>重置</Button>
+              <Button theme="primary" type="submit" icon={<SearchIcon />} disabled={!valid}>{tr("查询", "Filter")}</Button>
+              <Button variant="text" onClick={reset}>{tr("重置", "Reset")}</Button>
             </div>
           </div>
           {more && <div className="ck-audit-fields ck-audit-more">
             <label className="ck-field">
-              <span className="ck-field-label">对象 ID</span>
-              <Input clearable placeholder="输入完整 ID" value={fields.targetId} onChange={(targetId) => setFields({ ...fields, targetId })} />
+              <span className="ck-field-label">{tr("对象 ID", "Target ID")}</span>
+              <Input clearable placeholder={tr("输入完整 ID", "Full target ID")} value={fields.targetId} onChange={(targetId) => setFields({ ...fields, targetId })} />
             </label>
             <label className="ck-field">
-              <span className="ck-field-label">起始时间（本地）</span>
+              <span className="ck-field-label">{tr("起始时间（本地）", "From (local)")}</span>
               <input type="datetime-local" className="ck-input" value={fields.since} onChange={(event) => setFields({ ...fields, since: event.target.value })} />
             </label>
             <label className="ck-field">
-              <span className="ck-field-label">截止时间（本地）</span>
+              <span className="ck-field-label">{tr("截止时间（本地）", "Until (local)")}</span>
               <input type="datetime-local" className="ck-input" value={fields.until} onChange={(event) => setFields({ ...fields, until: event.target.value })} />
             </label>
           </div>}
-          {!valid && <p className="ck-error-strong" role="alert">截止时间不能早于起始时间，请调整时间范围。</p>}
+          {!valid && <p className="ck-error-strong" role="alert">{tr("截止时间不能早于起始时间，请调整时间范围。", "End time cannot be earlier than start time.")}</p>}
         </form>
         {state.loading ? <LoadingState /> : state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : state.data && <>
-          {!state.data.items.length ? <EmptyState title="没有匹配的审计记录" hint="试试其他操作类型或更长的时间范围。"
-            action={<Button variant="outline" onClick={reset}>清除筛选</Button>} /> : (
+          {!state.data.items.length ? <EmptyState title={tr("没有匹配的审计记录", "No matching audit records")} hint={tr("试试其他操作类型或更长的时间范围。", "Try another action filter or a wider date range.")}
+            action={<Button variant="outline" onClick={reset}>{tr("清除筛选", "Clear filters")}</Button>} /> : (
             <Table rowKey="id" data={state.data.items} hover onRowClick={({ row }) => setRecord(row)} columns={[
-              { colKey: "action", title: "操作", cell: ({ row }) => (
+              { colKey: "action", title: tr("操作", "Action"), cell: ({ row }) => (
                 <RecordEntry title={auditActions[row.action] ?? row.action}
                   meta={<code>#{row.id} · {row.action}</code>} onOpen={() => setRecord(row)} />
               ) },
-              { colKey: "actor", title: "执行人", width: "20%", cell: ({ row }) => (
+              { colKey: "actor", title: tr("执行人", "Actor"), width: "20%", cell: ({ row }) => (
                 <span className="ck-record">
                   {row.actor_user_id && people.name(row.actor_user_id) !== row.actor_user_id && <UserMark name={people.name(row.actor_user_id)} />}
-                  <span>{row.actor_user_id ? actorName(row.actor_user_id) : "未记录用户"}
+                  <span>{row.actor_user_id ? actorName(row.actor_user_id) : tr("未记录用户", "System")}
                     {row.actor_agent_id && <span className="ck-meta ck-muted">Agent · {shortId(row.actor_agent_id)}</span>}
                   </span>
                 </span>
               ) },
-              { colKey: "target", title: "操作对象", width: "23%", cell: ({ row }) => <span className="ck-audit-target">
+              { colKey: "target", title: tr("操作对象", "Target"), width: "23%", cell: ({ row }) => <span className="ck-audit-target">
                 {targetName(row)} {row.target_id && <code className="ck-muted">{row.target_id === team?.id ? team.title : shortId(row.target_id)}</code>}
               </span> },
-              { colKey: "at", title: "操作时间", width: "20%", cell: ({ row }) => <span className="ck-time">{formatTime(row.at)}</span> },
-              { colKey: "detail", title: "详情", width: 92, cell: ({ row }) => (
-                <button type="button" className="ck-open" aria-label={`查看记录 ${row.id}`} onClick={(event) => {
+              { colKey: "at", title: tr("操作时间", "Time"), width: "20%", cell: ({ row }) => <span className="ck-time">{formatTime(row.at)}</span> },
+              { colKey: "detail", title: tr("详情", "Detail"), width: 92, cell: ({ row }) => (
+                <button type="button" className="ck-open" aria-label={tr(`查看记录 ${row.id}`, `Inspect record ${row.id}`)} onClick={(event) => {
                   event.stopPropagation();
                   setRecord(row);
-                }}>查看<ChevronRightIcon /></button>
+                }}>{tr("查看", "Inspect")}<ChevronRightIcon /></button>
               ) },
             ]} />
           )}
           <ListPages cursor={cursor} pageSize={PAGE} next={state.data.next_cursor} onPage={setCursor} />
         </>}
       </section>
-      {record && <WorkDrawer context={`审计详情 · #${record.id}`} title={auditActions[record.action] ?? record.action} onClose={() => setRecord(null)}>
+      {record && <WorkDrawer context={tr(`审计详情 · #${record.id}`, `Audit Detail · #${record.id}`)} title={auditActions[record.action] ?? record.action} onClose={() => setRecord(null)}>
         <div className="ck-drawer-body">
-          <KV label="操作时间">{new Date(record.at).toLocaleString("zh-CN", { hour12: false })}</KV>
-          <KV label="操作代码"><code>{record.action}</code></KV>
-          <KV label="执行人">{record.actor_user_id ? actorName(record.actor_user_id) : "未记录用户"}</KV>
-          <KV label="操作对象">{targetName(record)}</KV>
+          <KV label={tr("操作时间", "Timestamp")}>{new Date(record.at).toLocaleString(isEn() ? "en-US" : "zh-CN", { hour12: false })}</KV>
+          <KV label={tr("操作代码", "Action Code")}><code>{record.action}</code></KV>
+          <KV label={tr("执行人", "Actor")}>{record.actor_user_id ? actorName(record.actor_user_id) : tr("未记录用户", "System")}</KV>
+          <KV label={tr("操作对象", "Target")}>{targetName(record)}</KV>
           <section className="ck-section">
-            <h3 className="ck-section-title">关联标识</h3>
-            <AuditId label="对象 ID" value={record.target_id} />
-            <AuditId label="用户 ID" value={record.actor_user_id} />
+            <h3 className="ck-section-title">{tr("关联标识", "Identifiers")}</h3>
+            <AuditId label={tr("对象 ID", "Target ID")} value={record.target_id} />
+            <AuditId label={tr("用户 ID", "User ID")} value={record.actor_user_id} />
             <AuditId label="Agent ID" value={record.actor_agent_id} />
-            <AuditId label="请求 ID" value={record.request_id} />
+            <AuditId label={tr("请求 ID", "Request ID")} value={record.request_id} />
           </section>
           <section className="ck-section">
-            <h3 className="ck-section-title">操作内容</h3>
+            <h3 className="ck-section-title">{tr("操作内容", "Payload Metadata")}</h3>
             {Object.keys(record.detail).length ? <pre className="ck-code ck-audit-data">{JSON.stringify(record.detail, null, 2)}</pre>
-              : <p className="ck-muted">本次操作没有额外信息。</p>}
+              : <p className="ck-muted">{tr("本次操作没有额外信息。", "No extra metadata recorded for this action.")}</p>}
           </section>
         </div>
       </WorkDrawer>}

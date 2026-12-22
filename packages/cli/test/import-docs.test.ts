@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseMarkdownDocument, runDocsImport, scanMarkdownDocs } from "../src/import.js";
+import { parseMarkdownDocument, runDocsImport, runSkillsDirImport, scanMarkdownDocs, scanSkillTree } from "../src/import.js";
 
 function withTempDocs(fn: (dir: string) => Promise<void>) {
   return async () => {
@@ -176,4 +176,82 @@ test("runDocsImport handles dry-run, create, unchanged, conflict skip, and --upd
   assert.equal(r3.updated, 1);
   assert.equal(r3.unchanged, 1);
   assert.equal(r3.failed, 0);
+}));
+
+test("scanSkillTree recursively discovers nested skills, skips deprecated, and excludes child skill trees from parent router files", withTempDocs(async (dir) => {
+  // Parent router bundle skill + child skill + deprecated skill
+  mkdirSync(join(dir, "bundle", "scripts"), { recursive: true });
+  mkdirSync(join(dir, "bundle", "child-skill", "refs"), { recursive: true });
+  mkdirSync(join(dir, "deprecated", "old-skill"), { recursive: true });
+
+  writeFileSync(
+    join(dir, "bundle", "SKILL.md"),
+    "---\nname: router-bundle\ndescription: Top-level skill router\n---\n# Router\n",
+  );
+  writeFileSync(join(dir, "bundle", "routing.md"), "# Routing Table\n");
+  writeFileSync(join(dir, "bundle", "scripts", "check.py"), "print('ok')\n");
+
+  writeFileSync(
+    join(dir, "bundle", "child-skill", "SKILL.md"),
+    "---\nname: child-skill\ndescription: Specialized child skill\n---\n# Child\n",
+  );
+  writeFileSync(join(dir, "bundle", "child-skill", "refs", "guide.md"), "Guide\n");
+
+  writeFileSync(
+    join(dir, "deprecated", "old-skill", "SKILL.md"),
+    "---\nname: old-skill\ndescription: Should be ignored\n---\n# Old\n",
+  );
+
+  const { candidates, skipped } = scanSkillTree(dir, ["security"]);
+  assert.equal(skipped.length, 0);
+  assert.equal(candidates.length, 2);
+
+  const router = candidates.find((c) => c.name === "router-bundle")!;
+  const child = candidates.find((c) => c.name === "child-skill")!;
+  assert.deepEqual(router.tags, ["security"]);
+  assert.deepEqual(
+    router.files.map((f) => f.path).sort(),
+    ["routing.md", "scripts/check.py"],
+  );
+  assert.deepEqual(
+    child.files.map((f) => f.path),
+    ["refs/guide.md"],
+  );
+
+  // Test runSkillsDirImport with --share
+  const visibilityCalls: string[] = [];
+  const report = await runSkillsDirImport({
+    config: { hub: "http://hub.local", key: "ck_test", sources: { hub: "env", key: "env" } },
+    skillsDir: dir,
+    team: "cinlan",
+    tags: ["security"],
+    yes: true,
+    share: true,
+    sleep: async () => {},
+    out: () => {},
+    fetchImpl: async (input, init) => {
+      const action = String(input).split("/api/v1/")[1]!;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const ok = (data: unknown) =>
+        new Response(JSON.stringify({ code: 0, message: "OK", request_id: "req_1", data }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      if (action === "auth/verify") return ok({ teams: [{ team_id: "tem_1", team: "cinlan", role: "admin" }] });
+      if (action === "asset/import") {
+        return ok({
+          status: "created",
+          asset: { id: `ast_${String(body["name"])}`, version: 1, visibility: "private" },
+        });
+      }
+      if (action === "asset/set-visibility") {
+        visibilityCalls.push(`${String(body["asset_id"])}->${String(body["visibility"])}`);
+        return ok({ status: "applied" });
+      }
+      throw new Error(`unexpected ${action}`);
+    },
+  });
+  assert.equal(report.success, 2);
+  assert.equal(report.failed, 0);
+  assert.deepEqual(visibilityCalls.sort(), ["ast_child-skill->team", "ast_router-bundle->team"]);
 }));

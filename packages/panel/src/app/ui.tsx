@@ -18,6 +18,7 @@ import type {
 } from "@cinlan/knowledge-sdk";
 import { ApiError } from "../lib/api.js";
 import { describeErrorCode } from "../lib/errors.js";
+import { tr } from "../lib/i18n.js";
 import { reviewLabels } from "../workflow.js";
 import { useApp } from "./context.js";
 import {
@@ -134,9 +135,9 @@ export function WorkDrawer(props: { title: string; context?: string; onClose(): 
       closeOnOverlayClick={!props.footer} onClose={props.onClose} footer={props.footer ?? null}
       header={<>
         <div className="ck-drawer-nav">
-          <button type="button" className="ck-back" ref={back} onClick={props.onClose}>‹ 返回清单</button>
+          <button type="button" className="ck-back" ref={back} onClick={props.onClose}>{tr("‹ 返回清单", "‹ Back to list")}</button>
           {props.context && <span>{props.context}</span>}
-          <button type="button" className="ck-icon-btn" onClick={props.onClose} aria-label="关闭"><CloseIcon /></button>
+          <button type="button" className="ck-icon-btn" onClick={props.onClose} aria-label={tr("关闭", "Close")}><CloseIcon /></button>
         </div>
         <h2>{props.title}</h2>
       </>}>
@@ -148,8 +149,8 @@ export function WorkDrawer(props: { title: string; context?: string; onClose(): 
 export function CreateActions(props: { busy: boolean; disabled: boolean; onCreate(): void; onCancel(): void }) {
   return (
     <div className="ck-form-actions">
-      <Button variant="outline" disabled={props.busy} onClick={props.onCancel}>取消</Button>
-      <Button theme="primary" loading={props.busy} disabled={props.disabled} onClick={props.onCreate}>创建</Button>
+      <Button variant="outline" disabled={props.busy} onClick={props.onCancel}>{tr("取消", "Cancel")}</Button>
+      <Button theme="primary" loading={props.busy} disabled={props.disabled} onClick={props.onCreate}>{tr("创建", "Create")}</Button>
     </div>
   );
 }
@@ -182,7 +183,7 @@ export function useMemberNames(teamId?: string) {
     [teamId],
   );
   const members = state.data?.members ?? [];
-  const name = (id: string) => id === verification?.user.id ? `${verification.user.display_name}（我）`
+  const name = (id: string) => id === verification?.user.id ? `${verification.user.display_name}${tr("（我）", " (me)")}`
     : members.find((entry) => entry.user_id === id)?.display_name ?? id;
   return { members, name, loading: state.loading, error: state.error, reload: state.reload };
 }
@@ -191,11 +192,12 @@ export function ListPages(props: { cursor: string; next: string; pageSize?: numb
   if (!props.cursor && !props.next) return null;
   const offset = Number(props.cursor);
   const pageSize = props.pageSize ?? 20;
+  const pageNum = Math.floor(offset / pageSize) + 1;
   return (
     <div className="ck-loadmore">
-      <Button variant="text" disabled={!offset} onClick={() => props.onPage(offset <= pageSize ? "" : String(offset - pageSize))}>上一页</Button>
-      <span>第 {Math.floor(offset / pageSize) + 1} 页</span>
-      <Button variant="text" disabled={!props.next} onClick={() => props.onPage(props.next)}>下一页</Button>
+      <Button variant="text" disabled={!offset} onClick={() => props.onPage(offset <= pageSize ? "" : String(offset - pageSize))}>{tr("上一页", "Previous")}</Button>
+      <span>{tr(`第 ${pageNum} 页`, `Page ${pageNum}`)}</span>
+      <Button variant="text" disabled={!props.next} onClick={() => props.onPage(props.next)}>{tr("下一页", "Next")}</Button>
     </div>
   );
 }
@@ -204,7 +206,7 @@ export function LoadingState(props: { text?: string }) {
   return (
     <div className="ck-state" role="status">
       <Loading loading size="small" />
-      <span className="ck-state-text">{props.text ?? "加载中…"}</span>
+      <span className="ck-state-text">{props.text ?? tr("加载中…", "Loading…")}</span>
     </div>
   );
 }
@@ -235,7 +237,7 @@ export function ErrorBlock(props: { error: ApiError; onRetry?: () => void; hint?
       {!props.hint && error.detail ? <p className="ck-error-detail">{error.detail}</p> : null}
       <p className="ck-error-meta">
         {error.requestId ? `request_id ${error.requestId} · ` : ""}
-        {error.status ? `HTTP ${error.status}` : "未收到 HTTP 响应"}
+        {error.status ? `HTTP ${error.status}` : tr("未收到 HTTP 响应", "No HTTP response")}
       </p>
       {props.onRetry ? (
         <Button
@@ -244,7 +246,7 @@ export function ErrorBlock(props: { error: ApiError; onRetry?: () => void; hint?
           disabled={left > 0}
           onClick={props.onRetry}
         >
-          {left > 0 ? `${left} 秒后可重试` : props.retryLabel ?? "重试"}
+          {left > 0 ? tr(`${left} 秒后可重试`, `Retry in ${left}s`) : props.retryLabel ?? tr("重试", "Retry")}
         </Button>
       ) : null}
     </div>
@@ -328,7 +330,7 @@ export function SkipReasonTag({ reason }: { reason: SkipReason }) {
 }
 
 export function PermissionTag({ permission }: { permission: AclPermission }) {
-  return <Tag variant="outline">{permission === "manage" ? "管理" : "读取"}</Tag>;
+  return <Tag variant="outline">{permission === "manage" ? tr("管理", "Manage") : tr("读取", "Read")}</Tag>;
 }
 
 export function ImportStatusTag({ status }: { status: ImportStatus }) {
@@ -382,7 +384,7 @@ export function CopyButton(props: { text: string; label?: string; disabled?: boo
       icon={state === "done" ? <CheckIcon /> : state === "fail" ? <CloseIcon /> : <CopyIcon />}
       onClick={() => void copy()}
     >
-      {state === "done" ? "已复制" : state === "fail" ? "复制失败" : (props.label ?? "复制")}
+      {state === "done" ? tr("已复制", "Copied") : state === "fail" ? tr("复制失败", "Copy failed") : (props.label ?? tr("复制", "Copy"))}
     </Button>
   );
 }
@@ -392,17 +394,17 @@ export function KeyReveal(props: { open: boolean; title?: string; text: string; 
   return (
     <Dialog
       visible={props.open}
-      header={<span className="ck-dialog-title"><KeyIcon />{props.title ?? "新建的 key 只显示这一次"}</span>}
-      confirmBtn={{ content: "我已保存", theme: "primary" }}
+      header={<span className="ck-dialog-title"><KeyIcon />{props.title ?? tr("新建的 key 只显示这一次", "Save your new key now — shown only once")}</span>}
+      confirmBtn={{ content: tr("我已保存", "I have saved it"), theme: "primary" }}
       cancelBtn={null}
       closeOnOverlayClick={false}
       onConfirm={props.onClose}
       onClose={props.onClose}
       width="min(520px, calc(100vw - 32px))"
     >
-      <p className="ck-note">请立即复制并安全保存。关闭窗口后只能查看前缀，无法再获取完整密钥。</p>
+      <p className="ck-note">{tr("请立即复制并安全保存。关闭窗口后只能查看前缀，无法再获取完整密钥。", "Copy and store this key securely right away. Once closed, only the key prefix remains visible.")}</p>
       <pre className="ck-code ck-code-key">{props.text}</pre>
-      <CopyButton text={props.text} label="复制 key" />
+      <CopyButton text={props.text} label={tr("复制 key", "Copy key")} />
     </Dialog>
   );
 }

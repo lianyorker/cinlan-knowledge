@@ -1,4 +1,5 @@
 import { topicMass } from "./space.js";
+import { tr } from "./i18n.js";
 
 /**
  * 认知记忆星图引擎 v2（深空星云 × 3D 莫比乌斯环 × 跨主题神经突触）。
@@ -272,7 +273,7 @@ export function computeConstellationLayout(input: {
   const topics: LayoutTopic[] = input.topics.map((t, idx) => {
     const mass = topicMass(t.count, maxSize);
     const color = spectralColor(t.colorIndex);
-    const labelLen = Math.min(8, Math.max(2, [...(t.topic || "未分类")].length));
+    const labelLen = Math.min(8, Math.max(2, [...(t.topic || tr("未分类", "Untagged"))].length));
     const halfW = narrow
       ? clamp(22 + labelLen * 5.2, 34, Math.min(58, width * 0.2))
       : clamp(28 + labelLen * 6.4, 46, Math.min(82, width * 0.16));

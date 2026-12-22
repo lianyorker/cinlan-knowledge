@@ -9,7 +9,7 @@ import { rpc, RpcError } from "./rpc.js";
 import { runDoctor } from "./doctor.js";
 import { hookEventCli, hostConfig, knownHosts, type HostConfig } from "./hosts.js";
 import { runHook, runPromptRecallHook, runSessionEndHook, wrapHookContext } from "./hook.js";
-import { runDocsImport, runImport } from "./import.js";
+import { runDocsImport, runImport, runSkillsDirImport } from "./import.js";
 import { runEmbeddingsSync } from "./embeddings.js";
 import { runReflect, runReflectTeam } from "./reflect.js";
 import { createCliSession } from "./mcp.js";
@@ -26,8 +26,9 @@ const USAGE = `usage:
   ck skills sync --host <h> --agent <team>/<name>
   ck doctor [--host <h>]
   ck rpc <action> [json]                                 # e.g. ck rpc auth/verify '{}'
-  ck import --source <h> [--team <slug>] [--workspace <dir>] [--yes] [--update] [--dry-run]
-  ck import --docs <dir> [--team <slug>] [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--update] [--dry-run]
+  ck import --source <h> [--team <slug>] [--workspace <dir>] [--share] [--yes] [--update] [--dry-run]
+  ck import --skills <dir> [--team <slug>] [--tags a,b] [--share] [--yes] [--update] [--dry-run]
+  ck import --docs <dir> [--team <slug>] [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--share] [--update] [--dry-run]
   ck embeddings sync --url <base> --model <m> [--api-key <k>] [--team <slug>] [--limit <n>] [--dry-run]
   ck reflect --asset <id> --url <base> --model <m> [--api-key <k>] [--team <slug>] [--dry-run]
   ck reflect --team <slug> --url <base> --model <m> [--api-key <k>] [--limit <n>] [--dry-run]
@@ -462,9 +463,36 @@ async function cmdSkills(argv: string[]): Promise<void> {
 
 async function cmdImport(argv: string[]): Promise<void> {
   const docsDir = flag(argv, "--docs");
+  const skillsDir = flag(argv, "--skills");
   const source = flag(argv, "--source");
-  if (docsDir !== undefined && source !== undefined) {
-    die("ck import: --docs and --source cannot be used together");
+  const modes = [docsDir !== undefined, skillsDir !== undefined, source !== undefined].filter(Boolean).length;
+  if (modes > 1) {
+    die("ck import: --docs, --skills, and --source are mutually exclusive");
+  }
+  if (skillsDir !== undefined) {
+    const rawTags = flag(argv, "--tags");
+    const tags = rawTags ? rawTags.split(/[,，]/).map((s) => s.trim()).filter(Boolean) : undefined;
+    const dryRun = has(argv, "--dry-run");
+    const config = dryRun ? resolveConfig() : requireConfig();
+    try {
+      const report = await runSkillsDirImport({
+        config,
+        skillsDir,
+        team: flag(argv, "--team"),
+        tags,
+        yes: has(argv, "--yes"),
+        update: has(argv, "--update"),
+        share: has(argv, "--share"),
+        dryRun,
+        timeoutMs: timeoutMs(),
+      });
+      process.exitCode = report.failed > 0 ? 1 : 0;
+    } catch (err) {
+      if (!(err instanceof PrepareError) && !(err instanceof KnowledgeRpcError)) throw err;
+      process.stderr.write(`ck import: ${err.message}\n`);
+      process.exitCode = 1;
+    }
+    return;
   }
   if (docsDir !== undefined) {
     const typeRaw = flag(argv, "--type");
@@ -488,6 +516,7 @@ async function cmdImport(argv: string[]): Promise<void> {
         layer: layerRaw as "atom" | "core" | "profile" | undefined,
         tags,
         update: has(argv, "--update"),
+        share: has(argv, "--share"),
         dryRun,
         timeoutMs: timeoutMs(),
       });
@@ -516,6 +545,7 @@ async function cmdImport(argv: string[]): Promise<void> {
       team: flag(argv, "--team"),
       yes: has(argv, "--yes"),
       update: has(argv, "--update"),
+      share: has(argv, "--share"),
       dryRun: has(argv, "--dry-run"),
       timeoutMs: timeoutMs(),
     });

@@ -38,7 +38,7 @@ export const LIMITS = {
   summary: 300,
   content: 256 * 1024,
   file: 5 * 1024 * 1024,
-  skill_files: 200,
+  skill_files: 600,
   skill_total: 20 * 1024 * 1024,
   skill_path: 200,
 } as const;

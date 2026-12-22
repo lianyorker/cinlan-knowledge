@@ -12,6 +12,7 @@ import type { Team, Verification } from "@cinlan/knowledge-sdk";
 import { ApiError, createClient, type Client } from "../lib/api.js";
 import { createSession, type KeyValueStore, type Session } from "../lib/session.js";
 import { buildPath, parseRoute, type Route } from "../lib/router.js";
+import { tr } from "../lib/i18n.js";
 import { listPath, type Filters, type ListName } from "../workflow.js";
 
 /** 全站状态：会话、当前团队、路由。SSR 不做，直接读 window。 */
@@ -38,7 +39,7 @@ const Context = createContext<AppValue | null>(null);
 
 export function useApp(): AppValue {
   const value = useContext(Context);
-  if (!value) throw new Error("useApp 必须在 AppProvider 内使用");
+  if (!value) throw new Error(tr("useApp 必须在 AppProvider 内使用", "useApp must be used inside AppProvider"));
   return value;
 }
 
@@ -79,7 +80,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setVerification(null);
           setKey(null);
           setTeams([]);
-          setAuthNotice("登录已失效，请重新输入 key。");
+          setAuthNotice(tr("登录已失效，请重新输入 key。", "Session expired. Please enter your user key again."));
         },
       }),
     [session],

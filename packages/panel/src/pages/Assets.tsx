@@ -33,32 +33,39 @@ import {
   WorkDrawer,
   toApiError,
 } from "../app/ui.js";
-import { assetTypeLabel, formatTime, visibilityLabel } from "../lib/format.js";
+import { assetStatusLabel, assetTypeLabel, formatBytes, formatTime, visibilityLabel } from "../lib/format.js";
 import { findMembership } from "../lib/roles.js";
 import { scopes, selected, shareLabel, type Filters } from "../workflow.js";
 import { ApiError } from "../lib/api.js";
 import { lineDiff } from "../lib/diff.js";
+import { tr } from "../lib/i18n.js";
 
-const TYPE_OPTIONS: { label: string; value: AssetType }[] = [
-  { label: "记忆", value: "memory" },
-  { label: "技能", value: "skill" },
-  { label: "Wiki", value: "wiki" },
-  { label: "代码图", value: "codegraph" },
-];
+function getTypeOptions(): { label: string; value: AssetType }[] {
+  return [
+    { label: assetTypeLabel("memory"), value: "memory" },
+    { label: assetTypeLabel("skill"), value: "skill" },
+    { label: assetTypeLabel("wiki"), value: "wiki" },
+    { label: assetTypeLabel("codegraph"), value: "codegraph" },
+  ];
+}
 
-const STATUS_OPTIONS: { label: string; value: AssetStatus }[] = [
-  { label: "草稿", value: "draft" },
-  { label: "生效", value: "active" },
-  { label: "已弃用", value: "deprecated" },
-  { label: "已归档", value: "archived" },
-];
+function getStatusOptions(): { label: string; value: AssetStatus }[] {
+  return [
+    { label: assetStatusLabel("draft"), value: "draft" },
+    { label: assetStatusLabel("active"), value: "active" },
+    { label: assetStatusLabel("deprecated"), value: "deprecated" },
+    { label: assetStatusLabel("archived"), value: "archived" },
+  ];
+}
 
-const VISIBILITY_OPTIONS: { label: string; value: Visibility }[] = [
-  { label: "私有", value: "private" },
-  { label: "团队", value: "team" },
-  { label: "受限", value: "restricted" },
-  { label: "仅 Agent", value: "agent" },
-];
+function getVisibilityOptions(): { label: string; value: Visibility }[] {
+  return [
+    { label: visibilityLabel("private"), value: "private" },
+    { label: visibilityLabel("team"), value: "team" },
+    { label: visibilityLabel("restricted"), value: "restricted" },
+    { label: visibilityLabel("agent"), value: "agent" },
+  ];
+}
 
 export function AssetsPage() {
   const app = useApp();
@@ -67,9 +74,12 @@ export function AssetsPage() {
   const { query, change, close } = useListRoute("assets");
   const membership = findMembership(app.verification!, team);
   const people = useMemberNames(membership?.team_id);
-  const type = selected(query.get("type"), TYPE_OPTIONS);
-  const status = selected(query.get("status"), STATUS_OPTIONS);
-  const visibility = selected(query.get("visibility"), VISIBILITY_OPTIONS);
+  const typeOptions = getTypeOptions();
+  const statusOptions = getStatusOptions();
+  const visibilityOptions = getVisibilityOptions();
+  const type = selected(query.get("type"), typeOptions);
+  const status = selected(query.get("status"), statusOptions);
+  const visibility = selected(query.get("visibility"), visibilityOptions);
   const keyword = query.get("q") ?? "";
   const cursor = query.get("cursor") ?? "";
   const openAsset = query.get("id");
@@ -99,7 +109,7 @@ export function AssetsPage() {
         limit: 500,
       });
       if (res.count === 0) {
-        MessagePlugin.info("当前筛选下没有可导出的资产");
+        MessagePlugin.info(tr("当前筛选下没有可导出的资产", "No exportable assets match active filters"));
         return;
       }
       const bundle = res.items.map((item) => `<!-- file: ${item.filename} -->\n${item.markdown}`).join("\n\n---\n\n");
@@ -110,7 +120,7 @@ export function AssetsPage() {
       a.download = `cinlan-${res.team}-knowledge-${res.exported_at.slice(0, 10)}.md`;
       a.click();
       URL.revokeObjectURL(url);
-      MessagePlugin.success(`已导出 ${res.count} 条资产为 Markdown`);
+      MessagePlugin.success(tr(`已导出 ${res.count} 条资产为 Markdown`, `Exported ${res.count} asset(s) as Markdown`));
     } catch (cause) {
       MessagePlugin.error(toApiError(cause).detail || toApiError(cause).code);
     } finally {
@@ -121,59 +131,59 @@ export function AssetsPage() {
   return (
     <>
       <PageHeader
-        title="资产库"
-        description="管理记忆、技能和文档。新建资产默认私有，可按需共享或绑定 Agent。"
+        title={tr("资产库", "Assets")}
+        description={tr("管理记忆、技能和文档。新建资产默认私有，可按需共享或绑定 Agent。", "Manage Memories, Skills, Wikis, and Code Graphs. New assets start private and can be shared or bound to Agents.")}
         actions={membership &&
           <>
             <Button variant="outline" icon={<DownloadIcon />} loading={exporting} onClick={() => void exportMarkdown()}>
-              导出 Markdown
+              {tr("导出 Markdown", "Export Markdown")}
             </Button>
             <Button variant="outline" icon={<RefreshIcon />} onClick={state.reload}>
-              刷新
+              {tr("刷新", "Refresh")}
             </Button>
             <Button theme="primary" icon={<AddIcon />} onClick={() => change({ new: "1" }, true)}>
-              新建资产
+              {tr("新建资产", "New Asset")}
             </Button>
           </>
         }
       />
 
-      {!membership ? <EmptyState title="请选择已加入的团队" hint="新建私有约定需要团队成员身份。请联系管理员添加成员。" /> : <section className="ck-panel ck-library">
-      <div className="ck-filters ck-tools ck-asset-tools" role="search" aria-label="筛选资产">
+      {!membership ? <EmptyState title={tr("请选择已加入的团队", "Select a joined team")} hint={tr("新建私有约定需要团队成员身份。请联系管理员添加成员。", "Team membership is required to create assets. Ask an admin to invite you.")} /> : <section className="ck-panel ck-library">
+      <div className="ck-filters ck-tools ck-asset-tools" role="search" aria-label={tr("筛选资产", "Filter assets")}>
         <Input
           prefixIcon={<SearchIcon />}
           value={keyword}
           onChange={(value) => filter({ q: value })}
-          placeholder="搜索标题、正文、标签或 ID"
+          placeholder={tr("搜索标题、正文、标签或 ID", "Search title, body, tags, or ID")}
           clearable
           maxlength={200}
-          aria-label="搜索资产"
+          aria-label={tr("搜索资产", "Search assets")}
         />
         <Select
           value={type}
-          options={TYPE_OPTIONS}
-          placeholder="类型"
+          options={typeOptions}
+          placeholder={tr("类型", "Type")}
           clearable
           onChange={(value) => filter({ type: value as string | undefined })}
-          aria-label="资产类型"
+          aria-label={tr("资产类型", "Asset type")}
         />
         <Select
           value={status}
-          options={STATUS_OPTIONS}
-          placeholder="状态"
+          options={statusOptions}
+          placeholder={tr("状态", "Status")}
           clearable
           onChange={(value) => filter({ status: value as string | undefined })}
-          aria-label="资产状态"
+          aria-label={tr("资产状态", "Asset status")}
         />
         <Select
           value={visibility}
-          options={VISIBILITY_OPTIONS}
-          placeholder="可见性"
+          options={visibilityOptions}
+          placeholder={tr("可见性", "Visibility")}
           clearable
           onChange={(value) => filter({ visibility: value as string | undefined })}
-          aria-label="可见性"
+          aria-label={tr("可见性", "Visibility")}
         />
-        {filtered && <Button variant="text" onClick={clear}>清除筛选</Button>}
+        {filtered && <Button variant="text" onClick={clear}>{tr("清除筛选", "Clear filters")}</Button>}
       </div>
 
       {state.loading ? <LoadingState /> : null}
@@ -181,8 +191,8 @@ export function AssetsPage() {
 
       {!state.loading && !state.error && rows.length === 0 ? (
         <EmptyState
-          title={filtered ? "没有匹配的资产" : "还没有资产"}
-          hint={filtered ? "换个关键词，或清除筛选。" : "点「新建资产」，写下第一条私有约定，例如“发版前先核对变更记录”。"}
+          title={filtered ? tr("没有匹配的资产", "No matching assets") : tr("还没有资产", "No assets yet")}
+          hint={filtered ? tr("换个关键词，或清除筛选。", "Try another keyword or clear active filters.") : tr("点「新建资产」，写下第一条私有约定，例如“发版前先核对变更记录”。", "Click 'New Asset' to create your first memory, skill, or wiki.")}
         />
       ) : null}
 
@@ -194,7 +204,7 @@ export function AssetsPage() {
             columns={[
               {
                 colKey: "title",
-                title: "资产名称",
+                title: tr("资产名称", "Asset"),
                 cell: ({ row }) => (
                   <RecordEntry icon={<AssetMark type={row.type} />} title={row.title} onOpen={() => open(row.id)}
                     meta={<>{assetTypeLabel(row.type)} · v{row.current_version}{row.name && ` · ${row.name}`}
@@ -203,26 +213,26 @@ export function AssetsPage() {
               },
               {
                 colKey: "visibility",
-                title: "可见范围",
+                title: tr("可见范围", "Visibility"),
                 width: "14%",
                 cell: ({ row }) => <VisibilityTag visibility={row.visibility} />,
               },
               {
                 colKey: "status",
-                title: "资产状态",
+                title: tr("资产状态", "Status"),
                 width: "13%",
                 cell: ({ row }) => <AssetStatusTag status={row.status} />,
               },
               {
-                colKey: "share_status", title: "最近共享审批", width: "16%",
+                colKey: "share_status", title: tr("最近共享审批", "Last Share Review"), width: "16%",
                 cell: ({ row }) => <>
-                  <span className="ck-mobile-label ck-muted">最近共享审批：</span>
+                  <span className="ck-mobile-label ck-muted">{tr("最近共享审批：", "Share Review: ")}</span>
                   {row.share_status ? <ReviewStatusTag status={row.share_status} />
                     : <span className="ck-muted">{shareLabel(row, row.share_status, app.verification!.user.id)}</span>}
                 </>,
               },
-              { colKey: "updated_at", title: "更新时间", width: "19%", cell: ({ row }) => (
-                <span className="ck-time"><span className="ck-mobile-label">更新于 </span>{formatTime(row.updated_at)}</span>
+              { colKey: "updated_at", title: tr("更新时间", "Updated"), width: "19%", cell: ({ row }) => (
+                <span className="ck-time"><span className="ck-mobile-label">{tr("更新于 ", "Updated ")}</span>{formatTime(row.updated_at)}</span>
               ) },
               { colKey: "detail", title: "", width: 44, cell: () => <ChevronRightIcon className="ck-row-arrow" /> },
             ]}
@@ -281,9 +291,9 @@ export function AssetDrawer(props: { assetId: string; onClose(): void; onChanged
     try {
       const out = await app.call("asset/rollback", { asset_id: detail.asset.id, version });
       if (out.status === "pending_review") {
-        MessagePlugin.success("已提交回滚审批。");
+        MessagePlugin.success(tr("已提交回滚审批。", "Rollback proposal submitted for review."));
       } else {
-        MessagePlugin.success(`已回滚到 v${version}。`);
+        MessagePlugin.success(tr(`已回滚到 v${version}。`, `Rolled back to v${version}.`));
       }
       setCompareVersion(null);
       state.reload();
@@ -296,7 +306,7 @@ export function AssetDrawer(props: { assetId: string; onClose(): void; onChanged
   };
 
   return (
-    <WorkDrawer context={editing ? "编辑资产" : "资产详情"} title={detail?.asset.title ?? "资产详情"} onClose={props.onClose}>
+    <WorkDrawer context={editing ? tr("编辑资产", "Edit Asset") : tr("资产详情", "Asset Detail")} title={detail?.asset.title ?? tr("资产详情", "Asset Detail")} onClose={props.onClose}>
       {state.loading ? <LoadingState /> : null}
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : null}
       {detail ? (
@@ -308,14 +318,14 @@ export function AssetDrawer(props: { assetId: string; onClose(): void; onChanged
               <AssetStatusTag status={detail.asset.status} />
             </div>
             <div className="ck-row-actions">
-              <CopyButton text={detail.asset.id} label="复制 ID" />
-              <CopyButton text={`${location.origin}${buildPath({ name: "assets", query: { team: membership?.team, id } })}`} label="复制链接" />
-              <Button variant="text" size="small" icon={<RefreshIcon />} onClick={refresh} disabled={editing}>刷新详情</Button>
+              <CopyButton text={detail.asset.id} label={tr("复制 ID", "Copy ID")} />
+              <CopyButton text={`${location.origin}${buildPath({ name: "assets", query: { team: membership?.team, id } })}`} label={tr("复制链接", "Copy Link")} />
+              <Button variant="text" size="small" icon={<RefreshIcon />} onClick={refresh} disabled={editing}>{tr("刷新详情", "Refresh")}</Button>
             </div>
           </div>
-          <KV label="作者">{people.name(detail.version.author_user_id)} · {formatTime(detail.version.created_at)}</KV>
-          {detail.asset.owner_user_id !== detail.version.author_user_id && <KV label="所有者">{people.name(detail.asset.owner_user_id)}</KV>}
-          <KV label="当前范围">{scopes[detail.asset.visibility]}</KV>
+          <KV label={tr("作者", "Author")}>{people.name(detail.version.author_user_id)} · {formatTime(detail.version.created_at)}</KV>
+          {detail.asset.owner_user_id !== detail.version.author_user_id && <KV label={tr("所有者", "Owner")}>{people.name(detail.asset.owner_user_id)}</KV>}
+          <KV label={tr("当前范围", "Scope")}>{scopes[detail.asset.visibility]}</KV>
           {people.error && <ErrorBlock error={people.error} onRetry={people.reload} />}
 
           {editing ? (
@@ -331,12 +341,27 @@ export function AssetDrawer(props: { assetId: string; onClose(): void; onChanged
           ) : (
             <section className="ck-section">
               <div className="ck-panel-head">
-                <h3 className="ck-section-title">正文 <span className="ck-version">v{detail.version.version}</span></h3>
+                <h3 className="ck-section-title">{detail.asset.type === "skill" ? "SKILL.md" : tr("正文", "Content")} <span className="ck-version">v{detail.version.version}</span></h3>
                 {(manager || mayPropose) && <Button theme="primary" variant="text" icon={<EditIcon />} onClick={() => setEditing(true)}>
-                  {manager ? "编辑正文" : "提议修改"}
+                  {manager ? tr("编辑正文", "Edit") : tr("提议修改", "Propose Edit")}
                 </Button>}
               </div>
               <ReadonlyContent text={detail.version.content} />
+              {detail.files && detail.files.length > 0 && (
+                <details className="ck-options" style={{ marginTop: 10 }}>
+                  <summary>
+                    {tr(`附属技能文件（${detail.files.length} 个）`, `Attached Skill Package Files (${detail.files.length})`)}
+                  </summary>
+                  <ul className="ck-skipped" style={{ marginTop: 8, maxHeight: 220, overflow: "auto" }}>
+                    {detail.files.map((f) => (
+                      <li key={f.path} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                        <code>{f.path}</code>
+                        <span className="ck-muted ck-small">{formatBytes(f.bytes)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </section>
           )}
 
@@ -359,15 +384,15 @@ export function AssetDrawer(props: { assetId: string; onClose(): void; onChanged
           )}
 
           <div className="ck-section">
-            <h3 className="ck-section-title">版本历史</h3>
-            <span className="ck-muted ck-small">更新时间 {formatTime(detail.asset.updated_at)} · 内容哈希 {detail.version.content_hash.slice(0, 16)}…</span>
+            <h3 className="ck-section-title">{tr("版本历史", "Version History")}</h3>
+            <span className="ck-muted ck-small">{tr("更新时间", "Updated")} {formatTime(detail.asset.updated_at)} · {tr("内容哈希", "Hash")} {detail.version.content_hash.slice(0, 16)}…</span>
             {history.length <= 1 ? (
-              <p className="ck-muted">只有一个版本。</p>
+              <p className="ck-muted">{tr("只有一个版本。", "Only one version exists.")}</p>
             ) : (
               <>
                 <Select
                   value={compareVersion ?? undefined}
-                  placeholder="选一个旧版本与现行版本对比"
+                  placeholder={tr("选一个旧版本与现行版本对比", "Select a previous version to diff")}
                   options={history
                     .filter((v) => v.version !== detail.version.version)
                     .map((v) => ({ label: `v${v.version} · ${formatTime(v.created_at)}`, value: v.version }))}
@@ -378,11 +403,11 @@ export function AssetDrawer(props: { assetId: string; onClose(): void; onChanged
                   <>
                     {rollbackError ? <ErrorBlock error={rollbackError} /> : null}
                     {manager && <Popconfirm
-                      content={`把现行版本回滚到 v${compareVersion}？按团队策略可能进入审批。`}
+                      content={tr(`把现行版本回滚到 v${compareVersion}？按团队策略可能进入审批。`, `Roll back active version to v${compareVersion}? Subject to team review policy.`)}
                       onConfirm={() => void rollbackTo(compareVersion)}
                     >
                       <Button variant="outline" theme="warning" size="small" loading={rollbackBusy} style={{ marginTop: 8, marginBottom: 8 }}>
-                        回滚到 v{compareVersion}
+                        {tr(`回滚到 v${compareVersion}`, `Rollback to v${compareVersion}`)}
                       </Button>
                     </Popconfirm>}
                     <VersionDiff assetId={detail.asset.id} version={compareVersion} current={detail.version} />
@@ -406,19 +431,19 @@ function BoundAgents(props: { asset: Asset; team: string; admin: boolean; name(i
   return (
     <section className="ck-section">
       <div className="ck-panel-head">
-        <h3 className="ck-section-title">Agent 绑定 <span className="ck-version">{admin ? "团队在用" : "我的在用 Agent"}</span></h3>
-        {available && <Button theme="primary" variant="outline" icon={<AddIcon />} onClick={props.onChoose}>选择 Agent</Button>}
+        <h3 className="ck-section-title">{tr("Agent 绑定", "Agent Bindings")} <span className="ck-version">{admin ? tr("团队在用", "Active in Team") : tr("我的在用 Agent", "My Active Agents")}</span></h3>
+        {available && <Button theme="primary" variant="outline" icon={<AddIcon />} onClick={props.onChoose}>{tr("选择 Agent", "Bind to Agent")}</Button>}
       </div>
       {state.loading ? <LoadingState /> : state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : state.data && <>
         {state.data.items.length ? <div className="ck-bound-list">{state.data.items.map((agent) => (
           <button type="button" key={agent.id} className="ck-entry ck-bound" onClick={() => navigate(buildPath({ name: "agent", id: agent.id, query: { team, asset: asset.id } }))}>
             <RobotIcon /><span>{agent.name} <span className="ck-muted">· {props.name(agent.owner_user_id)}</span></span>
-            <span className="ck-bound-link">已绑定，查看预览 <ChevronRightIcon /></span>
+            <span className="ck-bound-link">{tr("已绑定，查看预览", "Bound · Preview")} <ChevronRightIcon /></span>
           </button>
-        ))}</div> : <p>此范围内尚未绑定。</p>}
-        {state.data.next_cursor && <p className="ck-muted">仅列前 100 个绑定。</p>}
-        <p className="ck-muted">{!admin && "其他成员的绑定请由本人或团队管理员核对。"}
-          {available ? "有读取权限的 Agent 即使未绑定，也可按需检索。" : "条目未生效或已过期，无法进入当前解析。"}</p>
+        ))}</div> : <p>{tr("此范围内尚未绑定。", "Not pinned to any Agent in this scope.")}</p>}
+        {state.data.next_cursor && <p className="ck-muted">{tr("仅列前 100 个绑定。", "Showing first 100 bindings.")}</p>}
+        <p className="ck-muted">{!admin && tr("其他成员的绑定请由本人或团队管理员核对。", "Other members' bindings are managed by their owners or Team Admins. ")}
+          {available ? tr("有读取权限的 Agent 即使未绑定，也可按需检索。", "Agents with read access can still search and open this asset on demand.") : tr("条目未生效或已过期，无法进入当前解析。", "Asset is inactive or expired and excluded from active loadouts.")}</p>
       </>}
     </section>
   );
@@ -439,17 +464,17 @@ function ShareSection(props: { asset: Asset; manager: boolean; members: TeamMemb
   return (
     <section className="ck-section">
       <div className="ck-row-actions ck-share-head">
-        <h3 className="ck-section-title">共享</h3>
+        <h3 className="ck-section-title">{tr("共享", "Sharing")}</h3>
         {state.data && (latest ? <ReviewStatusTag status={latest.status} /> : <Tag>{shareLabel(asset, null, app.verification!.user.id)}</Tag>)}
         {latest && <Button variant="text" size="small" onClick={() => navigate(buildPath({ name: "reviews", query: {
           team: member?.team, id: latest.id, status: latest.status, kind: "share", mine: mine ? "1" : undefined,
-        } }))}>查看申请</Button>}
+        } }))}>{tr("查看申请", "View Review")}</Button>}
       </div>
       {state.loading ? <LoadingState /> : state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : <>
-        <KV label="所属团队">{team?.title ?? member?.team ?? asset.team_id}{team && ` · ${team.name}`}</KV>
-        {pending && <p>等待团队管理员审核，当前可见范围不变。可在申请详情撤回。</p>}
-        {latest?.status === "rejected" && <p className="ck-feedback">退回理由：{latest.reason || "未提供"}<br />可编辑正文后重新申请。</p>}
-        {latest?.status === "approved" && <p>最近一次共享已通过。当前可见范围以资产为准，绑定请单独核对。</p>}
+        <KV label={tr("所属团队", "Team")}>{team?.title ?? member?.team ?? asset.team_id}{team && ` · ${team.name}`}</KV>
+        {pending && <p>{tr("等待团队管理员审核，当前可见范围不变。可在申请详情撤回。", "Pending Team Admin approval; visibility remains unchanged until approved.")}</p>}
+        {latest?.status === "rejected" && <p className="ck-feedback">{tr("退回理由：", "Rejection reason: ")}{latest.reason || tr("未提供", "None")}<br />{tr("可编辑正文后重新申请。", "Edit the content and resubmit when ready.")}</p>}
+        {latest?.status === "approved" && <p>{tr("最近一次共享已通过。当前可见范围以资产为准，绑定请单独核对。", "Latest share approved. Check Agent bindings separately if startup injection is needed.")}</p>}
         {props.manager && !pending && asset.status === "active" && <ShareForm {...props} latest={latest} />}
       </>}
     </section>
@@ -462,12 +487,12 @@ function VersionDiff(props: { assetId: string; version: number; current: AssetVe
     (signal) => app.call("asset/get", { asset_id: props.assetId, version: props.version }, { signal }),
     [props.assetId, props.version],
   );
-  if (state.loading) return <LoadingState text="取旧版本…" />;
+  if (state.loading) return <LoadingState text={tr("取旧版本…", "Loading historical version…")} />;
   if (state.error) return <ErrorBlock error={state.error} onRetry={state.reload} />;
   if (!state.data) return null;
   const rows = lineDiff(state.data.version.content, props.current.content);
   return (
-    <div className="ck-diff" role="table" aria-label="版本差异">
+    <div className="ck-diff" role="table" aria-label={tr("版本差异", "Version diff")}>
       {rows.map((row, index) => (
         <div key={index} className={`ck-diff-row ck-diff-${row.kind}`} role="row">
           <span className="ck-diff-no">{row.oldNo ?? ""}</span>
@@ -498,12 +523,12 @@ function EditForm(props: { version: AssetVersion; onCancel(): void; onSaved(): v
         base_version: props.version.version,
         title,
         content,
-        change_note: "panel 编辑",
+        change_note: "panel edit",
       });
       if ("status" in res) {
-        MessagePlugin.info("改动已进入审批队列，等待团队管理员处理。");
+        MessagePlugin.info(tr("改动已进入审批队列，等待团队管理员处理。", "Proposed revision submitted to review queue."));
       } else {
-        MessagePlugin.success("已保存新版本。");
+        MessagePlugin.success(tr("已保存新版本。", "Saved new version."));
       }
       props.onSaved();
     } catch (cause) {
@@ -513,28 +538,29 @@ function EditForm(props: { version: AssetVersion; onCancel(): void; onSaved(): v
     }
   };
 
-  const tooBig = new TextEncoder().encode(content).length > 256 * 1024;
+  const byteCount = new TextEncoder().encode(content).length;
+  const tooBig = byteCount > 256 * 1024;
 
   return (
     <div className="ck-section">
       {error ? <ErrorBlock error={error} /> : null}
       <label className="ck-field">
-        <span className="ck-field-label">标题</span>
-        <Input value={title} onChange={setTitle} placeholder="标题" />
+        <span className="ck-field-label">{tr("标题", "Title")}</span>
+        <Input value={title} onChange={setTitle} placeholder={tr("标题", "Title")} />
       </label>
       <label className="ck-field">
-        <span className="ck-field-label">正文</span>
-        <Textarea value={content} onChange={setContent} autosize={{ minRows: 8, maxRows: 30 }} placeholder="正文" />
+        <span className="ck-field-label">{tr("正文", "Content")}</span>
+        <Textarea value={content} onChange={setContent} autosize={{ minRows: 8, maxRows: 30 }} placeholder={tr("正文", "Content")} />
       </label>
       <p className={tooBig ? "ck-error-strong" : "ck-muted"}>
-        {tooBig ? "超过 256 KiB，hub 会拒绝（PAYLOAD_TOO_LARGE）。" : `当前 ${new TextEncoder().encode(content).length} 字节`}
+        {tooBig ? tr("超过 256 KiB，hub 会拒绝（PAYLOAD_TOO_LARGE）。", "Exceeds 256 KiB limit (PAYLOAD_TOO_LARGE).") : tr(`当前 ${byteCount} 字节`, `${byteCount} bytes`)}
       </p>
       <div className="ck-row-actions">
         <Button theme="primary" loading={busy} disabled={tooBig || !title.trim() || !content.trim()} onClick={() => void save()}>
-          保存
+          {tr("保存", "Save")}
         </Button>
         <Button variant="outline" onClick={props.onCancel}>
-          取消
+          {tr("取消", "Cancel")}
         </Button>
       </div>
     </div>
@@ -553,6 +579,7 @@ function ShareForm(props: { asset: Asset; latest?: Review; members: TeamMember[]
   const needsReview = recordsReview && !(admin && team.allow_self_approve);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const visibilityOptions = getVisibilityOptions();
 
   const submit = async () => {
     setBusy(true);
@@ -568,12 +595,17 @@ function ShareForm(props: { asset: Asset; latest?: Review; members: TeamMember[]
         ...(acl !== undefined ? { acl } : {}),
       });
       MessagePlugin.success(
-        res.status === "pending_review" ? "已提交审批，等待团队管理员" : "可见性已更新",
+        res.status === "pending_review" ? tr("已提交审批，等待团队管理员", "Submitted for Team Admin approval") : tr("可见性已更新", "Visibility updated"),
       );
       if (res.warnings?.similar?.length) {
         const top = res.warnings.similar[0]!;
-        const tag = top.reason === "near_duplicate" ? "高度相似" : "疑似口径冲突";
-        MessagePlugin.warning(`共享提醒：发现${tag}的既有资产「${top.title}」（相似度 ${Math.round(top.similarity * 100)}%），建议核对合并。`);
+        const tag = top.reason === "near_duplicate" ? tr("高度相似", "near-duplicate") : tr("疑似口径冲突", "potentially conflicting");
+        MessagePlugin.warning(
+          tr(
+            `共享提醒：发现${tag}的既有资产「${top.title}」（相似度 ${Math.round(top.similarity * 100)}%），建议核对合并。`,
+            `Share notice: found ${tag} existing asset "${top.title}" (${Math.round(top.similarity * 100)}% similarity).`,
+          ),
+        );
       }
       props.onDone();
     } catch (cause) {
@@ -585,22 +617,29 @@ function ShareForm(props: { asset: Asset; latest?: Review; members: TeamMember[]
 
   const needsAcl = visibility === "restricted" && !recipient;
   const changed = visibility !== props.asset.visibility;
-  const label = needsReview && changed ? (props.latest?.status === "rejected" ? "重新提交申请" : visibility === "team" ? "申请共享到团队" : "提交共享申请")
-    : visibility === "team" && changed ? "共享到团队" : "更新可见性";
+  const label = needsReview && changed
+    ? (props.latest?.status === "rejected"
+        ? tr("重新提交申请", "Resubmit Request")
+        : visibility === "team"
+          ? tr("申请共享到团队", "Request Team Share")
+          : tr("提交共享申请", "Submit Share Request"))
+    : visibility === "team" && changed
+      ? tr("共享到团队", "Share with Team")
+      : tr("更新可见性", "Update Visibility");
 
   return (
     <div className="ck-share">
       {error ? <ErrorBlock error={error} /> : null}
-      {changed && <p className="ck-muted">{visibilityLabel(props.asset.visibility)} → {visibilityLabel(visibility)} · {needsReview ? "通过后生效，审核人可核对正文。" : team ? "提交后立即生效。" : "按团队策略处理。"}</p>}
+      {changed && <p className="ck-muted">{visibilityLabel(props.asset.visibility)} → {visibilityLabel(visibility)} · {needsReview ? tr("通过后生效，审核人可核对正文。", "Takes effect once approved.") : team ? tr("提交后立即生效。", "Applies immediately.") : tr("按团队策略处理。", "Follows team review policy.")}</p>}
       <div className="ck-row-actions ck-share-actions">
         <label className="ck-field">
-          <span className="ck-field-label">可见范围</span>
-          <Select value={visibility} options={VISIBILITY_OPTIONS.map((option) => ({ label: `${option.label}（${option.value}）`, value: option.value }))}
+          <span className="ck-field-label">{tr("可见范围", "Target Scope")}</span>
+          <Select value={visibility} options={visibilityOptions.map((option) => ({ label: `${option.label} (${option.value})`, value: option.value }))}
             onChange={(value) => setVisibility(value as Visibility)} />
         </label>
         {recordsReview && changed && <label className="ck-field">
-          <span className="ck-field-label">申请说明（选填）</span>
-          <Input value={note} onChange={setNote} placeholder="给审批人的说明" />
+          <span className="ck-field-label">{tr("申请说明（选填）", "Note (optional)")}</span>
+          <Input value={note} onChange={setNote} placeholder={tr("给审批人的说明", "Note for reviewer")} />
         </label>}
         <Button
           theme={changed ? "primary" : "default"}
@@ -617,10 +656,10 @@ function ShareForm(props: { asset: Asset; latest?: Review; members: TeamMember[]
           <Input
             value={aclSubject}
             onChange={(value) => setAclSubject(value)}
-            placeholder="授予对象（user slug，如 alice）"
+            placeholder={tr("授予对象（user slug，如 alice）", "Recipient user slug, e.g. alice")}
             style={{ flex: 1 }}
           />
-          <p className="ck-muted">{recipient ? `授权给 ${recipient.display_name}` : "请填写本团队成员的用户名"}</p>
+          <p className="ck-muted">{recipient ? tr(`授权给 ${recipient.display_name}`, `Grant to ${recipient.display_name}`) : tr("请填写本团队成员的用户名", "Enter a team member's username")}</p>
         </div>
       ) : null}
     </div>
@@ -640,12 +679,12 @@ function StatusActions(props: { asset: Asset; onDone(): void }) {
       else {
         const result = await app.call("asset/set-status", { asset_id: props.asset.id, action });
         if ("status" in result) {
-          MessagePlugin.info("已提交下线审批，状态暂未改变");
+          MessagePlugin.info(tr("已提交下线审批，状态暂未改变", "Retirement request submitted for review"));
           props.onDone();
           return;
         }
       }
-      MessagePlugin.success("已更新");
+      MessagePlugin.success(tr("已更新", "Status updated"));
       props.onDone();
     } catch (cause) {
       setError(toApiError(cause));
@@ -656,33 +695,33 @@ function StatusActions(props: { asset: Asset; onDone(): void }) {
 
   return (
     <div className="ck-section">
-      <h3 className="ck-section-title">资产状态</h3>
+      <h3 className="ck-section-title">{tr("资产状态", "Lifecycle Status")}</h3>
       {error ? <ErrorBlock error={error} /> : null}
       <div className="ck-row-actions">
         {props.asset.status === "draft" || props.asset.status === "deprecated" ? (
           <Button variant="outline" loading={busy} onClick={() => void run("activate")}>
-            生效
+            {tr("生效", "Activate")}
           </Button>
         ) : null}
         {props.asset.status === "active" ? (
           <Button variant="outline" loading={busy} onClick={() => void run("deprecate")}>
-            弃用
+            {tr("弃用", "Deprecate")}
           </Button>
         ) : null}
         {props.asset.status !== "archived" ? (
           <Button variant="outline" loading={busy} onClick={() => void run("archive")}>
-            归档
+            {tr("归档", "Archive")}
           </Button>
         ) : null}
         {props.asset.status === "archived" ? (
           <Button variant="outline" loading={busy} onClick={() => void run("restore")}>
-            恢复
+            {tr("恢复", "Restore")}
           </Button>
         ) : null}
         {props.asset.status === "archived" && (app.verification?.is_system_admin || props.asset.owner_user_id === app.verification?.user.id) ? (
-          <Popconfirm content="彻底删除不可恢复，确认？" onConfirm={() => void run("purge")}>
+          <Popconfirm content={tr("彻底删除不可恢复，确认？", "Permanently purge all versions and history? This cannot be undone.")} onConfirm={() => void run("purge")}>
             <Button theme="danger" variant="outline" loading={busy}>
-              永久删除
+              {tr("永久删除", "Purge Permanently")}
             </Button>
           </Popconfirm>
         ) : null}
@@ -704,6 +743,7 @@ export function CreateAssetDrawer(props: { onClose(): void; onCreated(id: string
   const [layer, setLayer] = useState<MemoryLayer | undefined>("core");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const typeOptions = getTypeOptions();
 
   const submit = async () => {
     setBusy(true);
@@ -720,11 +760,11 @@ export function CreateAssetDrawer(props: { onClose(): void; onCreated(id: string
         tags: tags.trim() === "" ? undefined : tags.split(/[,，\s]+/).filter(Boolean),
         layer: type === "memory" ? layer : undefined,
       });
-      if (created.reused) MessagePlugin.info("这条私有记忆已经存在，已打开原记录。");
+      if (created.reused) MessagePlugin.info(tr("这条私有记忆已经存在，已打开原记录。", "Identical private memory already exists; opened existing record."));
       else if (created.warnings?.similar?.length) {
         const top = created.warnings.similar[0]!;
-        const tag = top.reason === "near_duplicate" ? "高度相似" : "疑似冲突";
-        MessagePlugin.warning(`查重提醒：发现${tag}的既有资产「${top.title}」（相似度 ${Math.round(top.similarity * 100)}%）。`);
+        const tag = top.reason === "near_duplicate" ? tr("高度相似", "near-duplicate") : tr("疑似冲突", "potentially conflicting");
+        MessagePlugin.warning(tr(`查重提醒：发现${tag}的既有资产「${top.title}」（相似度 ${Math.round(top.similarity * 100)}%）。`, `Dedup notice: found ${tag} existing asset "${top.title}" (${Math.round(top.similarity * 100)}% similarity).`));
       }
       props.onCreated(created.asset.id);
     } catch (cause) {
@@ -735,42 +775,43 @@ export function CreateAssetDrawer(props: { onClose(): void; onCreated(id: string
   };
 
   const bytes = new TextEncoder().encode(content).length;
+  const teamLabel = app.teams.find((entry) => entry.name === app.currentTeam)?.title || app.currentTeam;
 
   return (
-    <WorkDrawer title="新建资产" context="资产库" onClose={props.onClose}
+    <WorkDrawer title={tr("新建资产", "New Asset")} context={tr("资产库", "Assets")} onClose={props.onClose}
       footer={<CreateActions busy={busy} onCreate={submit} onCancel={props.onClose}
         disabled={!title.trim() || !content.trim() || bytes > 256 * 1024 || (type === "skill" && !name.trim())} />}>
       <div className="ck-drawer-body">
-        <div className="ck-notice"><LockOnIcon /><span>保存到 {app.teams.find((entry) => entry.name === app.currentTeam)?.title || app.currentTeam}，仅自己可见。创建后可在详情里主动共享。</span></div>
+        <div className="ck-notice"><LockOnIcon /><span>{tr(`保存到 ${teamLabel}，仅自己可见。创建后可在详情里主动共享。`, `Saved privately in ${teamLabel}. You can share it with the team from the detail drawer.`)}</span></div>
         {error ? <ErrorBlock error={error} /> : null}
         <label className="ck-field">
-          <span className="ck-field-label">类型</span>
+          <span className="ck-field-label">{tr("类型", "Type")}</span>
           <Select
             value={type}
-            options={TYPE_OPTIONS.map((o) => ({ label: `${o.label}（${o.value}）`, value: o.value }))}
+            options={typeOptions.map((o) => ({ label: `${o.label} (${o.value})`, value: o.value }))}
             onChange={(value) => setType(value as AssetType)}
           />
         </label>
         <label className="ck-field">
-          <span className="ck-field-label">标题</span>
-          <Input value={title} onChange={(value) => setTitle(value)} placeholder="例如：发版前先核对变更记录" maxlength={120} />
+          <span className="ck-field-label">{tr("标题", "Title")}</span>
+          <Input value={title} onChange={(value) => setTitle(value)} placeholder={tr("例如：发版前先核对变更记录", "e.g. Verify changelog before release")} maxlength={120} />
         </label>
         {type === "skill" ? (
           <label className="ck-field">
-            <span className="ck-field-label">技能标识</span>
-            <Input value={name} onChange={(value) => setName(value)} placeholder="kebab-case，如 code-review" />
+            <span className="ck-field-label">{tr("技能标识", "Skill Slug")}</span>
+            <Input value={name} onChange={(value) => setName(value)} placeholder={tr("kebab-case，如 code-review", "kebab-case, e.g. code-review")} />
           </label>
         ) : null}
         <label className="ck-field">
-          <span className="ck-field-label">正文</span>
-          <Textarea value={content} onChange={(value) => setContent(value)} autosize={{ minRows: 6, maxRows: 16 }} placeholder="正文（纯文本或 Markdown 源码）" />
-          <span className={bytes > 256 * 1024 ? "ck-error-strong" : "ck-field-hint"}>{bytes} 字节 / 上限 256 KiB</span>
+          <span className="ck-field-label">{tr("正文", "Content")}</span>
+          <Textarea value={content} onChange={(value) => setContent(value)} autosize={{ minRows: 6, maxRows: 16 }} placeholder={tr("正文（纯文本或 Markdown 源码）", "Body (plain text or Markdown; SKILL.md requires YAML frontmatter)")} />
+          <span className={bytes > 256 * 1024 ? "ck-error-strong" : "ck-field-hint"}>{tr(`${bytes} 字节 / 上限 256 KiB`, `${bytes} bytes / 256 KiB max`)}</span>
         </label>
         <details className="ck-options">
-        <summary>更多选项 · 摘要、标签{type === "memory" ? "、记忆层" : ""}</summary>
+        <summary>{tr(`更多选项 · 摘要、标签${type === "memory" ? "、记忆层" : ""}`, `More Options · Summary, Tags${type === "memory" ? ", Layer" : ""}`)}</summary>
         {type === "memory" ? (
           <label className="ck-field">
-            <span className="ck-field-label">层</span>
+            <span className="ck-field-label">{tr("层", "Layer")}</span>
             <Select
               value={layer}
               options={[
@@ -783,12 +824,12 @@ export function CreateAssetDrawer(props: { onClose(): void; onCreated(id: string
           </label>
         ) : null}
         <label className="ck-field">
-          <span className="ck-field-label">摘要</span>
-          <Input value={summary} onChange={(value) => setSummary(value)} placeholder="可选；进检索与列表" />
+          <span className="ck-field-label">{tr("摘要", "Summary")}</span>
+          <Input value={summary} onChange={(value) => setSummary(value)} placeholder={tr("可选；进检索与列表", "Optional; indexed for search & catalog")} />
         </label>
         <label className="ck-field">
-          <span className="ck-field-label">标签</span>
-          <Input value={tags} onChange={(value) => setTags(value)} placeholder="逗号或空格分隔" />
+          <span className="ck-field-label">{tr("标签", "Tags")}</span>
+          <Input value={tags} onChange={(value) => setTags(value)} placeholder={tr("逗号或空格分隔", "Comma- or space-separated")} />
         </label>
         </details>
       </div>
@@ -814,7 +855,7 @@ function MergeSection(props: { asset: Asset; onMerged(targetId: string): void })
   );
   const options = (peers.data?.items ?? [])
     .filter((a) => a.id !== props.asset.id)
-    .map((a) => ({ label: `${a.title}（${assetTypeLabel(a.type)} · v${a.current_version}）`, value: a.id }));
+    .map((a) => ({ label: `${a.title} (${assetTypeLabel(a.type)} · v${a.current_version})`, value: a.id }));
 
   const runMerge = async () => {
     if (!targetId) return;
@@ -827,7 +868,7 @@ function MergeSection(props: { asset: Asset; onMerged(targetId: string): void })
         append_content: appendContent,
         note: note.trim() || undefined,
       });
-      MessagePlugin.success(`已合并到目标资产 v${res.version}，本条已归档并建立 supersedes 关联`);
+      MessagePlugin.success(tr(`已合并到目标资产 v${res.version}，本条已归档并建立 supersedes 关联`, `Merged into target v${res.version}; archived this asset with a supersedes link`));
       props.onMerged(res.target.id);
     } catch (cause) {
       setError(toApiError(cause));
@@ -839,21 +880,21 @@ function MergeSection(props: { asset: Asset; onMerged(targetId: string): void })
   return (
     <section className="ck-section">
       <div className="ck-panel-head">
-        <h3 className="ck-section-title">合并重复资产</h3>
+        <h3 className="ck-section-title">{tr("合并重复资产", "Merge Duplicate Asset")}</h3>
         <Button variant="text" size="small" onClick={() => setOpen((v) => !v)}>
-          {open ? "收起" : "合并到另一条"}
+          {open ? tr("收起", "Hide") : tr("合并到另一条", "Merge Into…")}
         </Button>
       </div>
       {open && (
         <div style={{ display: "grid", gap: 10 }}>
           {error ? <ErrorBlock error={error} /> : null}
           <p className="ck-muted ck-small">
-            将本条记忆的正文/标签/使用量/图谱边合并进目标资产，并归档本条（建立 supersedes 关联保留溯源历史）。
+            {tr("将本条记忆的正文/标签/使用量/图谱边合并进目标资产，并归档本条（建立 supersedes 关联保留溯源历史）。", "Merges body, tags, usage counts, and graph links into the selected target asset and archives this record with a supersedes trail.")}
           </p>
           <Select
             value={targetId || undefined}
             options={options}
-            placeholder="选择要保留的目标资产"
+            placeholder={tr("选择要保留的目标资产", "Select target asset to keep")}
             filterable
             clearable
             loading={peers.loading}
@@ -861,16 +902,16 @@ function MergeSection(props: { asset: Asset; onMerged(targetId: string): void })
           />
           <label className="ck-check" style={{ fontSize: 13 }}>
             <input type="checkbox" checked={appendContent} onChange={(e) => setAppendContent(e.target.checked)} />
-            <span>将本条正文追加到目标资产新版本</span>
+            <span>{tr("将本条正文追加到目标资产新版本", "Append this asset's body to a new target revision")}</span>
           </label>
-          <Input value={note} onChange={setNote} placeholder="合并说明（可选）" maxlength={200} />
+          <Input value={note} onChange={setNote} placeholder={tr("合并说明（可选）", "Merge note (optional)")} maxlength={200} />
           <div>
             <Popconfirm
-              content="确认把当前资产合并进所选目标资产？当前资产将被归档。"
+              content={tr("确认把当前资产合并进所选目标资产？当前资产将被归档。", "Merge this asset into the selected target and archive this record?")}
               onConfirm={() => void runMerge()}
             >
               <Button theme="warning" variant="outline" size="small" loading={busy} disabled={!targetId}>
-                确认合并并归档本条
+                {tr("确认合并并归档本条", "Confirm Merge & Archive")}
               </Button>
             </Popconfirm>
           </div>

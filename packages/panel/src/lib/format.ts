@@ -9,6 +9,7 @@ import type {
   SkipReason,
   Visibility,
 } from "@cinlan/knowledge-sdk";
+import { localizedRecord } from "./i18n.js";
 
 const PLACEHOLDER = "-";
 
@@ -43,65 +44,62 @@ export function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-const ASSET_TYPE: Record<AssetType, string> = {
-  memory: "记忆",
-  skill: "技能",
-  wiki: "Wiki",
-  codegraph: "代码图",
-};
+const ASSET_TYPE = localizedRecord<AssetType, string>(
+  { memory: "记忆", skill: "技能", wiki: "Wiki", codegraph: "代码图" },
+  { memory: "Memory", skill: "Skill", wiki: "Wiki", codegraph: "Code Graph" },
+);
 
-const ASSET_STATUS: Record<AssetStatus, string> = {
-  draft: "草稿",
-  active: "生效",
-  deprecated: "已弃用",
-  archived: "已归档",
-};
+const ASSET_STATUS = localizedRecord<AssetStatus, string>(
+  { draft: "草稿", active: "生效", deprecated: "已弃用", archived: "已归档" },
+  { draft: "Draft", active: "Active", deprecated: "Deprecated", archived: "Archived" },
+);
 
-const VISIBILITY: Record<Visibility, string> = {
-  private: "私有",
-  team: "团队",
-  restricted: "受限",
-  agent: "仅 Agent",
-};
+const VISIBILITY = localizedRecord<Visibility, string>(
+  { private: "私有", team: "团队", restricted: "受限", agent: "仅 Agent" },
+  { private: "Private", team: "Team", restricted: "Restricted", agent: "Agent Only" },
+);
 
-const INJECTION_MODE: Record<InjectionMode, string> = {
-  inject: "注入",
-  tool: "工具",
-};
+const INJECTION_MODE = localizedRecord<InjectionMode, string>(
+  { inject: "注入", tool: "工具" },
+  { inject: "Inject", tool: "Catalog" },
+);
 
-const REVIEW_STATUS: Record<ReviewStatus, string> = {
-  pending: "待审",
-  approved: "已通过",
-  rejected: "已驳回",
-  withdrawn: "已撤回",
-  stale: "已失效",
-};
+const REVIEW_STATUS = localizedRecord<ReviewStatus, string>(
+  { pending: "待审", approved: "已通过", rejected: "已驳回", withdrawn: "已撤回", stale: "已失效" },
+  { pending: "Pending", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", stale: "Stale" },
+);
 
-const REVIEW_KIND: Record<ReviewKind, string> = {
-  share: "共享",
-  update: "修改",
-  retire: "下线",
-};
+const REVIEW_KIND = localizedRecord<ReviewKind, string>(
+  { share: "共享", update: "修改", retire: "下线" },
+  { share: "Share", update: "Update", retire: "Retire" },
+);
 
-const SKIP_REASON: Record<SkipReason, string> = {
-  no_access: "无读取权限",
-  not_active: "资产未生效",
-  expired: "已过期",
-  name_conflict: "技能名冲突",
-  budget: "预算不足",
-};
+const SKIP_REASON = localizedRecord<SkipReason, string>(
+  {
+    no_access: "无读取权限",
+    not_active: "资产未生效",
+    expired: "已过期",
+    name_conflict: "技能名冲突",
+    budget: "预算不足",
+  },
+  {
+    no_access: "No read access",
+    not_active: "Not active",
+    expired: "Expired",
+    name_conflict: "Skill name conflict",
+    budget: "Over budget",
+  },
+);
 
-const IMPORT_STATUS: Record<ImportStatus, string> = {
-  created: "新建",
-  unchanged: "未变化",
-  updated: "已更新",
-  conflict: "冲突",
-};
+const IMPORT_STATUS = localizedRecord<ImportStatus, string>(
+  { created: "新建", unchanged: "未变化", updated: "已更新", conflict: "冲突" },
+  { created: "Created", unchanged: "Unchanged", updated: "Updated", conflict: "Conflict" },
+);
 
-const AGENT_STATUS: Record<AgentStatus, string> = {
-  active: "在用",
-  archived: "已归档",
-};
+const AGENT_STATUS = localizedRecord<AgentStatus, string>(
+  { active: "在用", archived: "已归档" },
+  { active: "Active", archived: "Archived" },
+);
 
 /** 宿主显示名；与 agents/<host>/host.json 的 title 一致，未收录的原样显示。 */
 const HOST: Record<string, string> = {

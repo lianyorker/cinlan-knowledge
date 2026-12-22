@@ -32,8 +32,8 @@
   3. **会话结束（`ck hook session-end`）**：自动从会话记录提炼踩坑根因、配置定案与工程约束，直落个人收件箱草稿。
 - **一套客户端，8+ 主流宿主开箱即用**
   内置双面同源 MCP（本地 `ck mcp` stdio 与远端 `POST /mcp` Streamable HTTP 行为、权限、审计 100% 同源），原生适配 **Claude Code、Windsurf、Codex、Gemini CLI、OpenCode、Hermes、Cinlan Harness、DSH** 及任意标准 MCP 客户端。
-- **单机自治运维 + 3D 旋涡记忆星图控制台**
-  内置 Web 控制台（`/panel/`）：3D 立体共转旋涡记忆星图、收件箱同名冲突比对、配装预算实时试算、图谱替代/冲突一键合并治理、大模型/向量/Webhook 控制台热配置（密钥独立 `0600` 落盘永不回显）、细粒度 `Key Scopes` 与密钥零停机轮换、防泄密只读审计（支持 CSV/JSON 导出）、一键 `VACUUM INTO` 热备份、全库哈希/FTS 完整性复算与 SQLite 空间压缩。
+- **单机自治运维 + 中英双语 3D 旋涡记忆星图控制台**
+  内置 Web 控制台（`/panel/`，支持 **简体中文 / English** 一键无刷新切换与暗黑主题）：3D 立体共转旋涡记忆星图、收件箱同名冲突比对、配装预算实时试算、图谱替代/冲突一键合并治理、大模型/向量/Webhook 控制台热配置（密钥独立 `0600` 落盘永不回显）、细粒度 `Key Scopes` 与密钥零停机轮换、防泄密只读审计（支持 CSV/JSON 导出）、一键 `VACUUM INTO` 热备份、全库哈希/FTS 完整性复算与 SQLite 空间压缩。
 
 ---
 
@@ -224,11 +224,14 @@ ck hook session-start --host <host> --agent <team>/<name>
 ck hook prompt-recall --host <host> --agent <team>/<name> [--prompt <text>]
 ck hook session-end --host <host> --agent <team>/<name> [--file <transcript-path>]
 
-# 批量导入 Markdown 文档目录 / Obsidian 知识库（解析 Frontmatter，支持增量 --update）
-ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--dry-run] [--update]
+# 批量导入 Markdown 文档目录 / Wiki 知识库（解析 Frontmatter，支持 --share 团队共享与增量 --update）
+ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--share] [--dry-run] [--update]
+
+# 递归批量导入任意目录树下的技能包（SKILL.md + 附属脚本/模板，支持高达 600 文件/技能包）
+ck import --skills <dir> --team <slug> [--tags a,b] [--share] [--yes] [--dry-run] [--update]
 
 # 批量导入本机客户端既有技能（SKILL.md）
-ck import --source <host> [--team <slug>] [--workspace <dir>] [--yes] [--dry-run] [--update]
+ck import --source <host> [--team <slug>] [--workspace <dir>] [--share] [--yes] [--dry-run] [--update]
 
 # 外置向量同步、单资产/团队心智反射与通用 RPC 调试
 ck embeddings sync --url <base> --model <model> [--api-key <key>] [--team <slug>] [--dry-run]

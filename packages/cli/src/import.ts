@@ -76,6 +76,7 @@ export interface SkillCandidate {
   summary: string;
   content: string;
   files: SkillFile[];
+  tags?: string[];
 }
 
 export interface SkippedDir {
@@ -247,6 +248,8 @@ export interface ImportOptions {
   team?: string;
   yes?: boolean;
   update?: boolean;
+  /** 导入后同步申请/设为团队可见（`asset/set-visibility` -> `team`）。 */
+  share?: boolean;
   dryRun?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -314,6 +317,7 @@ async function submitOne(
     files: c.files,
     host: opts.host.name,
     import_path: c.dir,
+    ...(c.tags && c.tags.length > 0 ? { tags: c.tags } : {}),
     ...(opts.update ? { on_conflict: "new_version" } : {}),
   };
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
@@ -327,7 +331,21 @@ async function submitOne(
         fetchImpl: opts.fetchImpl,
       });
       const status = (data as { status?: string }).status ?? "unknown";
+      const imported = (data as { asset?: { id?: string; visibility?: string } }).asset;
       if (status === "created" || status === "updated" || status === "unchanged") {
+        if (opts.share && imported?.id && imported.visibility !== "team") {
+          await callWithRetry(
+            {
+              config: opts.config,
+              docsDir: c.dir,
+              fetchImpl: opts.fetchImpl,
+              timeoutMs: opts.timeoutMs,
+              sleep: opts.sleep,
+            },
+            "asset/set-visibility",
+            { asset_id: imported.id, visibility: "team" },
+          );
+        }
         return { name: c.name, dir: c.dir, outcome: "success", status };
       }
       if (status === "conflict") {
@@ -496,6 +514,7 @@ export interface DocsImportOptions {
   layer?: MemoryLayer;
   tags?: string[];
   update?: boolean;
+  share?: boolean;
   dryRun?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -843,7 +862,10 @@ export async function runDocsImport(opts: DocsImportOptions): Promise<DocsImport
         deduplicate: true,
         source: { origin: "import", import_path: doc.relPath },
       });
-      const asset = created["asset"] as { id?: string } | undefined;
+      const asset = created["asset"] as { id?: string; visibility?: string } | undefined;
+      if (opts.share && asset?.id && asset.visibility !== "team") {
+        await callWithRetry(opts, "asset/set-visibility", { asset_id: asset.id, visibility: "team" });
+      }
       const dup = created["deduplicated"] === true;
       const outcome = dup ? "unchanged" : "created";
       items.push({
@@ -877,4 +899,241 @@ export async function runDocsImport(opts: DocsImportOptions): Promise<DocsImport
     `total ${report.total} · created ${report.created} · updated ${report.updated} · unchanged ${report.unchanged} · pending_review ${report.pending_review} · skipped ${report.skipped} · failed ${report.failed}`,
   );
   return report;
+}
+
+// ------------------------------------------------------------------ 任意技能目录树递归批量导入（ck import --skills <dir>）
+
+const SKILL_TREE_IGNORED_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".obsidian",
+  ".trash",
+  "dist",
+  ".next",
+  ".turbo",
+  "__pycache__",
+  ".venv",
+  "deprecated",
+]);
+
+function readSkillTreeFiles(dir: string, base: string, nestedSkillRoots: Set<string>): SkillFile[] {
+  const out: SkillFile[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name.startsWith(".") || SKILL_TREE_IGNORED_DIRS.has(entry.name)) continue;
+    const abs = join(dir, entry.name);
+    const rel = base === "" ? entry.name : `${base}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (nestedSkillRoots.has(abs)) continue;
+      out.push(...readSkillTreeFiles(abs, rel, nestedSkillRoots));
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    if (rel === "SKILL.md" || rel === MARKER_FILE || entry.name.endsWith(".pyc")) continue;
+    const buf = readFileSync(abs);
+    let text: string | null = null;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    } catch {
+      // 二进制走 base64
+    }
+    out.push(
+      text === null
+        ? { path: rel, encoding: "base64", content: buf.toString("base64") }
+        : { path: rel, encoding: "utf8", content: text },
+    );
+  }
+  return out;
+}
+
+/**
+ * 递归扫描任意目录树下所有包含 `SKILL.md` 的技能包目录：
+ * - 自动忽略隐藏目录、`node_modules`、`__pycache__`、`deprecated` 等；
+ * - 若父级路由技能目录（如 `skills-bundle/SKILL.md`）下嵌套子技能目录，父级 `files[]` 自动排除子技能子树，避免重复打包与文件数超限。
+ */
+export function scanSkillTree(
+  rootDir: string,
+  extraTags?: string[],
+): { candidates: SkillCandidate[]; skipped: SkippedDir[] } {
+  const absRoot = resolve(rootDir);
+  if (!existsSync(absRoot) || !statSync(absRoot).isDirectory()) {
+    throw new PrepareError("INVALID_ARGUMENT", `目录不存在：${absRoot}`);
+  }
+  const skillDirs: string[] = [];
+  const collect = (dir: string): void => {
+    if (existsSync(join(dir, "SKILL.md"))) {
+      skillDirs.push(dir);
+    }
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name.startsWith(".") || SKILL_TREE_IGNORED_DIRS.has(entry.name)) continue;
+      collect(join(dir, entry.name));
+    }
+  };
+  collect(absRoot);
+
+  const skillDirSet = new Set(skillDirs);
+  const candidates: SkillCandidate[] = [];
+  const skipped: SkippedDir[] = [];
+  const seenNames = new Set<string>();
+  const normalizedExtra = extraTags ? normalizeTagList(extraTags) : undefined;
+
+  for (const sub of skillDirs) {
+    if (existsSync(join(sub, MARKER_FILE))) {
+      skipped.push({ dir: sub, reason: "externalized" });
+      continue;
+    }
+    try {
+      const content = readFileSync(join(sub, "SKILL.md"), "utf8");
+      const fm = parseFrontmatter(content);
+      const name = fm?.name;
+      if (fm === null || name === undefined || !SLUG.test(name) || fm.description === undefined || fm.description === "") {
+        skipped.push({ dir: sub, reason: "bad-frontmatter", detail: "frontmatter 缺 name/description 或 name 不是 slug" });
+        continue;
+      }
+      if (seenNames.has(name)) {
+        skipped.push({
+          dir: sub,
+          reason: "duplicate",
+          detail: `name "${name}" 已被 ${candidates.find((c) => c.name === name)?.dir ?? "前项"} 占用`,
+        });
+        continue;
+      }
+      seenNames.add(name);
+      const nestedRoots = new Set<string>();
+      for (const other of skillDirSet) {
+        if (other !== sub) nestedRoots.add(other);
+      }
+      candidates.push({
+        dir: sub,
+        name,
+        title: name.slice(0, TITLE_MAX),
+        summary: fm.description.slice(0, SUMMARY_MAX),
+        content,
+        files: readSkillTreeFiles(sub, "", nestedRoots),
+        ...(normalizedExtra && normalizedExtra.length > 0 ? { tags: normalizedExtra } : {}),
+      });
+    } catch (err) {
+      skipped.push({ dir: sub, reason: "read-error", detail: (err as Error).message });
+    }
+  }
+  return { candidates, skipped };
+}
+
+export interface SkillsDirImportOptions {
+  config: ResolvedConfig;
+  skillsDir: string;
+  team?: string;
+  tags?: string[];
+  yes?: boolean;
+  update?: boolean;
+  share?: boolean;
+  dryRun?: boolean;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  interactive?: boolean;
+  ask?: (question: string) => Promise<string>;
+  out?: (line: string) => void;
+}
+
+export async function runSkillsDirImport(opts: SkillsDirImportOptions): Promise<ImportReport> {
+  const out = opts.out ?? ((line: string) => process.stdout.write(`${line}\n`));
+  const { candidates, skipped } = scanSkillTree(opts.skillsDir, opts.tags);
+  for (const s of skipped) {
+    out(`  skip  ${s.dir} (${s.reason}${s.detail !== undefined ? `: ${s.detail}` : ""})`);
+  }
+  const found = candidates.length + skipped.length;
+  if (candidates.length === 0) {
+    out("no candidate skills found");
+    return { team: "", total: found, success: 0, failed: 0, skipped: found, items: [], scanSkipped: skipped };
+  }
+  if (opts.dryRun) {
+    out(`dry run: ${candidates.length} candidate(s), nothing sent`);
+    candidates.forEach((c, i) => out(`  ${String(i + 1).padStart(2)}) ${c.name} (${c.files.length} files) — ${c.dir}`));
+    return {
+      team: "",
+      total: found,
+      success: 0,
+      failed: 0,
+      skipped: found,
+      items: candidates.map((c) => ({ name: c.name, dir: c.dir, outcome: "skipped", status: "dry-run" })),
+      scanSkipped: skipped,
+    };
+  }
+
+  let picked: SkillCandidate[];
+  const interactive = opts.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  if (opts.yes) {
+    picked = candidates;
+  } else if (!interactive) {
+    throw new PrepareError(
+      "INVALID_ARGUMENT",
+      `发现 ${candidates.length} 个候选但非交互终端；用 --yes 全部导入，或 --dry-run 先看清单`,
+    );
+  } else {
+    const ask = opts.ask ?? defaultAsk;
+    out(`found ${candidates.length} candidate skill(s):`);
+    candidates.forEach((c, i) => out(`  ${String(i + 1).padStart(2)}) ${c.name} (${c.files.length} files) — ${c.dir}`));
+    for (;;) {
+      const answer = await ask("import? [a]ll / [s]kip / numbers (e.g. 1,3,5-7): ");
+      const sel = parseSelection(answer, candidates.length);
+      if (sel === "all") {
+        picked = candidates;
+        break;
+      }
+      if (sel === "none") {
+        picked = [];
+        break;
+      }
+      if (sel !== null) {
+        picked = sel.map((i) => candidates[i]!);
+        break;
+      }
+      out(`无法解析 "${answer.trim()}"；输入 a / s / 序号或区间`);
+    }
+  }
+  if (picked.length === 0) {
+    out("nothing selected");
+    return { team: "", total: found, success: 0, failed: 0, skipped: found, items: [], scanSkipped: skipped };
+  }
+
+  const pseudoHost: HostConfig = {
+    name: "skills-dir",
+    title: "skills-dir",
+    mcp: { file: "", format: "json", key: "", insert: false },
+    hook: null,
+    instructions: "brief",
+    budgets: {},
+    skill_dir: "",
+  };
+  const importOpts: ImportOptions = {
+    config: opts.config,
+    host: pseudoHost,
+    team: opts.team,
+    yes: opts.yes,
+    update: opts.update,
+    share: opts.share,
+    dryRun: opts.dryRun,
+    fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+    sleep: opts.sleep,
+    out,
+  };
+  const team = await resolveTeam(importOpts);
+  out(`import skills → team ${team} (${picked.length} packages${opts.share ? ", share=team" : ""})`);
+
+  const sleep = opts.sleep ?? defaultSleep;
+  const items: ItemResult[] = [];
+  for (const [i, c] of picked.entries()) {
+    if (i > 0) await sleep(ITEM_INTERVAL_MS);
+    const r = await submitOne(importOpts, team, c);
+    items.push(r);
+    const mark = r.outcome === "success" ? "ok  " : r.outcome === "skipped" ? "skip" : "fail";
+    out(`  ${mark}  ${c.name} (${r.status ?? ""}${r.detail !== undefined ? `: ${r.detail}` : ""})`);
+  }
+  const success = items.filter((i) => i.outcome === "success").length;
+  const failed = items.filter((i) => i.outcome === "failed").length;
+  const skippedN = found - success - failed;
+  out(`total ${found} · success ${success} · failed ${failed} · skipped ${skippedN}`);
+  return { team, total: found, success, failed, skipped: skippedN, items, scanSkipped: skipped };
 }

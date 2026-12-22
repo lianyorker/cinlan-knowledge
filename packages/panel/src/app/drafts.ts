@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import type { Asset } from "@cinlan/knowledge-sdk";
 import { useApp } from "./context.js";
 import { useAsync } from "./ui.js";
+import { tr } from "../lib/i18n.js";
 
 type Candidate = Asset & { conflict?: boolean };
 
@@ -32,6 +33,6 @@ export function useDraftQueue() {
 export const DraftContext = createContext<ReturnType<typeof useDraftQueue> | null>(null);
 export function useDrafts() {
   const state = useContext(DraftContext);
-  if (!state) throw new Error("收件箱需要在面板内使用");
+  if (!state) throw new Error(tr("收件箱需要在面板内使用", "useDrafts must be used inside Shell"));
   return state;
 }

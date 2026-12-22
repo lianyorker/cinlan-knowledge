@@ -1,5 +1,6 @@
 import { isErrorCode, type ActionName, type ActionReq, type ActionRes } from "@cinlan/knowledge-sdk";
 import type { ClientErrorCode } from "./errors.js";
+import { tr } from "./i18n.js";
 
 export interface ResponseLike {
   ok: boolean;
@@ -112,10 +113,10 @@ export function createClient(options: ClientOptions): Client {
       try {
         envelope = await res.json();
       } catch {
-        throw bad(`HTTP ${res.status}：响应不是 JSON`);
+        throw bad(tr(`HTTP ${res.status}：响应不是 JSON`, `HTTP ${res.status}: response is not JSON`));
       }
       if (!isRecord(envelope) || typeof envelope.code !== "number" || typeof envelope.message !== "string") {
-        throw bad(`HTTP ${res.status}：响应不是信封`);
+        throw bad(tr(`HTTP ${res.status}：响应不是信封`, `HTTP ${res.status}: malformed envelope`));
       }
       const requestId = typeof envelope.request_id === "string" ? envelope.request_id : "";
 
@@ -123,7 +124,7 @@ export function createClient(options: ClientOptions): Client {
         return envelope.data as never;
       }
       if (!isErrorCode(envelope.message)) {
-        throw bad(`未知错误码 ${envelope.message}`, requestId);
+        throw bad(tr(`未知错误码 ${envelope.message}`, `Unknown error code ${envelope.message}`), requestId);
       }
 
       const data = isRecord(envelope.data) ? envelope.data : {};

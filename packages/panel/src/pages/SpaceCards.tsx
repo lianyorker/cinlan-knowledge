@@ -10,6 +10,7 @@ import { deliveryStatus } from "../lib/space.js";
 import { defaultBudget, mayDecide } from "../workflow.js";
 import { DraftDrawer } from "./Inbox.js";
 import { useDrafts } from "../app/drafts.js";
+import { localizedRecord, tr } from "../lib/i18n.js";
 
 export function InboxCard({ teamId, reload }: { teamId: string; reload(): void }) {
   const { call, verification, currentTeam, teams } = useApp();
@@ -22,10 +23,10 @@ export function InboxCard({ teamId, reload }: { teamId: string; reload(): void }
     ? call("review/list", { team_id: teamId, status: "pending", limit: 100 }, { signal })
     : Promise.resolve(null), [teamId, admin]);
   const items = drafts.items.map((a) => ({ id: a.id, title: a.title, conflict: !!a.conflict,
-    label: a.conflict ? "记忆冲突" : "待采纳", time: a.updated_at, review: false }));
+    label: a.conflict ? tr("记忆冲突", "Conflict") : tr("待采纳", "Draft"), time: a.updated_at, review: false }));
   for (const r of reviews.data?.items ?? []) {
     if (mayDecide(verification!, teamId, r.requester_user_id, team?.allow_self_approve)) {
-      items.push({ id: r.id, title: r.asset_title, label: "待审核", time: r.created_at, conflict: false, review: true });
+      items.push({ id: r.id, title: r.asset_title, label: tr("待审核", "Pending"), time: r.created_at, conflict: false, review: true });
     }
   }
   items.sort((a, b) => Number(b.conflict) - Number(a.conflict) || b.time.localeCompare(a.time));
@@ -33,8 +34,8 @@ export function InboxCard({ teamId, reload }: { teamId: string; reload(): void }
   const error = drafts.error ?? reviews.error;
   const refresh = () => { drafts.reload(); reviews.reload(); };
   return <section className="sp-card sp-side-card">
-    <header><h2>待我处理</h2><span className="sp-count">{items.length}{more && "+"}</span>
-      <button className="sp-link" onClick={() => navigate("/panel/inbox")}>收件箱 <ArrowRight /></button>
+    <header><h2>{tr("待我处理", "Action Required")}</h2><span className="sp-count">{items.length}{more && "+"}</span>
+      <button className="sp-link" onClick={() => navigate("/panel/inbox")}>{tr("收件箱", "Inbox")} <ArrowRight /></button>
     </header>
     {error ? <ErrorBlock error={error} onRetry={refresh} /> : drafts.loading || reviews.loading ? <LoadingState /> : <>
       {items.slice(0, 3).map((t) => <button key={t.id} className="sp-task" data-conflict={t.conflict}
@@ -43,8 +44,8 @@ export function InboxCard({ teamId, reload }: { teamId: string; reload(): void }
         <span className="sp-summary"><b>{t.title}</b><small>{formatTime(t.time)}</small></span>
         <span className="sp-badge">{t.label}</span><ChevronRight />
       </button>)}
-      {!items.length && <p className="sp-quiet">{more ? "请到审批页查看其余申请。" : "暂时没有需要处理的事项。"}</p>}
-      {admin && <button className="sp-link sp-review" onClick={() => navigate("/panel/reviews")}>团队审批 <ChevronRight /></button>}
+      {!items.length && <p className="sp-quiet">{more ? tr("请到审批页查看其余申请。", "Check the Reviews page for more items.") : tr("暂时没有需要处理的事项。", "All caught up — nothing pending.")}</p>}
+      {admin && <button className="sp-link sp-review" onClick={() => navigate("/panel/reviews")}>{tr("团队审批", "Team Reviews")} <ChevronRight /></button>}
     </>}
     {id && <DraftDrawer assetId={id} onClose={() => setId(undefined)} onDone={() => {
       setId(undefined); refresh(); reload();
@@ -91,43 +92,52 @@ export function PreviewCard({ preview, change }: { preview: ReturnType<typeof us
   const { agents, agent, budget, preset, compact, state, receipt, open } = preview;
   const direct = receipt?.items.filter((item) => item.mode === "inject" && !item.downgraded).length ?? 0;
   return <section className="sp-card sp-side-card">
-    <header><h2>投递预览</h2><button className="sp-link" onClick={() => open()}>调整配装 <ArrowRight /></button></header>
+    <header><h2>{tr("投递预览", "Loadout Preview")}</h2><button className="sp-link" onClick={() => open()}>{tr("调整配装", "Configure")} <ArrowRight /></button></header>
     {agents.error ? <ErrorBlock error={agents.error} onRetry={agents.reload} /> : agents.loading ? <LoadingState /> : !agent ?
-      <p className="sp-quiet">暂无可用的 Agent。<button className="sp-link" onClick={() => open()}>创建 Agent</button></p> : <>
+      <p className="sp-quiet">{tr("暂无可用的 Agent。", "No active Agent yet.")} <button className="sp-link" onClick={() => open()}>{tr("创建 Agent", "Create Agent")}</button></p> : <>
       <div className="sp-selects">
-        <select aria-label="预览 Agent" value={agent.id} onChange={(e) => change({ agent: e.target.value, budget: undefined })}>
+        <select aria-label={tr("预览 Agent", "Preview Agent")} value={agent.id} onChange={(e) => change({ agent: e.target.value, budget: undefined })}>
           {agents.data?.map((a) => <option key={a.id} value={a.id}>{a.name} · {a.host}</option>)}
         </select>
-        <select aria-label="字符预算" value={preset} onChange={(e) => change({ budget: e.target.value })}>
-          <option value="hook">8,000 字符</option><option value="brief">1,500 字符</option>
-          <option value="full">12,000 · 24 KB</option><option value="tool">12,000 字符</option>
+        <select aria-label={tr("字符预算", "Character budget")} value={preset} onChange={(e) => change({ budget: e.target.value })}>
+          <option value="hook">{tr("8,000 字符", "8,000 chars")}</option><option value="brief">{tr("1,500 字符", "1,500 chars")}</option>
+          <option value="full">12,000 · 24 KB</option><option value="tool">{tr("12,000 字符", "12,000 chars")}</option>
         </select>
       </div>
       <label className="ck-check" style={{ fontSize: 12, color: "var(--ck-muted)" }}>
         <input type="checkbox" checked={compact} onChange={(e) => change({ compact: e.target.checked ? "1" : undefined })} />
-        <span>分层摘要压缩（超预算优先压缩注入，而非降为目录）</span>
+        <span>{tr("分层摘要压缩（超预算优先压缩注入，而非降为目录）", "Tiered compaction (summarize overflow instead of dropping to catalog)")}</span>
       </label>
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : !receipt ? <LoadingState /> : <>
         <div className="sp-stats">
-          <span>注入 <b>{direct}</b>{receipt.compacted > 0 ? <small>（含压缩 {receipt.compacted}）</small> : null}</span>
-          <span>目录 <b>{receipt.items.length - direct}</b></span>
-          <span>跳过 <b>{receipt.skipped.length}</b></span>
+          <span>{tr("注入", "Injected")} <b>{direct}</b>{receipt.compacted > 0 ? <small>{tr(`（含压缩 ${receipt.compacted}）`, ` (${receipt.compacted} compacted)`)}</small> : null}</span>
+          <span>{tr("目录", "Catalog")} <b>{receipt.items.length - direct}</b></span>
+          <span>{tr("跳过", "Skipped")} <b>{receipt.skipped.length}</b></span>
         </div>
-        <div className="sp-split"><small>字符占用</small><small>{formatNumber(receipt.chars)} / {formatNumber(budget.budget_chars)}</small></div>
-        <progress aria-label="字符占用" value={receipt.chars} max={budget.budget_chars} />
-        <small>按已保存配装解析，宿主实读需另行核对。</small>
+        <div className="sp-split"><small>{tr("字符占用", "Budget Used")}</small><small>{formatNumber(receipt.chars)} / {formatNumber(budget.budget_chars)}</small></div>
+        <progress aria-label={tr("字符占用", "Budget used")} value={receipt.chars} max={budget.budget_chars} />
+        <small>{tr("按已保存配装解析，宿主实读需另行核对。", "Resolved from saved loadout; verify live host delivery separately.")}</small>
       </>}
     </>}
   </section>;
 }
 
-const RELATION_LABELS: Record<LinkRelation, string> = {
-  relates_to: "关联",
-  derived_from: "提炼自",
-  supersedes: "替代",
-  depends_on: "依赖",
-  contradicts: "冲突",
-};
+const RELATION_LABELS: Record<LinkRelation, string> = localizedRecord(
+  {
+    relates_to: "关联",
+    derived_from: "提炼自",
+    supersedes: "替代",
+    depends_on: "依赖",
+    contradicts: "冲突",
+  },
+  {
+    relates_to: "Relates to",
+    derived_from: "Derived from",
+    supersedes: "Supersedes",
+    depends_on: "Depends on",
+    contradicts: "Contradicts",
+  },
+);
 
 export function StarDetail({
   asset,
@@ -193,7 +203,7 @@ export function StarDetail({
       setFbState({ busy: false, sent: outcome });
       onChanged?.();
     } catch (err) {
-      setFbState({ busy: false, error: err instanceof Error ? err.message : "反馈失败" });
+      setFbState({ busy: false, error: err instanceof Error ? err.message : tr("反馈失败", "Feedback failed") });
     }
   };
 
@@ -203,7 +213,7 @@ export function StarDetail({
     try {
       if (action === "unbind") {
         await call("loadout/unbind", { agent_id: preview.agent.id, asset_id: asset.id });
-        setBindState({ busy: false, note: "已移除固定绑定" });
+        setBindState({ busy: false, note: tr("已移除固定绑定", "Unbound from loadout") });
       } else {
         await call("loadout/bind", {
           agent_id: preview.agent.id,
@@ -211,11 +221,11 @@ export function StarDetail({
           injection_mode: action,
           priority: action === "inject" ? 10 : 50,
         });
-        setBindState({ busy: false, note: action === "inject" ? "已置顶进核心注入" : "已切换为目录按需" });
+        setBindState({ busy: false, note: action === "inject" ? tr("已置顶进核心注入", "Pinned to core inject") : tr("已切换为目录按需", "Switched to catalog mode") });
       }
       onChanged?.();
     } catch (err) {
-      setBindState({ busy: false, error: err instanceof Error ? err.message : "配装更新失败" });
+      setBindState({ busy: false, error: err instanceof Error ? err.message : tr("配装更新失败", "Loadout update failed") });
     }
   };
 
@@ -224,28 +234,28 @@ export function StarDetail({
 
   return <section className="sp-card sp-star-detail">
     <header><small>{assetTypeLabel(asset.type)}{asset.layer ? ` · ${asset.layer}` : ""} · {visibilityLabel(asset.visibility)} · v{asset.current_version}</small>
-      <button className="sp-icon" aria-label="关闭知识摘要" onClick={close}><X /></button></header>
+      <button className="sp-icon" aria-label={tr("关闭知识摘要", "Close summary")} onClick={close}><X /></button></header>
     <h2>{asset.title}</h2>
     {body.error ? <ErrorBlock error={body.error} onRetry={body.reload} /> : body.loading ? <LoadingState /> :
       <p className="sp-excerpt">{body.data?.version.content}</p>}
     <div className="sp-vital-row">
-      <span>引用 <b>{formatNumber(asset.usage_count)}</b></span>
-      {proofCount > 0 && <span>实证 <b>{proofCount}</b> 会话</span>}
-      <span>{({ capture: "会话采集", tool: "主动写入", import: "导入", panel: "面板录入" })[asset.source.origin]}{asset.source.host ? ` · ${asset.source.host}` : ""}</span>
+      <span>{tr("引用", "Uses")} <b>{formatNumber(asset.usage_count)}</b></span>
+      {proofCount > 0 && <span>{tr(`实证 ${proofCount} 会话`, `Verified in ${proofCount} sessions`)}</span>}
+      <span>{({ capture: tr("会话采集", "Captured"), tool: tr("主动写入", "Tool Write"), import: tr("导入", "Imported"), panel: tr("面板录入", "Console") })[asset.source.origin]}{asset.source.host ? ` · ${asset.source.host}` : ""}</span>
     </div>
-    <small>更新于 {formatTime(asset.updated_at)}</small>
+    <small>{tr(`更新于 ${formatTime(asset.updated_at)}`, `Updated ${formatTime(asset.updated_at)}`)}</small>
     {preview.agent && (
       <div className="sp-receipt">
         <div><b>{preview.agent.name}</b> · {delivery.detail}</div>
-        <div className="sp-quick-bind" role="group" aria-label="快捷工作记忆调度">
+        <div className="sp-quick-bind" role="group" aria-label={tr("快捷工作记忆调度", "Quick loadout controls")}>
           {!isDirect && (
-            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("inject")}>置顶进核心</button>
+            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("inject")}>{tr("置顶进核心", "Pin to Core")}</button>
           )}
           {isDirect && (
-            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("tool")}>降为目录</button>
+            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("tool")}>{tr("降为目录", "Demote to Catalog")}</button>
           )}
           {(isDirect || isCatalog) && (
-            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("unbind")}>移除绑定</button>
+            <button className="sp-fb-btn" disabled={bindState.busy} onClick={() => void quickBind("unbind")}>{tr("移除绑定", "Unbind")}</button>
           )}
           {bindState.note && <small className="sp-fb-ok">{bindState.note}</small>}
           {bindState.error && <small className="sp-fb-err">{bindState.error}</small>}
@@ -254,25 +264,25 @@ export function StarDetail({
     )}
     <div className="sp-links-box">
       <div className="sp-links-head">
-        <span><Link2 size={13} />知识图谱关联 ({assetLinks.length})</span>
+        <span><Link2 size={13} />{tr(`知识图谱关联 (${assetLinks.length})`, `Knowledge Graph Links (${assetLinks.length})`)}</span>
         {linkCandidates.length > 0 && (
           <button type="button" className="sp-fb-btn" onClick={() => setAddingLink((v) => !v)}>
-            <Plus size={12} />{addingLink ? "收起" : "关联"}
+            <Plus size={12} />{addingLink ? tr("收起", "Hide") : tr("关联", "Link")}
           </button>
         )}
       </div>
       {addingLink && (
         <div className="sp-link-add">
-          <select aria-label="关联类型" value={linkRel} onChange={(e) => setLinkRel(e.target.value as LinkRelation)}>
+          <select aria-label={tr("关联类型", "Relation type")} value={linkRel} onChange={(e) => setLinkRel(e.target.value as LinkRelation)}>
             {(Object.keys(RELATION_LABELS) as LinkRelation[]).map((r) => (
               <option key={r} value={r}>{RELATION_LABELS[r]}</option>
             ))}
           </select>
-          <select aria-label="目标知识" value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)}>
-            <option value="">选择目标记忆…</option>
+          <select aria-label={tr("目标知识", "Target asset")} value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)}>
+            <option value="">{tr("选择目标记忆…", "Select target asset…")}</option>
             {linkCandidates.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
           </select>
-          <button type="button" className="sp-fb-btn" disabled={!linkTarget || linkBusy} onClick={() => void addLink()}>保存</button>
+          <button type="button" className="sp-fb-btn" disabled={!linkTarget || linkBusy} onClick={() => void addLink()}>{tr("保存", "Save")}</button>
         </div>
       )}
       {assetLinks.length > 0 ? (
@@ -284,10 +294,10 @@ export function StarDetail({
             return (
               <div key={l.id} className="sp-link-chip" data-rel={l.relation}>
                 <button type="button" className="sp-link-jump" onClick={() => onJump?.(peerId)}>
-                  <small>{outgoing ? RELATION_LABELS[l.relation] : `被${RELATION_LABELS[l.relation]}`}</small>
+                  <small>{outgoing ? RELATION_LABELS[l.relation] : tr(`被${RELATION_LABELS[l.relation]}`, `← ${RELATION_LABELS[l.relation]}`)}</small>
                   <span>{peerTitle}</span>
                 </button>
-                <button type="button" className="sp-link-del" aria-label="删除关联" disabled={linkBusy} onClick={() => void removeLink(l.id)}>
+                <button type="button" className="sp-link-del" aria-label={tr("删除关联", "Remove link")} disabled={linkBusy} onClick={() => void removeLink(l.id)}>
                   <X size={11} />
                 </button>
               </div>
@@ -295,18 +305,18 @@ export function StarDetail({
           })}
         </div>
       ) : !addingLink ? (
-        <small className="sp-quiet">暂无显式关联边；点击右上角可手动串联知识，或通过睡眠整理自动发现。</small>
+        <small className="sp-quiet">{tr("暂无显式关联边；点击右上角可手动串联知识，或通过睡眠整理自动发现。", "No graph edges yet. Link assets manually above or discover edges via Sleep Consolidation.")}</small>
       ) : null}
     </div>
-    <div className="sp-fb-row" role="group" aria-label="效用反馈">
-      <span>效用反馈</span>
-      <button className="sp-fb-btn" data-active={fbState.sent === "helpful"} disabled={fbState.busy} onClick={() => void sendFeedback("helpful")}>有用</button>
-      <button className="sp-fb-btn" data-active={fbState.sent === "outdated"} disabled={fbState.busy} onClick={() => void sendFeedback("outdated")}>过时</button>
-      <button className="sp-fb-btn" data-active={fbState.sent === "wrong"} disabled={fbState.busy} onClick={() => void sendFeedback("wrong")}>有误</button>
-      {fbState.sent && <small className="sp-fb-ok">已记入自进化权重</small>}
+    <div className="sp-fb-row" role="group" aria-label={tr("效用反馈", "Utility feedback")}>
+      <span>{tr("效用反馈", "Feedback")}</span>
+      <button className="sp-fb-btn" data-active={fbState.sent === "helpful"} disabled={fbState.busy} onClick={() => void sendFeedback("helpful")}>{tr("有用", "Helpful")}</button>
+      <button className="sp-fb-btn" data-active={fbState.sent === "outdated"} disabled={fbState.busy} onClick={() => void sendFeedback("outdated")}>{tr("过时", "Outdated")}</button>
+      <button className="sp-fb-btn" data-active={fbState.sent === "wrong"} disabled={fbState.busy} onClick={() => void sendFeedback("wrong")}>{tr("有误", "Wrong")}</button>
+      {fbState.sent && <small className="sp-fb-ok">{tr("已记入自进化权重", "Recorded in evolution salience")}</small>}
       {fbState.error && <small className="sp-fb-err">{fbState.error}</small>}
     </div>
-    <footer><button className="sp-link" onClick={() => preview.open(asset.id)}>检查配装</button>
-      <button className="sp-primary" onClick={open}>查看与编辑 <ArrowRight /></button></footer>
+    <footer><button className="sp-link" onClick={() => preview.open(asset.id)}>{tr("检查配装", "Inspect Loadout")}</button>
+      <button className="sp-primary" onClick={open}>{tr("查看与编辑", "Open & Edit")} <ArrowRight /></button></footer>
   </section>;
 }

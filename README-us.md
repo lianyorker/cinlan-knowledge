@@ -32,8 +32,8 @@ Running inside **a single Node.js process, one port (`8424` by default), and one
   3. **Session End (`ck hook session-end`)**: Automatically distills root causes, configuration decisions, and engineering guardrails from session transcripts into personal inbox drafts.
 - **One Client, 8+ Mainstream Coding Hosts Out of the Box**
   Ships byte-for-byte isomorphic dual-transport MCP (`ck mcp` over local stdio and `POST /mcp` over Streamable HTTP share identical behavior, ACL enforcement, and audit trails), with native adapters for **Claude Code, Windsurf, Codex, Gemini CLI, OpenCode, Hermes, Cinlan Harness, DSH**, and any standard MCP client.
-- **Single-Node Autonomous Operations & 3D Spiral Nebula Console**
-  Built-in Web Console (`/panel/`): interactive 3D co-rotating spiral galaxy topic map, inbox conflict diffing, live loadout budget simulator, one-click superseded/contradicting memory merge governance, hot-reloaded LLM / Embedding / Webhook settings (secrets isolated in `0600` server files and never echoed back), fine-grained `Key Scopes` with atomic zero-downtime key rotation, leak-proof append-only audit logs (CSV UTF-8 BOM & JSON export), one-click `VACUUM INTO` hot backups, full-DB hash/FTS integrity checks, and SQLite space compaction.
+- **Single-Node Autonomous Operations & Bilingual 3D Spiral Nebula Console**
+  Built-in Web Console (`/panel/`, with instant **English / 简体中文** `i18n` switching and dark/light themes): interactive 3D co-rotating spiral galaxy topic map, inbox conflict diffing, live loadout budget simulator, one-click superseded/contradicting memory merge governance, hot-reloaded LLM / Embedding / Webhook settings (secrets isolated in `0600` server files and never echoed back), fine-grained `Key Scopes` with atomic zero-downtime key rotation, leak-proof append-only audit logs (CSV UTF-8 BOM & JSON export), one-click `VACUUM INTO` hot backups, full-DB hash/FTS integrity checks, and SQLite space compaction.
 
 ---
 
@@ -224,11 +224,14 @@ ck hook session-start --host <host> --agent <team>/<name>
 ck hook prompt-recall --host <host> --agent <team>/<name> [--prompt <text>]
 ck hook session-end --host <host> --agent <team>/<name> [--file <transcript-path>]
 
-# Bulk import Markdown directory / knowledge vaults (Frontmatter parsing + incremental --update)
-ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--dry-run] [--update]
+# Bulk import Markdown directory / Wiki runbooks (Frontmatter parsing + --share + incremental --update)
+ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--share] [--dry-run] [--update]
+
+# Recursively bulk import multi-file skill trees (SKILL.md + attached scripts/templates, up to 600 files/skill)
+ck import --skills <dir> --team <slug> [--tags a,b] [--share] [--yes] [--dry-run] [--update]
 
 # Bulk import existing local host skills (SKILL.md)
-ck import --source <host> [--team <slug>] [--workspace <dir>] [--yes] [--dry-run] [--update]
+ck import --source <host> [--team <slug>] [--workspace <dir>] [--share] [--yes] [--dry-run] [--update]
 
 # External vector sync, mental-model reflection & raw RPC debugging
 ck embeddings sync --url <base> --model <model> [--api-key <key>] [--team <slug>] [--dry-run]

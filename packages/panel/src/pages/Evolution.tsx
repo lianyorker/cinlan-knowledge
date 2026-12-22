@@ -8,6 +8,7 @@ import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync 
 import { auditActions, shortId } from "../lib/audit.js";
 import { formatNumber, formatTime, visibilityLabel } from "../lib/format.js";
 import { canSeeEvolution } from "../lib/roles.js";
+import { tr } from "../lib/i18n.js";
 import "./evolution.css";
 
 type StatusData = ActionRes<"cognitive/status">;
@@ -138,10 +139,10 @@ export function EvolutionPage() {
   if (!allowed) {
     return (
       <>
-        <PageHeader title="自进化与模型" />
+        <PageHeader title={tr("自进化与模型", "Evolution & Models")} />
         <EmptyState
-          title="仅系统管理员可访问自进化与模型控制台"
-          hint="大模型端点、语义向量配置与全库自进化调度属于系统级设置，请使用 System Admin 密钥登录。"
+          title={tr("仅系统管理员可访问自进化与模型控制台", "System Admin required for Evolution & Models")}
+          hint={tr("大模型端点、语义向量配置与全库自进化调度属于系统级设置，请使用 System Admin 密钥登录。", "LLM endpoints, vector brain settings, and global evolution schedules are system-level settings.")}
         />
       </>
     );
@@ -179,7 +180,7 @@ export function EvolutionPage() {
           },
         },
       });
-      MessagePlugin.success("大模型与睡眠整理配置已热生效保存");
+      MessagePlugin.success(tr("大模型与睡眠整理配置已热生效保存", "LLM & Sleep Consolidation settings saved and hot-reloaded"));
       refresh();
     });
 
@@ -194,8 +195,8 @@ export function EvolutionPage() {
         timeout_ms: Math.min(30000, Number(llmTimeout) || 15000),
       });
       setLlmProbe(res);
-      if (res.ok) MessagePlugin.success(`LLM 连通成功（${res.latency_ms} ms）`);
-      else MessagePlugin.error(`LLM 连通失败：${res.detail}`);
+      if (res.ok) MessagePlugin.success(tr(`LLM 连通成功（${res.latency_ms} ms）`, `LLM connected (${res.latency_ms} ms)`));
+      else MessagePlugin.error(tr(`LLM 连通失败：${res.detail}`, `LLM connection failed: ${res.detail}`));
     });
 
   const saveEmbedding = () =>
@@ -216,11 +217,11 @@ export function EvolutionPage() {
         },
       });
       if (res.rebuilt_index) {
-        MessagePlugin.success(`已切换至 ${embDims}d 向量索引，正在后台全量重算向量`);
+        MessagePlugin.success(tr(`已切换至 ${embDims}d 向量索引，正在后台全量重算向量`, `Switched to ${embDims}d vector index; rebuilding embeddings in background`));
       } else if (res.backfill_triggered) {
-        MessagePlugin.success("语义向量脑配置已保存，已触发后台向量回填");
+        MessagePlugin.success(tr("语义向量脑配置已保存，已触发后台向量回填", "Vector brain settings saved; background backfill triggered"));
       } else {
-        MessagePlugin.success("语义向量脑配置已热生效保存");
+        MessagePlugin.success(tr("语义向量脑配置已热生效保存", "Vector brain settings saved and hot-reloaded"));
       }
       refresh();
     });
@@ -229,9 +230,9 @@ export function EvolutionPage() {
     runAction("rebuild-emb", async () => {
       const res = await app.call("cognitive/rebuild-embeddings", { force_rebuild: true, limit: 200 });
       if (res.errors.length > 0) {
-        MessagePlugin.warning(`重算完成 ${res.embedded} 条（${res.dims}d），另有 ${res.errors.length} 条报错：${res.errors[0]}`);
+        MessagePlugin.warning(tr(`重算完成 ${res.embedded} 条（${res.dims}d），另有 ${res.errors.length} 条报错：${res.errors[0]}`, `Rebuilt ${res.embedded} embeddings (${res.dims}d) with ${res.errors.length} error(s): ${res.errors[0]}`));
       } else {
-        MessagePlugin.success(`向量索引已重建（${res.provider} · ${res.dims}d），共完成 ${res.embedded} 条资产重算`);
+        MessagePlugin.success(tr(`向量索引已重建（${res.provider} · ${res.dims}d），共完成 ${res.embedded} 条资产重算`, `Vector index rebuilt (${res.provider} · ${res.dims}d), ${res.embedded} assets embedded`));
       }
       refresh();
     });
@@ -264,12 +265,12 @@ export function EvolutionPage() {
       if (res.ok) {
         if (res.dims_mismatch && res.dims) {
           setEmbDims(String(res.dims));
-          MessagePlugin.success(`端点连通成功！模型实测 ${res.dims} 维已自动填入，点击保存即可重建索引`);
+          MessagePlugin.success(tr(`端点连通成功！模型实测 ${res.dims} 维已自动填入，点击保存即可重建索引`, `Endpoint ready! Detected ${res.dims} dimensions auto-filled — click Save to rebuild index`));
         } else {
-          MessagePlugin.success(`向量端点就绪（${res.latency_ms} ms，${res.dims ?? embDims}d）`);
+          MessagePlugin.success(tr(`向量端点就绪（${res.latency_ms} ms，${res.dims ?? embDims}d）`, `Embedding endpoint ready (${res.latency_ms} ms, ${res.dims ?? embDims}d)`));
         }
       } else {
-        MessagePlugin.error(`向量端点失败：${res.detail}`);
+        MessagePlugin.error(tr(`向量端点失败：${res.detail}`, `Embedding endpoint failed: ${res.detail}`));
       }
     });
 
@@ -286,7 +287,7 @@ export function EvolutionPage() {
           auto_catalog_max: Number(catalogMax),
         },
       });
-      MessagePlugin.success("自进化与工作记忆调度配置已热生效保存");
+      MessagePlugin.success(tr("自进化与工作记忆调度配置已热生效保存", "Self-Evolution & Auto-Loadout settings saved and hot-reloaded"));
       refresh();
     });
 
@@ -306,7 +307,7 @@ export function EvolutionPage() {
           ...(clearWhSecret ? { clear_signing_secret: true } : {}),
         },
       });
-      MessagePlugin.success("事件通知 Webhook 配置已热生效保存");
+      MessagePlugin.success(tr("事件通知 Webhook 配置已热生效保存", "Webhook notification settings saved and hot-reloaded"));
       refresh();
     });
 
@@ -320,8 +321,8 @@ export function EvolutionPage() {
         timeout_ms: Math.min(30000, Number(whTimeout) || 5000),
       });
       setWhProbe(res);
-      if (res.ok) MessagePlugin.success(`Webhook 测试推送成功（${res.latency_ms} ms）`);
-      else MessagePlugin.error(`Webhook 推送失败：${res.detail}`);
+      if (res.ok) MessagePlugin.success(tr(`Webhook 测试推送成功（${res.latency_ms} ms）`, `Webhook test ping delivered (${res.latency_ms} ms)`));
+      else MessagePlugin.error(tr(`Webhook 推送失败：${res.detail}`, `Webhook ping failed: ${res.detail}`));
     });
 
   const runDryPreview = () =>
@@ -335,9 +336,9 @@ export function EvolutionPage() {
       });
       setBanner({ kind: "dry_run", at: new Date().toISOString(), consolidate: res });
       if (res.errors.length > 0) {
-        MessagePlugin.warning(`演练完成但有 ${res.errors.length} 条报错（待归类 ${res.tagged.length}，待蒸馏 ${res.reflected.length}）`);
+        MessagePlugin.warning(tr(`演练完成但有 ${res.errors.length} 条报错（待归类 ${res.tagged.length}，待蒸馏 ${res.reflected.length}）`, `Dry run finished with ${res.errors.length} error(s) (to tag: ${res.tagged.length}, to reflect: ${res.reflected.length})`));
       } else {
-        MessagePlugin.success(`演练完成：待归类 ${res.tagged.length} 条，待蒸馏主题 ${res.reflected.length} 个`);
+        MessagePlugin.success(tr(`演练完成：待归类 ${res.tagged.length} 条，待蒸馏主题 ${res.reflected.length} 个`, `Dry run complete: ${res.tagged.length} to tag, ${res.reflected.length} topic(s) to reflect`));
       }
     });
 
@@ -346,7 +347,10 @@ export function EvolutionPage() {
       const res = await app.call("evolution/tick", {});
       setBanner({ kind: "tick", at: new Date().toISOString(), tick: res });
       MessagePlugin.success(
-        `自进化完成：采纳 ${res.adopted.length}，归档 ${res.archived.length}，调度 Agent ${res.auto_loadout?.agents_updated ?? 0}`,
+        tr(
+          `自进化完成：采纳 ${res.adopted.length}，归档 ${res.archived.length}，调度 Agent ${res.auto_loadout?.agents_updated ?? 0}`,
+          `Evolution tick done: adopted ${res.adopted.length}, archived ${res.archived.length}, scheduled ${res.auto_loadout?.agents_updated ?? 0} Agent(s)`,
+        ),
       );
       refresh();
     });
@@ -360,9 +364,12 @@ export function EvolutionPage() {
         limit: 30,
       });
       setBanner({ kind: "consolidate", at: new Date().toISOString(), consolidate: res });
-      const summaryMsg = `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`;
+      const summaryMsg = tr(
+        `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`,
+        `Sleep consolidation done: tagged ${res.tagged.length}, reflected ${res.reflected.length} topic(s), embedded ${res.embedded}${res.links_created ? `, discovered ${res.links_created} graph edge(s)` : ""}`,
+      );
       if (res.errors.length > 0) {
-        MessagePlugin.warning(`${summaryMsg}；另有 ${res.errors.length} 条报错请查看上方回执`);
+        MessagePlugin.warning(tr(`${summaryMsg}；另有 ${res.errors.length} 条报错请查看上方回执`, `${summaryMsg}; ${res.errors.length} error(s) — see banner above`));
       } else {
         MessagePlugin.success(summaryMsg);
       }
@@ -373,7 +380,7 @@ export function EvolutionPage() {
     runAction("sys-backup", async () => {
       const res = await app.call("system/backup", {});
       setLastBackup(res.backup);
-      MessagePlugin.success(`热备份完成：${res.backup.file}（${(res.backup.bytes / 1024).toFixed(1)} KB）`);
+      MessagePlugin.success(tr(`热备份完成：${res.backup.file}（${(res.backup.bytes / 1024).toFixed(1)} KB）`, `Hot backup created: ${res.backup.file} (${(res.backup.bytes / 1024).toFixed(1)} KB)`));
       refresh();
     });
 
@@ -381,8 +388,8 @@ export function EvolutionPage() {
     runAction("sys-integrity", async () => {
       const rep = await app.call("system/integrity", {});
       setIntegrity(rep);
-      if (rep.ok) MessagePlugin.success(`完整性复算全绿：${rep.assets} 资产 · ${rep.versions.verified} 版本一致`);
-      else MessagePlugin.warning(`完整性复算发现 ${rep.issue_count} 项异常，请核对下方明细`);
+      if (rep.ok) MessagePlugin.success(tr(`完整性复算全绿：${rep.assets} 资产 · ${rep.versions.verified} 版本一致`, `Integrity verified: ${rep.assets} assets · ${rep.versions.verified} versions consistent`));
+      else MessagePlugin.warning(tr(`完整性复算发现 ${rep.issue_count} 项异常，请核对下方明细`, `Integrity check found ${rep.issue_count} issue(s)`));
     });
 
   const runCompactNow = () =>
@@ -391,7 +398,10 @@ export function EvolutionPage() {
       setCompactReport(rep);
       const kb = (rep.reclaimed_bytes / 1024).toFixed(1);
       MessagePlugin.success(
-        `空间压缩完成：清理孤儿向量 ${rep.orphan_chunks_removed} 块、陈旧拒稿 ${rep.rejected_versions_removed} 条，回收 ${kb} KB`,
+        tr(
+          `空间压缩完成：清理孤儿向量 ${rep.orphan_chunks_removed} 块、陈旧拒稿 ${rep.rejected_versions_removed} 条，回收 ${kb} KB`,
+          `Compaction complete: pruned ${rep.orphan_chunks_removed} orphan chunk(s), ${rep.rejected_versions_removed} rejected draft(s), reclaimed ${kb} KB`,
+        ),
       );
       refresh();
     });
@@ -401,9 +411,9 @@ export function EvolutionPage() {
       const res = await app.call("asset/set-status", {
         asset_id: link.to_asset_id,
         action: "archive",
-        note: `已被《${link.from_title ?? link.from_asset_id}》替代，经自进化治理归档`,
+        note: `Superseded by ${link.from_title ?? link.from_asset_id}`,
       });
-      MessagePlugin.success("status" in res ? "已提交归档审批" : `已归档旧记忆《${link.to_title ?? link.to_asset_id}》`);
+      MessagePlugin.success("status" in res ? tr("已提交归档审批", "Submitted archive review") : tr(`已归档旧记忆《${link.to_title ?? link.to_asset_id}》`, `Archived superseded asset "${link.to_title ?? link.to_asset_id}"`));
       refresh();
     });
 
@@ -413,16 +423,16 @@ export function EvolutionPage() {
         source_asset_id: link.to_asset_id,
         target_asset_id: link.from_asset_id,
         append_content: true,
-        note: "自进化图谱治理：合并被替代旧条到新版",
+        note: "Evolution governance merge",
       });
-      MessagePlugin.success(`已合并到新版 v${res.version} 并归档旧条（迁移 ${res.links_migrated} 条图谱边）`);
+      MessagePlugin.success(tr(`已合并到新版 v${res.version} 并归档旧条（迁移 ${res.links_migrated} 条图谱边）`, `Merged into v${res.version} and archived old asset (${res.links_migrated} graph edges migrated)`));
       refresh();
     });
 
   const dismissGovLink = (link: AssetLink) =>
     runAction(`gov-del-${link.id}`, async () => {
       await app.call("link/delete", { link_id: link.id });
-      MessagePlugin.success("已解除该关联边");
+      MessagePlugin.success(tr("已解除该关联边", "Graph link dismissed"));
       refresh();
     });
 
@@ -437,90 +447,114 @@ export function EvolutionPage() {
   return (
     <div className="evo-page">
       <PageHeader
-        title="自进化与模型"
-        description="统一配置与监控外部 AGI 记忆引擎：自动工作记忆、语义向量脑、大模型睡眠整理与效用反馈闭环。保存即热生效，密钥仅落服务端 0600 文件。"
+        title={tr("自进化与模型", "Evolution & Models")}
+        description={tr(
+          "统一配置与监控外部 AGI 记忆引擎：自动工作记忆、语义向量脑、大模型睡眠整理与效用反馈闭环。保存即热生效，密钥仅落服务端 0600 文件。",
+          "Configure and monitor the external AGI memory engine: auto working memory, semantic vector brain, LLM sleep consolidation, and utility feedback loop. Changes take effect immediately; keys are stored exclusively in server-side 0600 files.",
+        )}
         actions={
           <>
             <Button variant="outline" loading={busy === "dry-run"} disabled={busy !== null} onClick={() => void runDryPreview()}>
-              演练预览
+              {tr("演练预览", "Dry-Run Preview")}
             </Button>
             <Button variant="outline" loading={busy === "tick"} disabled={busy !== null} onClick={() => void runTickNow()}>
-              立即自进化
+              {tr("立即自进化", "Run Evolution")}
             </Button>
             <Button theme="primary" loading={busy === "consolidate"} disabled={busy !== null} onClick={() => void runConsolidateNow()}>
-              立即睡眠整理
+              {tr("立即睡眠整理", "Consolidate Now")}
             </Button>
             <Button variant="outline" icon={<RefreshIcon />} disabled={busy !== null} onClick={refresh}>
-              刷新
+              {tr("刷新", "Refresh")}
             </Button>
           </>
         }
       />
 
       {state.error && <ErrorBlock error={state.error} onRetry={refresh} />}
-      {state.loading && !data && <LoadingState text="正在读取自进化引擎状态与模型配置…" />}
+      {state.loading && !data && <LoadingState text={tr("正在读取自进化引擎状态与模型配置…", "Loading evolution engine telemetry and model configuration…")} />}
 
       {data && tel && cfg && (
         <div className="evo-layout">
           <div className="evo-main">
           {/* 1. 四大引擎实时遥测 */}
-          <section id="evo-overview" className="evo-kpis evo-section-anchor" aria-label="自进化引擎遥测">
+          <section id="evo-overview" className="evo-kpis evo-section-anchor" aria-label={tr("自进化引擎遥测", "Evolution Engine Telemetry")}>
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>自动工作记忆</span>
+                <span>{tr("自动工作记忆", "Auto Working Memory")}</span>
                 <Tag variant="light" theme={cfg.evolution.auto_loadout ? "success" : "default"}>
-                  {cfg.evolution.auto_loadout ? "自动调度中" : "已关闭"}
+                  {cfg.evolution.auto_loadout ? tr("自动调度中", "Scheduling") : tr("已关闭", "Disabled")}
                 </Tag>
               </div>
               <div className="evo-kpi-val">{tel.bindings.auto_inject + tel.bindings.auto_tool}</div>
               <div className="evo-kpi-sub">
-                自动注入 {tel.bindings.auto_inject} · 自动目录 {tel.bindings.auto_tool}；受保护手工 {tel.bindings.manual} / 模板 {tel.bindings.template}
+                {tr(
+                  `自动注入 ${tel.bindings.auto_inject} · 自动目录 ${tel.bindings.auto_tool}；受保护手工 ${tel.bindings.manual} / 模板 ${tel.bindings.template}`,
+                  `Auto-inject ${tel.bindings.auto_inject} · Auto-catalog ${tel.bindings.auto_tool}; Protected manual ${tel.bindings.manual} / template ${tel.bindings.template}`,
+                )}
                 {cfg.evolution.auto_loadout && tel.bindings.auto_inject === 0 && tel.bindings.manual > 0
-                  ? "（手工绑定已占满自动注入预算，调大下方预算或精简手工项可激活自动注入）"
+                  ? tr(
+                      "（手工绑定已占满自动注入预算，调大下方预算或精简手工项可激活自动注入）",
+                      " (Manual bindings fill the auto-inject budget; raise budget below or trim manual bindings to activate auto-inject)",
+                    )
                   : ""}
               </div>
             </article>
 
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>语义向量脑</span>
+                <span>{tr("语义向量脑", "Semantic Vector Brain")}</span>
                 <Tag variant="light" theme={tel.sqlite_vec_available && cfg.embedding.provider !== "none" ? "success" : "warning"}>
-                  {cfg.embedding.provider === "none" ? "未启用" : tel.sqlite_vec_available ? `${cfg.embedding.provider} · ${cfg.embedding.dims}d` : "纯 FTS 降级"}
+                  {cfg.embedding.provider === "none"
+                    ? tr("未启用", "Disabled")
+                    : tel.sqlite_vec_available
+                      ? `${cfg.embedding.provider} · ${cfg.embedding.dims}d`
+                      : tr("纯 FTS 降级", "FTS Fallback")}
                 </Tag>
               </div>
               <div className="evo-kpi-val">{embedRatio}%</div>
-              <div className="evo-progress" aria-label="向量索引覆盖率">
+              <div className="evo-progress" aria-label={tr("向量索引覆盖率", "Vector Index Coverage")}>
                 <i style={{ width: `${embedRatio}%` }} />
               </div>
               <div className="evo-kpi-sub">
-                已向量化 {tel.embedded_assets} / {tel.active_assets} 条活跃资产（待补算 {tel.pending_embeddings} · 索引 {tel.vec_dims ?? "未建"}d）
-                {tel.pending_embeddings > 0 && cfg.embedding.provider !== "none" ? " · 后台并发补算中，稍候点刷新查看进度" : ""}
+                {tr(
+                  `已向量化 ${tel.embedded_assets} / ${tel.active_assets} 条活跃资产（待补算 ${tel.pending_embeddings} · 索引 ${tel.vec_dims ?? "未建"}d）`,
+                  `Embedded ${tel.embedded_assets} / ${tel.active_assets} active assets (pending ${tel.pending_embeddings} · index ${tel.vec_dims ?? "none"}d)`,
+                )}
+                {tel.pending_embeddings > 0 && cfg.embedding.provider !== "none"
+                  ? tr(" · 后台并发补算中，稍候点刷新查看进度", " · Backfilling in background, click Refresh shortly")
+                  : ""}
               </div>
             </article>
 
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>大模型睡眠整理</span>
+                <span>{tr("大模型睡眠整理", "LLM Sleep Consolidation")}</span>
                 <Tag variant="light" theme={cfg.cognitive.llm.model ? "primary" : "default"}>
-                  {cfg.cognitive.llm.model || "未配 LLM"}
+                  {cfg.cognitive.llm.model || tr("未配 LLM", "No LLM")}
                 </Tag>
               </div>
-              <div className="evo-kpi-val">{tel.untagged_memories} 条未分类</div>
+              <div className="evo-kpi-val">{tr(`${tel.untagged_memories} 条未分类`, `${tel.untagged_memories} untagged`)}</div>
               <div className="evo-kpi-sub">
-                心智模型 {tel.mental_models} 份 · 图谱边 {tel.links_total} 条 · 草稿 {tel.drafts_total} 条（含实证 {tel.drafts_with_evidence} 条）
+                {tr(
+                  `心智模型 ${tel.mental_models} 份 · 图谱边 ${tel.links_total} 条 · 草稿 ${tel.drafts_total} 条（含实证 ${tel.drafts_with_evidence} 条）`,
+                  `Mental models ${tel.mental_models} · Graph links ${tel.links_total} · Drafts ${tel.drafts_total} (${tel.drafts_with_evidence} verified)`,
+                )}
               </div>
             </article>
 
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>效用反馈闭环</span>
-                <Tag variant="outline">{cfg.source === "runtime_override" ? "控制台热配置" : "启动配置文件"}</Tag>
+                <span>{tr("效用反馈闭环", "Utility Feedback Loop")}</span>
+                <Tag variant="outline">{cfg.source === "runtime_override" ? tr("控制台热配置", "Runtime Override") : tr("启动配置文件", "Config File")}</Tag>
               </div>
               <div className="evo-kpi-val">
                 +{tel.feedback_90d.helpful} / −{tel.feedback_90d.outdated + tel.feedback_90d.wrong}
               </div>
               <div className="evo-kpi-sub">
-                90 天反馈：有用 {tel.feedback_90d.helpful} · 过时 {tel.feedback_90d.outdated} · 有误 {tel.feedback_90d.wrong}
+                {tr(
+                  `90 天反馈：有用 ${tel.feedback_90d.helpful} · 过时 ${tel.feedback_90d.outdated} · 有误 ${tel.feedback_90d.wrong}`,
+                  `90d feedback: helpful ${tel.feedback_90d.helpful} · outdated ${tel.feedback_90d.outdated} · wrong ${tel.feedback_90d.wrong}`,
+                )}
               </div>
             </article>
           </section>
@@ -532,35 +566,36 @@ export function EvolutionPage() {
                 <h3>
                   <Sparkles size={15} />
                   {banner.kind === "dry_run"
-                    ? "睡眠整理演练预览（未写库）"
+                    ? tr("睡眠整理演练预览（未写库）", "Sleep Consolidation Dry-Run Preview (no writes)")
                     : banner.kind === "consolidate"
-                      ? "睡眠整理执行结果"
-                      : "自进化 Tick 执行结果"}
+                      ? tr("睡眠整理执行结果", "Sleep Consolidation Result")
+                      : tr("自进化 Tick 执行结果", "Evolution Tick Result")}
                 </h3>
                 <Button variant="text" size="small" onClick={() => setBanner(null)}>
-                  收起
+                  {tr("收起", "Dismiss")}
                 </Button>
               </header>
               {banner.tick && (
                 <div className="evo-kpi-sub">
-                  扫描草稿 {banner.tick.scanned} 条 · 自动采纳 {banner.tick.adopted.length} 条 · 自动归档 {banner.tick.archived.length} 条 · 负反馈降级{" "}
-                  {banner.tick.demoted?.length ?? 0} 条 · 自动调度 Agent {banner.tick.auto_loadout?.agents_updated ?? 0}/
-                  {banner.tick.auto_loadout?.agents_scanned ?? 0}（新增/更新 {banner.tick.auto_loadout?.bound ?? 0}，移除{" "}
-                  {banner.tick.auto_loadout?.unbound ?? 0}）
+                  {tr(
+                    `扫描草稿 ${banner.tick.scanned} 条 · 自动采纳 ${banner.tick.adopted.length} 条 · 自动归档 ${banner.tick.archived.length} 条 · 负反馈降级 ${banner.tick.demoted?.length ?? 0} 条 · 自动调度 Agent ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0}（新增/更新 ${banner.tick.auto_loadout?.bound ?? 0}，移除 ${banner.tick.auto_loadout?.unbound ?? 0}）`,
+                    `Scanned ${banner.tick.scanned} drafts · Adopted ${banner.tick.adopted.length} · Archived ${banner.tick.archived.length} · Demoted ${banner.tick.demoted?.length ?? 0} · Auto-scheduled Agents ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0} (+${banner.tick.auto_loadout?.bound ?? 0} / -${banner.tick.auto_loadout?.unbound ?? 0})`,
+                  )}
                 </div>
               )}
               {banner.consolidate && (
                 <>
                   <div className="evo-kpi-sub">
-                    向量回填 {banner.consolidate.embedded} 条 · 自动归类 {banner.consolidate.tagged.length} 条 · 心智模型蒸馏{" "}
-                    {banner.consolidate.reflected.length} 个主题 · 图谱新边 {banner.consolidate.links_created ?? 0} 条 · 报错{" "}
-                    {banner.consolidate.errors.length} 条
+                    {tr(
+                      `向量回填 ${banner.consolidate.embedded} 条 · 自动归类 ${banner.consolidate.tagged.length} 条 · 心智模型蒸馏 ${banner.consolidate.reflected.length} 个主题 · 图谱新边 ${banner.consolidate.links_created ?? 0} 条 · 报错 ${banner.consolidate.errors.length} 条`,
+                      `Backfilled ${banner.consolidate.embedded} vectors · Auto-tagged ${banner.consolidate.tagged.length} · Distilled ${banner.consolidate.reflected.length} topics · Graph links +${banner.consolidate.links_created ?? 0} · Errors ${banner.consolidate.errors.length}`,
+                    )}
                   </div>
                   {banner.consolidate.tagged.length > 0 && (
                     <ul className="evo-preview-list">
                       {banner.consolidate.tagged.map((t) => (
                         <li key={t.asset_id}>
-                          <code>{shortId(t.asset_id)}</code> → 标签：<b>{t.tags.join(", ")}</b>
+                          <code>{shortId(t.asset_id)}</code> → {tr("标签：", "Tags: ")}<b>{t.tags.join(", ")}</b>
                         </li>
                       ))}
                     </ul>
@@ -569,14 +604,14 @@ export function EvolutionPage() {
                     <ul className="evo-preview-list">
                       {banner.consolidate.reflected.map((r, i) => (
                         <li key={`${r.topic}-${i}`}>
-                          主题 <b>{r.topic}</b> → {r.action} {r.asset_id ? <code>{shortId(r.asset_id)}</code> : ""}
+                          {tr("主题", "Topic")} <b>{r.topic}</b> → {r.action} {r.asset_id ? <code>{shortId(r.asset_id)}</code> : ""}
                         </li>
                       ))}
                     </ul>
                   )}
                   {banner.consolidate.errors.length > 0 && (
                     <div className="evo-probe" data-ok="false">
-                      {banner.consolidate.errors.join("；")}
+                      {banner.consolidate.errors.join(tr("；", "; "))}
                     </div>
                   )}
                 </>
@@ -585,65 +620,75 @@ export function EvolutionPage() {
           )}
 
           {/* 3. 三块可视化配置表单 */}
-          <section className="evo-grid" aria-label="模型与自进化配置">
+          <section className="evo-grid" aria-label={tr("模型与自进化配置", "Models and Evolution Settings")}>
             {/* 卡片 A：大模型 LLM 配置 */}
             <article id="evo-llm" className="evo-card evo-section-anchor">
               <div className="evo-card-head">
                 <div>
                   <h2>
                     <Brain size={17} />
-                    大模型 LLM 配置（睡眠整理与问答）
+                    {tr("大模型 LLM 配置（睡眠整理与问答）", "LLM Configuration (Sleep Consolidation & Q&A)")}
                   </h2>
-                  <p>用于无标签自动归类、同主题碎片心智模型蒸馏、图谱语义关系识别与知识库综合问答（OpenAI 兼容接口）。</p>
+                  <p>
+                    {tr(
+                      "用于无标签自动归类、同主题碎片心智模型蒸馏、图谱语义关系识别与知识库综合问答（OpenAI 兼容接口）。",
+                      "Powers untagged memory classification, topic mental-model distillation, semantic graph relation extraction, and grounded Q&A (OpenAI-compatible API).",
+                    )}
+                  </p>
                 </div>
                 <Tag variant="light" theme={cfg.cognitive.llm.has_api_key ? "success" : "warning"}>
-                  {cfg.cognitive.llm.has_api_key ? `密钥 ${cfg.cognitive.llm.api_key_hint}` : "未配置密钥"}
+                  {cfg.cognitive.llm.has_api_key
+                    ? tr(`密钥 ${cfg.cognitive.llm.api_key_hint}`, `Key ${cfg.cognitive.llm.api_key_hint}`)
+                    : tr("未配置密钥", "No API Key")}
                 </Tag>
               </div>
 
               <div className="evo-switch-row">
                 <div>
-                  <strong>自动主题归类（Auto-Tag）</strong>
-                  <small>定期把「未分类」活跃记忆归类到团队既有主题星云。</small>
+                  <strong>{tr("自动主题归类（Auto-Tag）", "Automatic Topic Classification (Auto-Tag)")}</strong>
+                  <small>{tr("定期把「未分类」活跃记忆归类到团队既有主题星云。", "Periodically classifies untagged active memories into existing team topics.")}</small>
                 </div>
                 <Switch value={autoTag} onChange={(v) => setAutoTag(Boolean(v))} />
               </div>
 
               <div className="evo-switch-row">
                 <div>
-                  <strong>主题心智模型蒸馏（Auto-Reflect）</strong>
-                  <small>同主题碎片达到阈值后自动蒸馏常青 core 心智模型（团队共享仍走审批门）。</small>
+                  <strong>{tr("主题心智模型蒸馏（Auto-Reflect）", "Topic Mental-Model Distillation (Auto-Reflect)")}</strong>
+                  <small>{tr("同主题碎片达到阈值后自动蒸馏常青 core 心智模型（团队共享仍走审批门）。", "Automatically distills evergreen core mental models once topic atoms reach the threshold (team sharing still respects review gates).")}</small>
                 </div>
                 <Switch value={autoReflect} onChange={(v) => setAutoReflect(Boolean(v))} />
               </div>
 
               <div className="evo-form-grid">
                 <label className="evo-field evo-span-2">
-                  <span>Base URL（OpenAI 兼容，如 http://127.0.0.1:8080/v1）</span>
+                  <span>{tr("Base URL（OpenAI 兼容，如 http://127.0.0.1:8080/v1）", "Base URL (OpenAI-compatible, e.g. http://127.0.0.1:8080/v1)")}</span>
                   <Input value={llmUrl} placeholder="http://127.0.0.1:8080/v1" onChange={(v) => setLlmUrl(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>模型名（Model）</span>
+                  <span>{tr("模型名（Model）", "Model Name")}</span>
                   <Input value={llmModel} placeholder="deepseek-v4.1-flash" onChange={(v) => setLlmModel(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>定时整理周期（Nh）</span>
+                  <span>{tr("定时整理周期（Nh）", "Consolidation Interval (Nh)")}</span>
                   <Input value={cogEvery} placeholder="12h" onChange={(v) => setCogEvery(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>单主题蒸馏阈值（最少 atom 数）</span>
+                  <span>{tr("单主题蒸馏阈值（最少 atom 数）", "Distillation Threshold (min atoms)")}</span>
                   <Input value={minAtoms} placeholder="5" onChange={(v) => setMinAtoms(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>请求超时（ms）</span>
+                  <span>{tr("请求超时（ms）", "Request Timeout (ms)")}</span>
                   <Input value={llmTimeout} placeholder="45000" onChange={(v) => setLlmTimeout(String(v))} />
                 </label>
                 <label className="evo-field evo-span-2">
                   <span>
-                    API Key（留空保留当前密钥；仅落服务端 0600 文件，永不回显）
+                    {tr(
+                      "API Key（留空保留当前密钥；仅落服务端 0600 文件，永不回显）",
+                      "API Key (leave blank to keep current key; stored in 0600 server file, never echoed)",
+                    )}
                     {cfg.cognitive.llm.has_api_key && (
                       <Checkbox checked={clearLlmKey} onChange={(v) => setClearLlmKey(Boolean(v))}>
-                        清除已有密钥
+                        {tr("清除已有密钥", "Clear existing key")}
                       </Checkbox>
                     )}
                   </span>
@@ -651,7 +696,11 @@ export function EvolutionPage() {
                     type="password"
                     value={llmKey}
                     disabled={clearLlmKey}
-                    placeholder={cfg.cognitive.llm.has_api_key ? `已配置（${cfg.cognitive.llm.api_key_hint}），留空不变` : "sk-..."}
+                    placeholder={
+                      cfg.cognitive.llm.has_api_key
+                        ? tr(`已配置（${cfg.cognitive.llm.api_key_hint}），留空不变`, `Configured (${cfg.cognitive.llm.api_key_hint}), leave blank to keep`)
+                        : "sk-..."
+                    }
                     onChange={(v) => setLlmKey(String(v))}
                   />
                 </label>
@@ -659,7 +708,7 @@ export function EvolutionPage() {
 
               {llmProbe && (
                 <div className="evo-probe" data-ok={String(llmProbe.ok)}>
-                  {llmProbe.ok ? "连通成功" : "连通失败"}（{llmProbe.latency_ms} ms）：{llmProbe.detail}
+                  {llmProbe.ok ? tr("连通成功", "Connected") : tr("连通失败", "Connection failed")} ({llmProbe.latency_ms} ms): {llmProbe.detail}
                 </div>
               )}
 
@@ -671,10 +720,10 @@ export function EvolutionPage() {
                   disabled={busy !== null}
                   onClick={() => void testLlm()}
                 >
-                  测试 LLM 连通性
+                  {tr("测试 LLM 连通性", "Test LLM Connectivity")}
                 </Button>
                 <Button theme="primary" loading={busy === "save-llm"} disabled={busy !== null} onClick={() => void saveLlm()}>
-                  保存 LLM 配置
+                  {tr("保存 LLM 配置", "Save LLM Settings")}
                 </Button>
               </div>
             </article>
@@ -685,18 +734,23 @@ export function EvolutionPage() {
                 <div>
                   <h2>
                     <Cpu size={17} />
-                    语义向量脑配置（混合检索 RRF）
+                    {tr("语义向量脑配置（混合检索 RRF）", "Semantic Vector Brain (Hybrid RRF Search)")}
                   </h2>
-                  <p>为 /api/v1/asset/search 与 /mcp 提供服务端常驻双路 FTS5 + sqlite-vec 语义召回。</p>
+                  <p>
+                    {tr(
+                      "为 /api/v1/asset/search 与 /mcp 提供服务端常驻双路 FTS5 + sqlite-vec 语义召回。",
+                      "Provides persistent dual-path FTS5 + sqlite-vec semantic recall for /api/v1/asset/search and /mcp.",
+                    )}
+                  </p>
                 </div>
                 <Tag variant="light" theme={tel.sqlite_vec_available ? "success" : "warning"}>
-                  sqlite-vec {tel.sqlite_vec_available ? "已加载" : "不可用"}
+                  sqlite-vec {tel.sqlite_vec_available ? tr("已加载", "Loaded") : tr("不可用", "Unavailable")}
                 </Tag>
               </div>
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
                 <Button size="small" variant="outline" onClick={() => applyEmbPreset({ provider: "local", dims: "256" })}>
-                  预设：本地双语 (256d)
+                  {tr("预设：本地双语 (256d)", "Preset: Local Bilingual (256d)")}
                 </Button>
                 <Button
                   size="small"
@@ -747,19 +801,19 @@ export function EvolutionPage() {
 
               <div className="evo-form-grid">
                 <label className="evo-field">
-                  <span>向量引擎模式（Provider）</span>
+                  <span>{tr("向量引擎模式（Provider）", "Embedding Provider")}</span>
                   <Select
                     value={embProvider}
                     options={[
-                      { label: "local（内置中英双语哈希，零依赖）", value: "local" },
-                      { label: "openai（OpenAI 兼容 /embeddings 端点）", value: "openai" },
-                      { label: "none（关闭服务端自动向量化）", value: "none" },
+                      { label: tr("local（内置中英双语哈希，零依赖）", "local (built-in bilingual hash, zero dependency)"), value: "local" },
+                      { label: tr("openai（OpenAI 兼容 /embeddings 端点）", "openai (OpenAI-compatible /embeddings endpoint)"), value: "openai" },
+                      { label: tr("none（关闭服务端自动向量化）", "none (disable server-side vectorization)"), value: "none" },
                     ]}
                     onChange={(v) => setEmbProvider(v as "none" | "local" | "openai")}
                   />
                 </label>
                 <label className="evo-field">
-                  <span>向量维度（dims，须与索引一致）</span>
+                  <span>{tr("向量维度（dims，须与索引一致）", "Vector Dimensions (dims)")}</span>
                   <Input value={embDims} disabled={embProvider === "none"} placeholder="256" onChange={(v) => setEmbDims(String(v))} />
                 </label>
 
@@ -770,19 +824,19 @@ export function EvolutionPage() {
                       <Input value={embUrl} placeholder="https://api.openai.com/v1" onChange={(v) => setEmbUrl(String(v))} />
                     </label>
                     <label className="evo-field">
-                      <span>Embedding 模型名</span>
+                      <span>{tr("Embedding 模型名", "Embedding Model")}</span>
                       <Input value={embModel} placeholder="text-embedding-3-small / BAAI/bge-m3" onChange={(v) => setEmbModel(String(v))} />
                     </label>
                     <label className="evo-field">
-                      <span>查询向量超时（ms，超限降级 FTS）</span>
+                      <span>{tr("查询向量超时（ms，超限降级 FTS）", "Query Vector Timeout (ms, FTS fallback)")}</span>
                       <Input value={embTimeout} placeholder="2500" onChange={(v) => setEmbTimeout(String(v))} />
                     </label>
                     <label className="evo-field evo-span-2">
                       <span>
-                        Embeddings API Key（留空保留当前密钥）
+                        {tr("Embeddings API Key（留空保留当前密钥）", "Embeddings API Key (leave blank to keep current key)")}
                         {cfg.embedding.has_api_key && (
                           <Checkbox checked={clearEmbKey} onChange={(v) => setClearEmbKey(Boolean(v))}>
-                            清除已有密钥
+                            {tr("清除已有密钥", "Clear existing key")}
                           </Checkbox>
                         )}
                       </span>
@@ -790,7 +844,11 @@ export function EvolutionPage() {
                         type="password"
                         value={embKey}
                         disabled={clearEmbKey}
-                        placeholder={cfg.embedding.has_api_key ? `已配置（${cfg.embedding.api_key_hint}），留空不变` : "sk-..."}
+                        placeholder={
+                          cfg.embedding.has_api_key
+                            ? tr(`已配置（${cfg.embedding.api_key_hint}），留空不变`, `Configured (${cfg.embedding.api_key_hint}), leave blank to keep`)
+                            : "sk-..."
+                        }
                         onChange={(v) => setEmbKey(String(v))}
                       />
                     </label>
@@ -800,7 +858,7 @@ export function EvolutionPage() {
 
               {embProbe && (
                 <div className="evo-probe" data-ok={String(embProbe.ok)}>
-                  {embProbe.ok ? "向量端点就绪" : "向量测试失败"}（{embProbe.latency_ms} ms）：{embProbe.detail}
+                  {embProbe.ok ? tr("向量端点就绪", "Embedding endpoint ready") : tr("向量测试失败", "Embedding test failed")} ({embProbe.latency_ms} ms): {embProbe.detail}
                 </div>
               )}
 
@@ -812,7 +870,7 @@ export function EvolutionPage() {
                   disabled={busy !== null || embProvider === "none"}
                   onClick={() => void testEmbedding()}
                 >
-                  测试并探测维度
+                  {tr("测试并探测维度", "Test & Detect Dims")}
                 </Button>
                 <Button
                   variant="outline"
@@ -821,10 +879,10 @@ export function EvolutionPage() {
                   disabled={busy !== null || cfg.embedding.provider === "none"}
                   onClick={() => void rebuildEmbeddingsNow()}
                 >
-                  重算全部向量
+                  {tr("重算全部向量", "Rebuild All Vectors")}
                 </Button>
                 <Button theme="primary" loading={busy === "save-emb"} disabled={busy !== null} onClick={() => void saveEmbedding()}>
-                  保存向量配置
+                  {tr("保存向量配置", "Save Embedding Settings")}
                 </Button>
               </div>
             </article>
@@ -835,53 +893,65 @@ export function EvolutionPage() {
                 <div>
                   <h2>
                     <Zap size={17} />
-                    外部 AGI 自进化与零手工工作记忆调度
+                    {tr("外部 AGI 自进化与零手工工作记忆调度", "External AGI Self-Evolution & Zero-Manual Working Memory")}
                   </h2>
-                  <p>按记忆显著性自动编排每个活跃 Agent 的 auto 槽位，手工与团队模板槽位永久受保护。</p>
+                  <p>
+                    {tr(
+                      "按记忆显著性自动编排每个活跃 Agent 的 auto 槽位，手工与团队模板槽位永久受保护。",
+                      "Automatically schedules each active Agent's auto slots by salience score while permanently protecting manual and template bindings.",
+                    )}
+                  </p>
                 </div>
               </div>
 
               <div className="evo-switch-row">
                 <div>
-                  <strong>启用零手工自动工作记忆调度（auto_loadout）</strong>
-                  <small>新建记忆、采纳草稿或收到效用反馈后自动刷新各 Agent 的注入与目录槽位，无需人工逐条绑定。</small>
+                  <strong>{tr("启用零手工自动工作记忆调度（auto_loadout）", "Enable Zero-Manual Working Memory Scheduling (auto_loadout)")}</strong>
+                  <small>
+                    {tr(
+                      "新建记忆、采纳草稿或收到效用反馈后自动刷新各 Agent 的注入与目录槽位，无需人工逐条绑定。",
+                      "Refreshes Agent inject and catalog slots automatically after memory creation, draft adoption, or feedback without manual binding.",
+                    )}
+                  </small>
                 </div>
                 <Switch value={autoLoadout} onChange={(v) => setAutoLoadout(Boolean(v))} />
               </div>
 
               <div className="evo-form-grid">
                 <label className="evo-field">
-                  <span>自动注入字符预算上限（auto_budget_chars）</span>
+                  <span>{tr("自动注入字符预算上限（auto_budget_chars）", "Auto-Inject Char Budget (auto_budget_chars)")}</span>
                   <Input value={budgetChars} placeholder="4500" onChange={(v) => setBudgetChars(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>自动注入条数上限 / 自动目录上限</span>
+                  <span>{tr("自动注入条数上限 / 自动目录上限", "Max Auto-Inject Items / Max Auto-Catalog Items")}</span>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <Input value={injectMax} placeholder="注入上限 6" onChange={(v) => setInjectMax(String(v))} />
-                    <Input value={catalogMax} placeholder="目录上限 25" onChange={(v) => setCatalogMax(String(v))} />
+                    <Input value={injectMax} placeholder={tr("注入上限 6", "Max inject 6")} onChange={(v) => setInjectMax(String(v))} />
+                    <Input value={catalogMax} placeholder={tr("目录上限 25", "Max catalog 25")} onChange={(v) => setCatalogMax(String(v))} />
                   </div>
                 </label>
                 <label className="evo-field">
-                  <span>实证草稿自动采纳等待（小时）</span>
+                  <span>{tr("实证草稿自动采纳等待（小时）", "Verified Draft Auto-Adopt Delay (hours)")}</span>
                   <Input value={adoptHours} placeholder="24" onChange={(v) => setAdoptHours(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>无实证陈旧草稿自动归档（天）</span>
+                  <span>{tr("无实证陈旧草稿自动归档（天）", "Unverified Stale Draft Auto-Archive (days)")}</span>
                   <Input value={archiveDays} placeholder="14" onChange={(v) => setArchiveDays(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>自进化定时巡检周期（Nh）</span>
+                  <span>{tr("自进化定时巡检周期（Nh）", "Evolution Tick Interval (Nh)")}</span>
                   <Input value={evoEvery} placeholder="6h" onChange={(v) => setEvoEvery(String(v))} />
                 </label>
               </div>
 
               <div className="evo-actions">
                 <span className="evo-kpi-sub">
-                  当前预算：{formatNumber(cfg.evolution.auto_budget_chars)} 字符 · 自动注入 ≤ {cfg.evolution.auto_inject_max} 条 · 自动目录 ≤{" "}
-                  {cfg.evolution.auto_catalog_max} 条
+                  {tr(
+                    `当前预算：${formatNumber(cfg.evolution.auto_budget_chars)} 字符 · 自动注入 ≤ ${cfg.evolution.auto_inject_max} 条 · 自动目录 ≤ ${cfg.evolution.auto_catalog_max} 条`,
+                    `Current budget: ${formatNumber(cfg.evolution.auto_budget_chars)} chars · Auto-inject ≤ ${cfg.evolution.auto_inject_max} · Auto-catalog ≤ ${cfg.evolution.auto_catalog_max}`,
+                  )}
                 </span>
                 <Button theme="primary" loading={busy === "save-evo"} disabled={busy !== null} onClick={() => void saveEvolution()}>
-                  保存自进化配置
+                  {tr("保存自进化配置", "Save Evolution Settings")}
                 </Button>
               </div>
             </article>
@@ -892,54 +962,62 @@ export function EvolutionPage() {
                 <div>
                   <h2>
                     <Bell size={17} />
-                    事件通知 Webhook
+                    {tr("事件通知 Webhook", "Event Notification Webhook")}
                   </h2>
-                  <p>审批待裁决、心智模型蒸馏完成或后台调度异常时异步推送 JSON 事件（支持 HMAC-SHA256 签名，失败不阻塞主链路）。</p>
+                  <p>
+                    {tr(
+                      "审批待裁决、心智模型蒸馏完成或后台调度异常时异步推送 JSON 事件（支持 HMAC-SHA256 签名，失败不阻塞主链路）。",
+                      "Asynchronously delivers JSON events on pending reviews, mental-model distillation, or scheduler errors (HMAC-SHA256 signed, non-blocking).",
+                    )}
+                  </p>
                 </div>
                 {cfg.webhook?.has_secret && (
                   <Tag variant="light" theme="success">
-                    签名 {cfg.webhook.secret_hint}
+                    {tr(`签名 ${cfg.webhook.secret_hint}`, `HMAC ${cfg.webhook.secret_hint}`)}
                   </Tag>
                 )}
               </div>
 
               <div className="evo-switch-row">
                 <div>
-                  <strong>启用异步事件 Webhook 推送</strong>
-                  <small>关闭后保留 URL 与订阅设置，不发出任何外发通知。</small>
+                  <strong>{tr("启用异步事件 Webhook 推送", "Enable Asynchronous Event Webhook")}</strong>
+                  <small>{tr("关闭后保留 URL 与订阅设置，不发出任何外发通知。", "Keeps URL and subscribed events when disabled without sending outbound requests.")}</small>
                 </div>
                 <Switch value={whEnabled} onChange={(v) => setWhEnabled(Boolean(v))} />
               </div>
 
               <div className="evo-form-grid">
                 <label className="evo-field">
-                  <span>Webhook 接收地址（HTTP/HTTPS）</span>
+                  <span>{tr("Webhook 接收地址（HTTP/HTTPS）", "Webhook Endpoint URL (HTTP/HTTPS)")}</span>
                   <Input value={whUrl} placeholder="https://hooks.example.com/cinlan-knowledge" onChange={(v) => setWhUrl(String(v))} />
                 </label>
                 <label className="evo-field">
-                  <span>单次推送超时（ms，500..30000）</span>
+                  <span>{tr("单次推送超时（ms，500..30000）", "Delivery Timeout (ms, 500..30000)")}</span>
                   <Input value={whTimeout} placeholder="5000" onChange={(v) => setWhTimeout(String(v))} />
                 </label>
                 <div className="evo-field evo-span-2">
-                  <span>订阅事件</span>
+                  <span>{tr("订阅事件", "Subscribed Events")}</span>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px", paddingTop: 4 }}>
                     <Checkbox checked={whEvents.includes("review.pending")} onChange={(v) => toggleWhEvent("review.pending", Boolean(v))}>
-                      待审批提醒（review.pending）
+                      {tr("待审批提醒（review.pending）", "Pending Review (review.pending)")}
                     </Checkbox>
                     <Checkbox checked={whEvents.includes("evolution.reflect")} onChange={(v) => toggleWhEvent("evolution.reflect", Boolean(v))}>
-                      心智模型蒸馏完成（evolution.reflect）
+                      {tr("心智模型蒸馏完成（evolution.reflect）", "Mental Model Distilled (evolution.reflect)")}
                     </Checkbox>
                     <Checkbox checked={whEvents.includes("system.error")} onChange={(v) => toggleWhEvent("system.error", Boolean(v))}>
-                      后台调度异常（system.error）
+                      {tr("后台调度异常（system.error）", "Scheduler Error (system.error)")}
                     </Checkbox>
                   </div>
                 </div>
                 <label className="evo-field evo-span-2">
                   <span>
-                    HMAC-SHA256 签名密钥（可选；留空保留当前密钥，请求头 X-CK-Signature）
+                    {tr(
+                      "HMAC-SHA256 签名密钥（可选；留空保留当前密钥，请求头 X-CK-Signature）",
+                      "HMAC-SHA256 Signing Secret (optional; leave blank to keep current secret, sent via X-CK-Signature)",
+                    )}
                     {cfg.webhook?.has_secret && (
                       <Checkbox checked={clearWhSecret} onChange={(v) => setClearWhSecret(Boolean(v))}>
-                        清除已有密钥
+                        {tr("清除已有密钥", "Clear existing secret")}
                       </Checkbox>
                     )}
                   </span>
@@ -947,7 +1025,11 @@ export function EvolutionPage() {
                     type="password"
                     value={whSecret}
                     disabled={clearWhSecret}
-                    placeholder={cfg.webhook?.has_secret ? `已配置（${cfg.webhook.secret_hint}），留空不变` : "可选：输入任意签名密钥"}
+                    placeholder={
+                      cfg.webhook?.has_secret
+                        ? tr(`已配置（${cfg.webhook.secret_hint}），留空不变`, `Configured (${cfg.webhook.secret_hint}), leave blank to keep`)
+                        : tr("可选：输入任意签名密钥", "Optional: enter signing secret")
+                    }
                     onChange={(v) => setWhSecret(String(v))}
                   />
                 </label>
@@ -955,7 +1037,7 @@ export function EvolutionPage() {
 
               {whProbe && (
                 <div className="evo-probe" data-ok={String(whProbe.ok)}>
-                  {whProbe.ok ? "测试推送成功" : "测试推送失败"}（{whProbe.latency_ms} ms）：{whProbe.detail}
+                  {whProbe.ok ? tr("测试推送成功", "Test webhook succeeded") : tr("测试推送失败", "Test webhook failed")} ({whProbe.latency_ms} ms): {whProbe.detail}
                 </div>
               )}
 
@@ -967,26 +1049,31 @@ export function EvolutionPage() {
                   disabled={busy !== null || !whUrl.trim()}
                   onClick={() => void testWebhook()}
                 >
-                  测试推送
+                  {tr("测试推送", "Send Test Ping")}
                 </Button>
                 <Button theme="primary" loading={busy === "save-wh"} disabled={busy !== null} onClick={() => void saveWebhook()}>
-                  保存通知配置
+                  {tr("保存通知配置", "Save Webhook Settings")}
                 </Button>
               </div>
             </article>
           </section>
 
           {/* 4. 工作记忆显著性 Top 15 实时预览 */}
-          <section id="evo-salience" className="evo-card evo-section-anchor" aria-label="工作记忆显著性预览">
+          <section id="evo-salience" className="evo-card evo-section-anchor" aria-label={tr("工作记忆显著性预览", "Working Memory Salience Preview")}>
             <div className="evo-card-head">
               <div>
-                <h2>工作记忆显著性 Top 15 实时预览</h2>
-                <p>实时展示自进化引擎按「层级 × 遗忘曲线 × 30 天使用热度 × 实证信念 × 效用反馈」算出的优先队列。</p>
+                <h2>{tr("工作记忆显著性 Top 15 实时预览", "Working Memory Salience Top 15 Live Queue")}</h2>
+                <p>
+                  {tr(
+                    "实时展示自进化引擎按「层级 × 遗忘曲线 × 30 天使用热度 × 实证信念 × 效用反馈」算出的优先队列。",
+                    "Live priority queue scored by Layer × Decay Curve × 30d Usage Heat × Empirical Evidence × Utility Feedback.",
+                  )}
+                </p>
               </div>
-              <Tag variant="outline">{app.currentTeam ? `团队 ${app.currentTeam}` : "全库"}</Tag>
+              <Tag variant="outline">{app.currentTeam ? tr(`团队 ${app.currentTeam}`, `Team ${app.currentTeam}`) : tr("全库", "All Teams")}</Tag>
             </div>
             {data.salience_top.length === 0 ? (
-              <EmptyState title="暂无活跃记忆" hint="创建或采纳记忆后，这里会实时展示显著性排序。" />
+              <EmptyState title={tr("暂无活跃记忆", "No active memories")} hint={tr("创建或采纳记忆后，这里会实时展示显著性排序。", "Salience rankings appear here once memories are created or adopted.")} />
             ) : (
               <Table
                 rowKey="asset_id"
@@ -995,7 +1082,7 @@ export function EvolutionPage() {
                 columns={[
                   {
                     colKey: "title",
-                    title: "记忆标题",
+                    title: tr("记忆标题", "Memory Title"),
                     cell: ({ row }) => (
                       <div>
                         <strong>{row.title}</strong>
@@ -1017,7 +1104,7 @@ export function EvolutionPage() {
                   },
                   {
                     colKey: "salience",
-                    title: "显著性分",
+                    title: tr("显著性分", "Salience"),
                     width: 170,
                     cell: ({ row }) => (
                       <div className="evo-salience-cell">
@@ -1030,14 +1117,14 @@ export function EvolutionPage() {
                   },
                   {
                     colKey: "usage_30d",
-                    title: "30天活跃",
+                    title: tr("30天活跃", "30d Hits"),
                     width: 96,
                     cell: ({ row }) => formatNumber(row.usage_30d),
                   },
                   {
                     colKey: "feedback_net",
-                    title: "反馈净值",
-                    width: 96,
+                    title: tr("反馈净值", "Net Feedback"),
+                    width: 108,
                     cell: ({ row }) => (
                       <Tag size="small" variant="light" theme={row.feedback_net > 0 ? "success" : row.feedback_net < 0 ? "danger" : "default"}>
                         {row.feedback_net > 0 ? `+${row.feedback_net}` : row.feedback_net}
@@ -1046,8 +1133,8 @@ export function EvolutionPage() {
                   },
                   {
                     colKey: "auto_bound_agents",
-                    title: "自动挂载",
-                    width: 96,
+                    title: tr("自动挂载", "Auto-Bound"),
+                    width: 104,
                     cell: ({ row }) => `${row.auto_bound_agents} Agent`,
                   },
                 ]}
@@ -1057,13 +1144,18 @@ export function EvolutionPage() {
 
           {/* 4.5 图谱替代与冲突一键治理 */}
           {app.currentTeam && govLinks.length > 0 && (
-            <section id="evo-governance" className="evo-card evo-section-anchor" aria-label="图谱替代与冲突治理">
+            <section id="evo-governance" className="evo-card evo-section-anchor" aria-label={tr("图谱替代与冲突治理", "Graph Supersede & Conflict Governance")}>
               <div className="evo-card-head">
                 <div>
                   <h2>
-                    <GitMerge size={17} /> 已被替代与冲突记忆治理（{govLinks.length}）
+                    <GitMerge size={17} /> {tr(`已被替代与冲突记忆治理（${govLinks.length}）`, `Superseded & Conflicting Memories (${govLinks.length})`)}
                   </h2>
-                  <p>图谱识别出新版替代旧版（supersedes）或内容冲突（contradicts）的活跃记忆对，可一键合并、归档旧条或解除误报关联。</p>
+                  <p>
+                    {tr(
+                      "图谱识别出新版替代旧版（supersedes）或内容冲突（contradicts）的活跃记忆对，可一键合并、归档旧条或解除误报关联。",
+                      "Active memory pairs flagged as supersedes or contradicts in the knowledge graph — merge, archive outdated entries, or dismiss false positives in one click.",
+                    )}
+                  </p>
                 </div>
               </div>
               <Table
@@ -1073,17 +1165,17 @@ export function EvolutionPage() {
                 columns={[
                   {
                     colKey: "relation",
-                    title: "关系",
-                    width: 90,
+                    title: tr("关系", "Relation"),
+                    width: 104,
                     cell: ({ row }) => (
                       <Tag size="small" variant="light" theme={row.relation === "contradicts" ? "danger" : "warning"}>
-                        {row.relation === "contradicts" ? "内容冲突" : "已被替代"}
+                        {row.relation === "contradicts" ? tr("内容冲突", "Contradicts") : tr("已被替代", "Superseded")}
                       </Tag>
                     ),
                   },
                   {
                     colKey: "from",
-                    title: "新版 / 起点记忆",
+                    title: tr("新版 / 起点记忆", "Newer / Source Memory"),
                     cell: ({ row }) => (
                       <div>
                         <strong>{row.from_title || row.from_asset_id}</strong>
@@ -1093,7 +1185,7 @@ export function EvolutionPage() {
                   },
                   {
                     colKey: "to",
-                    title: "旧版 / 对端记忆",
+                    title: tr("旧版 / 对端记忆", "Older / Target Memory"),
                     cell: ({ row }) => (
                       <div>
                         <span>{row.to_title || row.to_asset_id}</span>
@@ -1103,8 +1195,8 @@ export function EvolutionPage() {
                   },
                   {
                     colKey: "ops",
-                    title: "治理操作",
-                    width: 240,
+                    title: tr("治理操作", "Actions"),
+                    width: 250,
                     cell: ({ row }) => (
                       <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
                         {row.relation === "supersedes" && (
@@ -1116,7 +1208,7 @@ export function EvolutionPage() {
                               disabled={busy !== null}
                               onClick={() => void mergeSuperseded(row)}
                             >
-                              合并到新版
+                              {tr("合并到新版", "Merge into Newer")}
                             </Button>
                             <Button
                               size="small"
@@ -1126,7 +1218,7 @@ export function EvolutionPage() {
                               disabled={busy !== null}
                               onClick={() => void archiveSuperseded(row)}
                             >
-                              归档旧条
+                              {tr("归档旧条", "Archive Older")}
                             </Button>
                           </>
                         )}
@@ -1137,7 +1229,7 @@ export function EvolutionPage() {
                           disabled={busy !== null}
                           onClick={() => void dismissGovLink(row)}
                         >
-                          忽略关联
+                          {tr("忽略关联", "Dismiss")}
                         </Button>
                       </span>
                     ),
@@ -1148,13 +1240,18 @@ export function EvolutionPage() {
           )}
 
           {/* 5. 系统健康与数据备份（SA 运维入口） */}
-          <section id="evo-health" className="evo-card evo-section-anchor" aria-label="系统健康与数据备份">
+          <section id="evo-health" className="evo-card evo-section-anchor" aria-label={tr("系统健康与数据备份", "System Health & Backups")}>
             <div className="evo-card-head">
               <div>
                 <h2>
-                  <Database size={17} /> 系统健康与数据备份
+                  <Database size={17} /> {tr("系统健康与数据备份", "System Health & Hot Backups")}
                 </h2>
-                <p>SQLite 存储体量、资产时效巡检、一键 VACUUM INTO 热备份与全库哈希/FTS 完整性复算。</p>
+                <p>
+                  {tr(
+                    "SQLite 存储体量、资产时效巡检、一键 VACUUM INTO 热备份与全库哈希/FTS 完整性复算。",
+                    "SQLite storage footprint, asset TTL inspection, one-click VACUUM INTO hot backup, and full SHA-256 / FTS5 integrity verification.",
+                  )}
+                </p>
               </div>
               <div className="evo-actions-group">
                 <Button
@@ -1164,7 +1261,7 @@ export function EvolutionPage() {
                   disabled={busy !== null}
                   onClick={() => void runCompactNow()}
                 >
-                  空间压缩
+                  {tr("空间压缩", "Compact DB")}
                 </Button>
                 <Button
                   variant="outline"
@@ -1173,7 +1270,7 @@ export function EvolutionPage() {
                   disabled={busy !== null}
                   onClick={() => void runIntegrityNow()}
                 >
-                  完整性复算
+                  {tr("完整性复算", "Verify Integrity")}
                 </Button>
                 <Button
                   variant="outline"
@@ -1182,7 +1279,7 @@ export function EvolutionPage() {
                   disabled={busy !== null}
                   onClick={() => void runBackupNow()}
                 >
-                  立即热备份
+                  {tr("立即热备份", "Hot Backup Now")}
                 </Button>
               </div>
             </div>
@@ -1191,7 +1288,7 @@ export function EvolutionPage() {
               <div className="evo-kpis">
                 <article className="evo-kpi">
                   <div className="evo-kpi-head">
-                    <span>SQLite 数据库</span>
+                    <span>{tr("SQLite 数据库", "SQLite Database")}</span>
                     <Tag variant="outline">Schema v{stats.schema_version}</Tag>
                   </div>
                   <div className="evo-kpi-val">
@@ -1200,37 +1297,51 @@ export function EvolutionPage() {
                       : `${(stats.db_bytes / 1024).toFixed(1)} KB`}
                   </div>
                   <div className="evo-kpi-sub">
-                    资产 {stats.assets.total} · 版本 {stats.versions} · 审计 {formatNumber(stats.audit_rows)}
+                    {tr(
+                      `资产 ${stats.assets.total} · 版本 ${stats.versions} · 审计 ${formatNumber(stats.audit_rows)}`,
+                      `Assets ${stats.assets.total} · Versions ${stats.versions} · Audit ${formatNumber(stats.audit_rows)}`,
+                    )}
                   </div>
                 </article>
                 <article className="evo-kpi">
                   <div className="evo-kpi-head">
-                    <span>用户与 Agent</span>
-                    <Tag variant="light" theme="primary">{stats.teams} 团队</Tag>
+                    <span>{tr("用户与 Agent", "Users & Agents")}</span>
+                    <Tag variant="light" theme="primary">{tr(`${stats.teams} 团队`, `${stats.teams} Teams`)}</Tag>
                   </div>
-                  <div className="evo-kpi-val">{stats.agents.active} 活跃</div>
+                  <div className="evo-kpi-val">{tr(`${stats.agents.active} 活跃`, `${stats.agents.active} active`)}</div>
                   <div className="evo-kpi-sub">
-                    用户 {stats.users.active}/{stats.users.total} · 模板 Agent {stats.agents.templates}
+                    {tr(
+                      `用户 ${stats.users.active}/${stats.users.total} · 模板 Agent ${stats.agents.templates}`,
+                      `Users ${stats.users.active}/${stats.users.total} · Templates ${stats.agents.templates}`,
+                    )}
                   </div>
                 </article>
                 <article className="evo-kpi">
                   <div className="evo-kpi-head">
-                    <span>时效治理</span>
+                    <span>{tr("时效治理", "TTL Governance")}</span>
                     <Tag variant="light" theme={stats.assets.expired > 0 ? "warning" : "success"}>
-                      {stats.assets.expired > 0 ? `${stats.assets.expired} 已过期` : "无过期"}
+                      {stats.assets.expired > 0 ? tr(`${stats.assets.expired} 已过期`, `${stats.assets.expired} expired`) : tr("无过期", "None expired")}
                     </Tag>
                   </div>
                   <div className="evo-kpi-val">{stats.assets.expiring_7d}</div>
-                  <div className="evo-kpi-sub">7 天内将过期 · 待审批 {stats.reviews.pending}</div>
+                  <div className="evo-kpi-sub">
+                    {tr(
+                      `7 天内将过期 · 待审批 ${stats.reviews.pending}`,
+                      `Expiring in 7d · Pending reviews ${stats.reviews.pending}`,
+                    )}
+                  </div>
                 </article>
                 <article className="evo-kpi">
                   <div className="evo-kpi-head">
-                    <span>资产结构</span>
-                    <Tag variant="outline">现行 {stats.assets.by_status.active}</Tag>
+                    <span>{tr("资产结构", "Asset Breakdown")}</span>
+                    <Tag variant="outline">{tr(`现行 ${stats.assets.by_status.active}`, `Active ${stats.assets.by_status.active}`)}</Tag>
                   </div>
-                  <div className="evo-kpi-val">{stats.assets.by_type.memory} 记忆</div>
+                  <div className="evo-kpi-val">{tr(`${stats.assets.by_type.memory} 记忆`, `${stats.assets.by_type.memory} Memories`)}</div>
                   <div className="evo-kpi-sub">
-                    技能 {stats.assets.by_type.skill} · Wiki {stats.assets.by_type.wiki} · 代码图 {stats.assets.by_type.codegraph}
+                    {tr(
+                      `技能 ${stats.assets.by_type.skill} · Wiki ${stats.assets.by_type.wiki} · 代码图 ${stats.assets.by_type.codegraph}`,
+                      `Skills ${stats.assets.by_type.skill} · Wikis ${stats.assets.by_type.wiki} · Codegraphs ${stats.assets.by_type.codegraph}`,
+                    )}
                   </div>
                 </article>
               </div>
@@ -1238,19 +1349,19 @@ export function EvolutionPage() {
 
             {data.scheduler && (
               <div className="evo-probe" data-ok="true" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "center" }}>
-                <strong>后台调度器：</strong>
+                <strong>{tr("后台调度器：", "Background Scheduler:")}</strong>
                 {(
                   [
-                    ["自动备份", data.scheduler.backup],
-                    ["自进化", data.scheduler.evolution],
-                    ["睡眠整理", data.scheduler.cognitive],
+                    [tr("自动备份", "Auto Backup"), data.scheduler.backup],
+                    [tr("自进化", "Evolution"), data.scheduler.evolution],
+                    [tr("睡眠整理", "Consolidation"), data.scheduler.cognitive],
                   ] as const
                 ).map(([label, item]) => (
                   <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                     <Tag size="small" variant="light" theme={item.enabled ? (item.last_ok === false ? "danger" : "success") : "default"}>
-                      {label} {item.enabled ? `每 ${item.every}` : "未启用"}
+                      {label} {item.enabled ? tr(`每 ${item.every}`, `every ${item.every}`) : tr("未启用", "off")}
                     </Tag>
-                    {item.next_run_at && <small className="ck-muted">下次 {formatTime(item.next_run_at)}</small>}
+                    {item.next_run_at && <small className="ck-muted">{tr("下次", "Next")} {formatTime(item.next_run_at)}</small>}
                   </span>
                 ))}
               </div>
@@ -1258,40 +1369,54 @@ export function EvolutionPage() {
 
             {compactReport && (
               <div className="evo-probe" data-ok="true">
-                <strong>最近空间压缩：</strong>
-                {(compactReport.before_bytes / 1024).toFixed(1)} KB → {(compactReport.after_bytes / 1024).toFixed(1)} KB（回收{" "}
-                {(compactReport.reclaimed_bytes / 1024).toFixed(1)} KB · 清理孤儿向量 {compactReport.orphan_chunks_removed} 块 · 清理陈旧拒稿{" "}
-                {compactReport.rejected_versions_removed} 条）
+                <strong>{tr("最近空间压缩：", "Last Compaction: ")}</strong>
+                {tr(
+                  `${(compactReport.before_bytes / 1024).toFixed(1)} KB → ${(compactReport.after_bytes / 1024).toFixed(1)} KB（回收 ${(compactReport.reclaimed_bytes / 1024).toFixed(1)} KB · 清理孤儿向量 ${compactReport.orphan_chunks_removed} 块 · 清理陈旧拒稿 ${compactReport.rejected_versions_removed} 条）`,
+                  `${(compactReport.before_bytes / 1024).toFixed(1)} KB → ${(compactReport.after_bytes / 1024).toFixed(1)} KB (reclaimed ${(compactReport.reclaimed_bytes / 1024).toFixed(1)} KB · removed ${compactReport.orphan_chunks_removed} orphan vectors · pruned ${compactReport.rejected_versions_removed} rejected versions)`,
+                )}
               </div>
             )}
 
             {lastBackup && (
               <div className="evo-probe" data-ok="true">
-                <strong>最近热备份：</strong>
-                <code>{lastBackup.file}</code>（{(lastBackup.bytes / 1024).toFixed(1)} KB · {formatTime(lastBackup.created_at)}）
+                <strong>{tr("最近热备份：", "Last Hot Backup: ")}</strong>
+                <code>{lastBackup.file}</code> ({(lastBackup.bytes / 1024).toFixed(1)} KB · {formatTime(lastBackup.created_at)})
               </div>
             )}
 
             {integrity && (
               <div className="evo-probe" data-ok={String(integrity.ok)}>
-                <strong>{integrity.ok ? "完整性复算通过" : `完整性复算发现 ${integrity.issue_count} 项异常`}：</strong>
-                核对 {integrity.assets} 条资产、{integrity.versions.verified}/{integrity.versions.total} 版本一致（不可复算历史{" "}
-                {integrity.versions.unverifiable}，不一致 {integrity.versions.mismatched}）、FTS 已索引 {integrity.fts.indexed}（缺失{" "}
-                {integrity.fts.missing} / 陈旧 {integrity.fts.stale} / 孤儿 {integrity.fts.orphaned}）
+                <strong>
+                  {integrity.ok
+                    ? tr("完整性复算通过：", "Integrity Check Passed: ")
+                    : tr(`完整性复算发现 ${integrity.issue_count} 项异常：`, `Integrity Check Found ${integrity.issue_count} Issues: `)}
+                </strong>
+                {tr(
+                  `核对 ${integrity.assets} 条资产、${integrity.versions.verified}/${integrity.versions.total} 版本一致（不可复算历史 ${integrity.versions.unverifiable}，不一致 ${integrity.versions.mismatched}）、FTS 已索引 ${integrity.fts.indexed}（缺失 ${integrity.fts.missing} / 陈旧 ${integrity.fts.stale} / 孤儿 ${integrity.fts.orphaned}）`,
+                  `Verified ${integrity.assets} assets, ${integrity.versions.verified}/${integrity.versions.total} versions matched (unverifiable ${integrity.versions.unverifiable}, mismatched ${integrity.versions.mismatched}), FTS indexed ${integrity.fts.indexed} (missing ${integrity.fts.missing} / stale ${integrity.fts.stale} / orphaned ${integrity.fts.orphaned})`,
+                )}
               </div>
             )}
           </section>
 
           {/* 6. 最近自进化与配置审计流水 */}
-          <section id="evo-runs" className="evo-card evo-section-anchor" aria-label="最近自进化流水">
+          <section id="evo-runs" className="evo-card evo-section-anchor" aria-label={tr("最近自进化流水", "Recent Evolution Runs")}>
             <div className="evo-card-head">
               <div>
-                <h2>最近自进化与模型操作流水</h2>
-                <p>自动采纳、自动归档、自动配装、自动归类、心智模型蒸馏、效用反馈与配置热更新全留痕。</p>
+                <h2>{tr("最近自进化与模型操作流水", "Recent Evolution & Model Audit Stream")}</h2>
+                <p>
+                  {tr(
+                    "自动采纳、自动归档、自动配装、自动归类、心智模型蒸馏、效用反馈与配置热更新全留痕。",
+                    "Full audit trail of auto-adoption, auto-archiving, auto-loadout, auto-tagging, mental-model distillation, feedback, and runtime config updates.",
+                  )}
+                </p>
               </div>
             </div>
             {data.recent_runs.length === 0 ? (
-              <EmptyState title="暂无自进化流水" hint="点击上方「立即自进化」或「立即睡眠整理」触发首轮运行。" />
+              <EmptyState
+                title={tr("暂无自进化流水", "No evolution runs yet")}
+                hint={tr("点击上方「立即自进化」或「立即睡眠整理」触发首轮运行。", "Click 'Run Evolution' or 'Consolidate Now' above to trigger the first run.")}
+              />
             ) : (
               <Table
                 rowKey="id"
@@ -1300,7 +1425,7 @@ export function EvolutionPage() {
                 columns={[
                   {
                     colKey: "action",
-                    title: "动作",
+                    title: tr("动作", "Action"),
                     width: 190,
                     cell: ({ row }) => (
                       <div>
@@ -1311,18 +1436,18 @@ export function EvolutionPage() {
                   },
                   {
                     colKey: "target",
-                    title: "对象",
+                    title: tr("对象", "Target"),
                     width: 150,
                     cell: ({ row }) => (row.target_id ? <code>{shortId(row.target_id)}</code> : "—"),
                   },
                   {
                     colKey: "detail",
-                    title: "摘要",
+                    title: tr("摘要", "Summary"),
                     cell: ({ row }) => <span className="evo-run-detail">{JSON.stringify(row.detail)}</span>,
                   },
                   {
                     colKey: "at",
-                    title: "时间",
+                    title: tr("时间", "Time"),
                     width: 150,
                     cell: ({ row }) => formatTime(row.at),
                   },
@@ -1339,15 +1464,15 @@ export function EvolutionPage() {
 }
 
 const QUICK_NAV_ITEMS = [
-  { id: "evo-overview", label: "状态总览", icon: Compass },
-  { id: "evo-llm", label: "大模型 LLM", icon: Brain },
-  { id: "evo-embedding", label: "语义向量脑", icon: Cpu },
-  { id: "evo-auto", label: "自进化调度", icon: Zap },
-  { id: "evo-webhook", label: "事件 Webhook", icon: Bell },
-  { id: "evo-salience", label: "显著性 Top 15", icon: ListTree },
-  { id: "evo-governance", label: "图谱冲突治理", icon: GitMerge, governanceOnly: true },
-  { id: "evo-health", label: "健康与备份", icon: Database },
-  { id: "evo-runs", label: "操作流水", icon: History },
+  { id: "evo-overview", zh: "状态总览", en: "Overview", icon: Compass },
+  { id: "evo-llm", zh: "大模型 LLM", en: "LLM Settings", icon: Brain },
+  { id: "evo-embedding", zh: "语义向量脑", en: "Vector Brain", icon: Cpu },
+  { id: "evo-auto", zh: "自进化调度", en: "Auto-Evolution", icon: Zap },
+  { id: "evo-webhook", zh: "事件 Webhook", en: "Event Webhook", icon: Bell },
+  { id: "evo-salience", zh: "显著性 Top 15", en: "Salience Top 15", icon: ListTree },
+  { id: "evo-governance", zh: "图谱冲突治理", en: "Graph Governance", icon: GitMerge, governanceOnly: true },
+  { id: "evo-health", zh: "健康与备份", en: "Health & Backup", icon: Database },
+  { id: "evo-runs", zh: "操作流水", en: "Audit Stream", icon: History },
 ] as const;
 
 function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
@@ -1390,11 +1515,11 @@ function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
   };
 
   const navList = (closable: boolean) => (
-    <nav className="evo-quick-nav-card" aria-label="快捷导航">
+    <nav className="evo-quick-nav-card" aria-label={tr("快捷导航", "Quick Navigation")}>
       <div className="evo-quick-nav-head">
-        <span>快捷导航</span>
+        <span>{tr("快捷导航", "Quick Nav")}</span>
         {closable && (
-          <button type="button" aria-label="收起快捷导航" onClick={() => setDrawerOpen(false)}>
+          <button type="button" aria-label={tr("收起快捷导航", "Collapse quick navigation")} onClick={() => setDrawerOpen(false)}>
             <X size={13} />
           </button>
         )}
@@ -1410,14 +1535,14 @@ function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
             onClick={() => jump(it.id)}
           >
             <Icon size={13} />
-            <span>{it.label}</span>
+            <span>{tr(it.zh, it.en)}</span>
           </button>
         );
       })}
       <div className="evo-quick-nav-foot">
         <button type="button" className="evo-quick-nav-item" onClick={scrollTop}>
           <ArrowUp size={13} />
-          <span>回到顶部</span>
+          <span>{tr("回到顶部", "Back to Top")}</span>
         </button>
       </div>
     </nav>
@@ -1425,18 +1550,18 @@ function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
 
   return (
     <>
-      <aside className="evo-quick-rail" aria-label="快捷导航栏">
+      <aside className="evo-quick-rail" aria-label={tr("快捷导航栏", "Quick Navigation Rail")}>
         {navList(false)}
       </aside>
-      <aside className="evo-quick-fab-wrap" aria-label="移动端快捷导航">
+      <aside className="evo-quick-fab-wrap" aria-label={tr("移动端快捷导航", "Mobile Quick Navigation")}>
         {drawerOpen ? (
           navList(true)
         ) : (
           <button
             type="button"
             className="evo-quick-nav-fab"
-            title="快捷导航"
-            aria-label="展开快捷导航"
+            title={tr("快捷导航", "Quick Nav")}
+            aria-label={tr("展开快捷导航", "Open quick navigation")}
             onClick={() => setDrawerOpen(true)}
           >
             <Compass size={18} />

@@ -8,10 +8,11 @@ import {
 } from "tdesign-icons-react";
 import { Sparkles } from "lucide-react";
 import { useApp, useNavigate } from "./context.js";
-import { menuFor, findMembership, roleLabel, type MenuItem } from "../lib/roles.js";
+import { menuFor, menuGroupLabel, findMembership, roleLabel, type MenuItem } from "../lib/roles.js";
 import { ErrorBlock, UserMark, useOverlayFocus } from "./ui.js";
 import { DraftContext, useDraftQueue } from "./drafts.js";
 import { BrandMark } from "./BrandMark.js";
+import { useI18n } from "../lib/i18n.js";
 
 const ICONS: Record<MenuItem["path"], ReactElement> = {
   "/space": <RelationIcon />,
@@ -36,6 +37,7 @@ export const TopicSlot = createContext<HTMLDivElement | null>(null);
 export function Shell({ children, dark, toggleTheme }: { children: ReactNode; dark: boolean; toggleTheme(): void }) {
   const app = useApp();
   const navigate = useNavigate();
+  const { lang, toggleLang, tr } = useI18n();
   const main = useRef<HTMLElement>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [narrow, setNarrow] = useState(() => window.matchMedia(COMPACT).matches);
@@ -47,11 +49,11 @@ export function Shell({ children, dark, toggleTheme }: { children: ReactNode; da
   const items = menuFor(verification, app.currentTeam);
   const current = items.find((item) => item.path === active);
   const team = app.teams.find((entry) => entry.name === app.currentTeam);
-  const role = verification.is_system_admin ? "系统管理员" : roleLabel(findMembership(verification, app.currentTeam)?.role);
+  const role = verification.is_system_admin ? tr("系统管理员", "System Admin") : roleLabel(findMembership(verification, app.currentTeam)?.role);
   const user = verification.user.display_name || verification.user.name;
   const guide = app.route.name === "guide";
   const detail = app.route.name === "agent" || app.route.name === "team";
-  const page = guide ? "使用指南" : current?.label ?? "控制台";
+  const page = guide ? tr("使用指南", "User Guide") : current?.label ?? tr("控制台", "Console");
 
   useEffect(() => {
     const media = window.matchMedia(COMPACT);
@@ -63,10 +65,10 @@ export function Shell({ children, dark, toggleTheme }: { children: ReactNode; da
     return () => media.removeEventListener("change", onChange);
   }, []);
   useEffect(() => {
-    document.title = `${page} · 星澜记忆`;
+    document.title = `${page} · ${tr("星澜记忆", "Cinlan Memory")}`;
     main.current?.scrollTo(0, 0);
     setOpen(false);
-  }, [page, app.route.name, app.currentTeam]);
+  }, [page, app.route.name, app.currentTeam, tr]);
   useEffect(() => { setOpen(false); }, [app.route.query.get("topic")]);
 
   const search = useCallback(() => {
@@ -98,11 +100,11 @@ export function Shell({ children, dark, toggleTheme }: { children: ReactNode; da
 
   const account = (
     <div className="ck-profile">
-      <button type="button" className="ck-guide-link" aria-label="使用指南" aria-current={guide ? "page" : undefined}
-        onClick={() => navigate("/panel/guide")}><BookOpenIcon /><span>使用指南</span></button>
-      <Dropdown trigger="click" options={[{ content: "我的 key", value: "access" }, { content: "退出登录", value: "logout" }]}
+      <button type="button" className="ck-guide-link" aria-label={tr("使用指南", "User Guide")} aria-current={guide ? "page" : undefined}
+        onClick={() => navigate("/panel/guide")}><BookOpenIcon /><span>{tr("使用指南", "User Guide")}</span></button>
+      <Dropdown trigger="click" options={[{ content: tr("我的 key", "My Keys"), value: "access" }, { content: tr("退出登录", "Sign Out"), value: "logout" }]}
         onClick={(data) => data.value === "access" ? navigate("/panel/access") : app.logout()}>
-        <button type="button" className="ck-user" aria-label={`${user}，${role}，账户菜单`}>
+        <button type="button" className="ck-user" aria-label={`${user}, ${role}, ${tr("账户菜单", "Account menu")}`}>
           <UserMark name={user} />
           <span className="ck-account"><strong>{user}</strong><span>{role}</span></span>
           <ChevronDownIcon />
@@ -113,7 +115,7 @@ export function Shell({ children, dark, toggleTheme }: { children: ReactNode; da
 
   return (
     <div className="ck-shell">
-      <a className="ck-skip" href="#workspace">跳到主内容</a>
+      <a className="ck-skip" href="#workspace">{tr("跳到主内容", "Skip to main content")}</a>
       {narrow ? open && <MobileNavigation close={() => setOpen(false)}>{navigation}</MobileNavigation> : (
         <aside className={collapsed ? "ck-sider ck-sider-collapsed" : "ck-sider"}>
           <Brand />
@@ -124,34 +126,43 @@ export function Shell({ children, dark, toggleTheme }: { children: ReactNode; da
       <div className="ck-body">
         <header className="ck-topbar">
           {!narrow && <button type="button" className="ck-icon-btn" aria-expanded={!collapsed}
-            aria-label={collapsed ? "展开导航" : "收起导航"} onClick={() => setCollapsed(!collapsed)}>
+            aria-label={collapsed ? tr("展开导航", "Expand sidebar") : tr("收起导航", "Collapse sidebar")} onClick={() => setCollapsed(!collapsed)}>
             {collapsed ? <MenuUnfoldIcon /> : <MenuFoldIcon />}
           </button>}
-          {narrow && <button className="ck-icon-btn" type="button" aria-label="打开导航" aria-expanded={open}
+          {narrow && <button className="ck-icon-btn" type="button" aria-label={tr("打开导航", "Open navigation")} aria-expanded={open}
             onClick={() => setOpen(true)}><MenuIcon /></button>}
           <div className="ck-team-switcher">
             <span className="ck-team-badge"><ViewOrganizationIcon /></span>
             {app.teams.length > 1 || (!team && app.teams.length > 0) ? (
-              <Select value={app.currentTeam ?? ""} placeholder="选择团队" aria-label="切换团队"
+              <Select value={app.currentTeam ?? ""} placeholder={tr("选择团队", "Select team")} aria-label={tr("切换团队", "Switch team")}
                 options={app.teams.map((entry) => ({ label: `${entry.title || entry.name} · ${entry.name}`, value: entry.name }))}
                 onChange={(value) => { if (typeof value === "string") app.setCurrentTeam(value); }} />
-            ) : <strong title={team?.name}>{team?.title || app.currentTeam || "团队工作区"}</strong>}
+            ) : <strong title={team?.name}>{team?.title || app.currentTeam || tr("团队工作区", "Team Workspace")}</strong>}
           </div>
-          <nav className="ck-crumb" aria-label="当前位置">
+          <nav className="ck-crumb" aria-label={tr("当前位置", "Breadcrumb")}>
             <ChevronRightIcon />
-            {detail ? <><button type="button" className="ck-entry" onClick={() => navigate(`/panel${active}`)}>{page}</button><ChevronRightIcon />详情</> : <span>{page}</span>}
+            {detail ? <><button type="button" className="ck-entry" onClick={() => navigate(`/panel${active}`)}>{page}</button><ChevronRightIcon />{tr("详情", "Detail")}</> : <span>{page}</span>}
           </nav>
           <div className="ck-topbar-right">
-            <button type="button" className="ck-shortcut" aria-label="搜索知识" aria-keyshortcuts="Control+k Meta+k" onClick={search}>
-              <SearchIcon /><span>搜索知识</span><kbd>Ctrl K</kbd>
+            <button type="button" className="ck-shortcut" aria-label={tr("搜索知识", "Search knowledge")} aria-keyshortcuts="Control+k Meta+k" onClick={search}>
+              <SearchIcon /><span>{tr("搜索知识", "Search")}</span><kbd>Ctrl K</kbd>
             </button>
-            <button type="button" className="ck-icon-btn" aria-label={dark ? "切换浅色主题" : "切换深色主题"} onClick={toggleTheme}>
+            <button
+              type="button"
+              className="ck-icon-btn ck-lang-btn"
+              aria-label={lang === "zh" ? "Switch to English" : "切换为简体中文"}
+              title={lang === "zh" ? "Switch to English" : "切换为简体中文"}
+              onClick={toggleLang}
+            >
+              {lang === "zh" ? "EN" : "中"}
+            </button>
+            <button type="button" className="ck-icon-btn" aria-label={dark ? tr("切换浅色主题", "Switch to light theme") : tr("切换深色主题", "Switch to dark theme")} onClick={toggleTheme}>
               {dark ? <SunnyIcon /> : <MoonIcon />}
             </button>
-            {!narrow && <button type="button" className="ck-icon-btn ck-quick-inbox" aria-label="打开收件箱"
+            {!narrow && <button type="button" className="ck-icon-btn ck-quick-inbox" aria-label={tr("打开收件箱", "Open Inbox")}
               data-pending={inbox.items.length > 0} onClick={() => navigate("/panel/inbox")}><MailIcon /></button>}
             <a className="ck-icon-btn" href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer"
-              aria-label="GitHub 仓库" title="GitHub">
+              aria-label={tr("GitHub 仓库", "GitHub Repository")} title="GitHub">
               <GitHubIcon />
             </a>
             {narrow && account}
@@ -171,7 +182,8 @@ export function Shell({ children, dark, toggleTheme }: { children: ReactNode; da
 }
 
 function Brand() {
-  return <div className="ck-brand"><BrandMark size={32} /><span>星澜 <small>Memory</small></span></div>;
+  const { tr } = useI18n();
+  return <div className="ck-brand"><BrandMark size={32} /><span>{tr("星澜", "Cinlan")} <small>Memory</small></span></div>;
 }
 
 function GitHubIcon() {
@@ -183,14 +195,15 @@ function GitHubIcon() {
 }
 
 function MobileNavigation(props: { close(): void; children: ReactNode }) {
-  const closeButton = useOverlayFocus("主导航");
+  const { tr } = useI18n();
+  const closeButton = useOverlayFocus(tr("主导航", "Main navigation"));
   return (
     <Drawer visible placement="left" size="min(288px, 90vw)" closeBtn={false} closeOnEscKeydown
       className="ck-nav-drawer" header={null} footer={null} onClose={props.close}>
       <div className="ck-sider">
         <div className="ck-nav-head">
           <Brand />
-          <button ref={closeButton} type="button" className="ck-icon-btn" aria-label="关闭导航" onClick={props.close}><CloseIcon /></button>
+          <button ref={closeButton} type="button" className="ck-icon-btn" aria-label={tr("关闭导航", "Close navigation")} onClick={props.close}><CloseIcon /></button>
         </div>
         {props.children}
       </div>
@@ -200,6 +213,7 @@ function MobileNavigation(props: { close(): void; children: ReactNode }) {
 
 function Navigation(props: { items: MenuItem[]; active: string; folded: boolean; count: string;
   topicRef(element: HTMLDivElement | null): void; go(path: string): void }) {
+  const { tr } = useI18n();
   const [hidden, setHidden] = useState<string[]>([]);
   const [focused, setFocused] = useState("");
   const groups = [...new Set(props.items.map((item) => item.group))];
@@ -208,14 +222,14 @@ function Navigation(props: { items: MenuItem[]; active: string; folded: boolean;
     setHidden((sections) => sections.filter((group) => group !== currentGroup));
   }, [currentGroup, props.active, props.folded]);
   return (
-    <nav className="ck-nav" aria-label="主导航">
+    <nav className="ck-nav" aria-label={tr("主导航", "Main navigation")}>
       {groups.map((group) => {
         const expanded = props.folded || !hidden.includes(group);
         return (
           <div key={group} className="ck-nav-group">
             {!props.folded && group === "管理" && <button type="button" className="ck-group-name" aria-expanded={expanded}
               onClick={() => setHidden(expanded ? [...hidden, group] : hidden.filter((name) => name !== group))}>
-              {group}{expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
+              {menuGroupLabel(group)}{expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
             </button>}
             {expanded && <Menu theme="light" value={props.active} width="100%">
               {props.items.filter((item) => item.group === group).map((item) => (
@@ -231,7 +245,7 @@ function Navigation(props: { items: MenuItem[]; active: string; folded: boolean;
                         props.go(item.path);
                       }}>
                       {ICONS[item.path]}<span className="ck-nav-label">{item.label}</span>
-                      {item.path === "/inbox" && props.count !== "0" && <span className="ck-inbox-badge" aria-label={`草稿 ${props.count}`}>{props.count}</span>}
+                      {item.path === "/inbox" && props.count !== "0" && <span className="ck-inbox-badge" aria-label={tr(`草稿 ${props.count}`, `Drafts ${props.count}`)}>{props.count}</span>}
                     </a>
                   </Tooltip>
                 </Menu.MenuItem>

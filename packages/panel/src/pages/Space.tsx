@@ -13,10 +13,15 @@ import { deliveryStatus, groupDays, MAX_STARS, PAGE_SIZE, preferredView, primary
 import { AssetDrawer, CreateAssetDrawer } from "./Assets.js";
 import { InboxCard, PreviewCard, StarDetail, useAgentPreview } from "./SpaceCards.js";
 import { hue, TopicMap } from "./TopicMap.js";
+import { tr } from "../lib/i18n.js";
 import "./space.css";
 
 const icons = { memory: FileText, skill: Workflow, wiki: BookOpen, codegraph: CodeXml };
-const views = [ ["map", "星图", Orbit], ["list", "列表", List], ["timeline", "时间线", CalendarDays] ] as const;
+const getViews = () => [
+  ["map", tr("星图", "Galaxy"), Orbit],
+  ["list", tr("列表", "List"), List],
+  ["timeline", tr("时间线", "Timeline"), CalendarDays],
+] as const;
 
 interface RowsProps {
   items: Asset[];
@@ -27,7 +32,7 @@ interface RowsProps {
 
 function KnowledgeRows({ items, receipt, open, topics }: RowsProps) {
   return <div className="sp-rows">
-    <div className="sp-line sp-line-head" aria-hidden="true"><span>名称</span><span>可见范围</span><span>主题</span><span>当前投递</span><span>更新时间</span></div>
+    <div className="sp-line sp-line-head" aria-hidden="true"><span>{tr("名称", "Title")}</span><span>{tr("可见范围", "Visibility")}</span><span>{tr("主题", "Topic")}</span><span>{tr("当前投递", "Delivery")}</span><span>{tr("更新时间", "Updated")}</span></div>
     {items.map((asset) => {
       const Icon = icons[asset.type];
       const topic = primaryTopic(asset);
@@ -35,7 +40,7 @@ function KnowledgeRows({ items, receipt, open, topics }: RowsProps) {
       const expired = asset.expires_at && Date.parse(asset.expires_at) <= Date.now();
       return <button key={asset.id} className="sp-line" onClick={() => open(asset.id)}>
         <span className="sp-name"><span className="sp-symbol"><Icon /></span>
-          <span className="sp-summary"><b>{asset.title}</b><small>{assetTypeLabel(asset.type)} · v{asset.current_version}{expired && " · 已过期"}</small></span>
+          <span className="sp-summary"><b>{asset.title}</b><small>{assetTypeLabel(asset.type)} · v{asset.current_version}{expired && tr(" · 已过期", " · Expired")}</small></span>
         </span>
         <span>{visibilityLabel(asset.visibility)}</span>
         <span className="sp-topic-label" style={hue(topics.indexOf(topic))}>{topicName(topic)}</span>
@@ -69,8 +74,8 @@ export function SpacePage() {
   const { currentTeam, verification } = useApp();
   const membership = findMembership(verification!, currentTeam);
   const navigate = useNavigate();
-  if (!membership) return <EmptyState title="选择一个已加入的团队" hint="记忆空间只展示当前团队内你有权读取的内容。"
-    action={<button className="sp-primary" onClick={() => navigate("/panel/teams")}>查看团队</button>} />;
+  if (!membership) return <EmptyState title={tr("选择一个已加入的团队", "Select a joined team")} hint={tr("记忆空间只展示当前团队内你有权读取的内容。", "Memory Space displays readable assets within your active team.")}
+    action={<button className="sp-primary" onClick={() => navigate("/panel/teams")}>{tr("查看团队", "View Teams")}</button>} />;
   return <Workspace key={membership.team_id} teamId={membership.team_id} />;
 }
 
@@ -143,15 +148,15 @@ function Workspace({ teamId }: { teamId: string }) {
   const chooseTopic = (tag?: string) => filter({ topic: tag, view });
   const controls = <ListPages cursor={cursor} next={data?.list.next_cursor ?? ""} pageSize={limit}
     onPage={(value) => { setPicked(undefined); change({ cursor: value || undefined }); }} />;
-  const empty = <EmptyState title={filtered ? "没有匹配的知识" : "还没有生效的知识"}
-    hint={filtered ? "换一个关键词或清除当前筛选。" : "先创建个人记忆，或从收件箱采纳会话草稿。"}
-    action={filtered ? <button className="sp-link" onClick={reset}>清除筛选</button> :
-      <button className="sp-link" onClick={() => navigate("/panel/inbox")}>查看收件箱 <ArrowRight /></button>} />;
+  const empty = <EmptyState title={filtered ? tr("没有匹配的知识", "No matching knowledge") : tr("还没有生效的知识", "No active knowledge yet")}
+    hint={filtered ? tr("换一个关键词或清除当前筛选。", "Try a different keyword or clear active filters.") : tr("先创建个人记忆，或从收件箱采纳会话草稿。", "Create a personal memory or adopt session drafts from your Inbox.")}
+    action={filtered ? <button className="sp-link" onClick={reset}>{tr("清除筛选", "Clear filters")}</button> :
+      <button className="sp-link" onClick={() => navigate("/panel/inbox")}>{tr("查看收件箱", "Open Inbox")} <ArrowRight /></button>} />;
 
   return <div className="ck-space">
     {topicSlot && topics.some((t) => t.topic) && createPortal(
-      <section className="ck-topic-shortcuts" aria-label="知识主题">
-        <div className="ck-group-name">知识主题</div>
+      <section className="ck-topic-shortcuts" aria-label={tr("知识主题", "Knowledge Topics")}>
+        <div className="ck-group-name">{tr("知识主题", "Topics")}</div>
         {topics.slice(0, 5).map((t, index) => (
           <button key={t.topic} className="ck-nav-link" style={hue(index)} aria-pressed={t.topic === topic}
             onClick={() => chooseTopic(t.topic === topic ? undefined : t.topic)}>
@@ -159,29 +164,29 @@ function Workspace({ teamId }: { teamId: string }) {
           </button>
         ))}
       </section>, topicSlot)}
-    <div className="sp-heading"><h1>记忆空间</h1>{data && <span className="sp-count">{count}</span>}
-      <button className="sp-icon" title="刷新" aria-label="刷新记忆空间" onClick={reload}><RotateCw /></button>
-      <button className="sp-primary" onClick={() => setCreating(true)}><Plus />新建记忆</button>
+    <div className="sp-heading"><h1>{tr("记忆空间", "Memory Space")}</h1>{data && <span className="sp-count">{count}</span>}
+      <button className="sp-icon" title={tr("刷新", "Refresh")} aria-label={tr("刷新记忆空间", "Refresh Memory Space")} onClick={reload}><RotateCw /></button>
+      <button className="sp-primary" onClick={() => setCreating(true)}><Plus />{tr("新建记忆", "New Memory")}</button>
     </div>
     <Tabs value={view} onValueChange={(v) => selectView(v as SpaceView)}>
       <div className="sp-filters">
-        <TabsList aria-label="记忆视图">{views.map(([key, text, Icon]) =>
+        <TabsList aria-label={tr("记忆视图", "Memory views")}>{getViews().map(([key, text, Icon]) =>
           <TabsTrigger value={key} key={key}><Icon />{text}</TabsTrigger>)}
         </TabsList>
         <div className="sp-controls">
-          <label><Search /><input type="search" value={input} maxLength={200} placeholder="筛选知识" aria-label="筛选知识" onChange={(e) => setInput(e.target.value)} /></label>
-          <select aria-label="知识主题" value={topic === undefined ? "" : `t:${topic}`} onChange={(e) => chooseTopic(e.target.value ? e.target.value.slice(2) : undefined)}>
-            <option value="">全部主题</option>
+          <label><Search /><input type="search" value={input} maxLength={200} placeholder={tr("筛选知识", "Filter knowledge")} aria-label={tr("筛选知识", "Filter knowledge")} onChange={(e) => setInput(e.target.value)} /></label>
+          <select aria-label={tr("知识主题", "Topic")} value={topic === undefined ? "" : `t:${topic}`} onChange={(e) => chooseTopic(e.target.value ? e.target.value.slice(2) : undefined)}>
+            <option value="">{tr("全部主题", "All Topics")}</option>
             {topic !== undefined && !topics.some((t) => t.topic === topic) && <option value={`t:${topic}`}>{topicName(topic)}</option>}
             {topics.map((t) => <option key={t.topic} value={`t:${t.topic}`}>{topicName(t.topic)} · {t.count}</option>)}
           </select>
-          <select aria-label="知识类型" value={type ?? ""} onChange={(e) => filter({ type: e.target.value || undefined })}>
-            <option value="">全部类型</option>{TYPES.map((t) => <option key={t} value={t}>{assetTypeLabel(t)}</option>)}
+          <select aria-label={tr("知识类型", "Type")} value={type ?? ""} onChange={(e) => filter({ type: e.target.value || undefined })}>
+            <option value="">{tr("全部类型", "All Types")}</option>{TYPES.map((t) => <option key={t} value={t}>{assetTypeLabel(t)}</option>)}
           </select>
-          <select aria-label="可见范围" value={visibility ?? ""} onChange={(e) => filter({ scope: e.target.value || undefined })}>
-            <option value="">全部范围</option>{VISIBILITIES.map((v) => <option key={v} value={v}>{visibilityLabel(v)}</option>)}
+          <select aria-label={tr("可见范围", "Visibility")} value={visibility ?? ""} onChange={(e) => filter({ scope: e.target.value || undefined })}>
+            <option value="">{tr("全部范围", "All Scopes")}</option>{VISIBILITIES.map((v) => <option key={v} value={v}>{visibilityLabel(v)}</option>)}
           </select>
-          {filtered && <button className="sp-link" onClick={reset}>清除</button>}
+          {filtered && <button className="sp-link" onClick={reset}>{tr("清除", "Clear")}</button>}
         </div>
       </div>
       <TabsContent value={view}>
@@ -202,7 +207,7 @@ function Workspace({ teamId }: { teamId: string }) {
           </aside>
         </div>
         {view === "map" && data && rows.length > 0 && <section className="sp-card sp-recent">
-          <header><h2>最近更新</h2><button className="sp-link" onClick={() => selectView("list")}>查看列表 <ArrowRight /></button></header>
+          <header><h2>{tr("最近更新", "Recently Updated")}</h2><button className="sp-link" onClick={() => selectView("list")}>{tr("查看列表", "View List")} <ArrowRight /></button></header>
           <KnowledgeRows {...rowProps} items={rows.slice(0, 5)} />
         </section>}
       </TabsContent>

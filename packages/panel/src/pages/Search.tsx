@@ -9,6 +9,7 @@ import {
 import { ASSET_TYPES, assetTypeLabel, formatTime, hostLabel } from "../lib/format.js";
 import { findMembership, roleLabel, type Membership } from "../lib/roles.js";
 import { prepareSearch, QUERY_LENGTH, SEARCH_LIMIT, teamHits, type SearchFields, type TeamSearch } from "../lib/search.js";
+import { localizedRecord, tr } from "../lib/i18n.js";
 import "./search.css";
 
 export function SearchPage() {
@@ -20,17 +21,17 @@ export function SearchPage() {
   return (
     <section className="ck-lookup" aria-labelledby="lookup-title">
       <header>
-        <h1 id="lookup-title" className="ck-page-title">知识检索</h1>
+        <h1 id="lookup-title" className="ck-page-title">{tr("知识检索", "Search & Ask")}</h1>
         <div className="ck-lookup-identity">
-          <span><UserMark name={user.display_name || user.name} />检索身份 <strong>{user.display_name || user.name}</strong></span>
-          <span><ViewOrganizationIcon />{team?.title || currentTeam || "未选择团队"} · {roleLabel(member?.role)}</span>
+          <span><UserMark name={user.display_name || user.name} />{tr("检索身份", "Identity")} <strong>{user.display_name || user.name}</strong></span>
+          <span><ViewOrganizationIcon />{team?.title || currentTeam || tr("未选择团队", "No team selected")} · {roleLabel(member?.role)}</span>
         </div>
       </header>
       {member ? (
         <SearchWorkspace key={`${user.id}:${member.team_id}`} member={member} />
       ) : (
-        <EmptyState title="请先选择已加入的团队" hint="使用顶部团队菜单切换，或联系管理员加入团队。"
-          action={<a href={buildPath({ name: "teams" })}>查看团队</a>} />
+        <EmptyState title={tr("请先选择已加入的团队", "Select a joined team first")} hint={tr("使用顶部团队菜单切换，或联系管理员加入团队。", "Switch teams from the top bar or ask an admin to invite you.")}
+          action={<a href={buildPath({ name: "teams" })}>{tr("查看团队", "View Teams")}</a>} />
       )}
     </section>
   );
@@ -75,7 +76,7 @@ function SearchWorkspace({ member }: { member: Membership }) {
   async function runAsk() {
     const q = fields.query.trim();
     if (!q) {
-      setError("请先输入要向记忆库提问的问题或关键词。");
+      setError(tr("请先输入要向记忆库提问的问题或关键词。", "Please enter a question or keywords first."));
       return;
     }
     const prepared = prepareSearch(member.team_id, fields);
@@ -97,7 +98,7 @@ function SearchWorkspace({ member }: { member: Membership }) {
       });
       setAskRes(res);
     } catch (err) {
-      setAskError(err instanceof Error ? err.message : "AI 问答失败");
+      setAskError(err instanceof Error ? err.message : tr("AI 问答失败", "AI synthesis failed"));
     } finally {
       setAskBusy(false);
     }
@@ -105,7 +106,7 @@ function SearchWorkspace({ member }: { member: Membership }) {
 
   return (
     <>
-      <form role="search" aria-label="知识检索" className="ck-lookup-panel ck-lookup-form" autoComplete="off"
+      <form role="search" aria-label={tr("知识检索", "Knowledge search")} className="ck-lookup-panel ck-lookup-form" autoComplete="off"
         onSubmit={(event) => {
           event.preventDefault();
           const result = prepareSearch(member.team_id, fields);
@@ -115,7 +116,7 @@ function SearchWorkspace({ member }: { member: Membership }) {
         <div className="ck-lookup-fields">
           <label className="ck-lookup-input">
             <SearchIcon aria-hidden="true" />
-            <input type="search" aria-label="检索关键词" placeholder="搜索标题、摘要、标签或正文"
+            <input type="search" aria-label={tr("检索关键词", "Search keywords")} placeholder={tr("搜索标题、摘要、标签或正文", "Search title, summary, tags, or body")}
               ref={input} autoFocus value={fields.query} maxLength={QUERY_LENGTH} enterKeyHint="search"
               onChange={(event) => change({ query: event.target.value })}
               onKeyDown={(event) => {
@@ -124,35 +125,35 @@ function SearchWorkspace({ member }: { member: Membership }) {
                 if (first) { event.preventDefault(); first.focus(); }
               }} />
           </label>
-          <select aria-label="知识类型" value={fields.type}
+          <select aria-label={tr("知识类型", "Asset type")} value={fields.type}
             onChange={(event) => change({ type: event.target.value as AssetType | "" })}>
-            <option value="">全部类型</option>
+            <option value="">{tr("全部类型", "All Types")}</option>
             {ASSET_TYPES.map((type) => <option key={type} value={type}>{assetTypeLabel(type)}</option>)}
           </select>
-          <input aria-label="标签" placeholder="标签，用逗号分隔" value={fields.tags}
+          <input aria-label={tr("标签", "Tags")} placeholder={tr("标签，用逗号分隔", "Tags, comma-separated")} value={fields.tags}
             onChange={(event) => change({ tags: event.target.value })} />
-          <button type="submit" className="ck-lookup-submit">检索</button>
+          <button type="submit" className="ck-lookup-submit">{tr("检索", "Search")}</button>
           <button type="button" className="ck-lookup-ask" disabled={askBusy} onClick={() => void runAsk()}>
             <Sparkles size={14} aria-hidden="true" />
-            {askBusy ? "思考中…" : "AI 问答"}
+            {askBusy ? tr("思考中…", "Thinking…") : tr("AI 问答", "Ask AI")}
           </button>
-          <button type="button" className="ck-lookup-reset" onClick={() => { change(initial); input.current?.focus(); }}>重置</button>
+          <button type="button" className="ck-lookup-reset" onClick={() => { change(initial); input.current?.focus(); }}>{tr("重置", "Reset")}</button>
         </div>
         {error && <p role="alert">{error}</p>}
-        <p>只检索当前账号在此团队可读的知识。「AI 问答」会结合混合语义检索与 1-hop 知识图谱关联生成带出处的综合回答。</p>
+        <p>{tr("只检索当前账号在此团队可读的知识。「AI 问答」会结合混合语义检索与 1-hop 知识图谱关联生成带出处的综合回答。", "Searches only assets readable by your account in this team. 'Ask AI' synthesizes cited answers over hybrid recall + 1-hop graph neighbors.")}</p>
       </form>
       {(askBusy || askError || askRes) && (
-        <section className="ck-lookup-panel ck-ask-card" aria-label="AI 记忆综合回答">
+        <section className="ck-lookup-panel ck-ask-card" aria-label={tr("AI 记忆综合回答", "AI Grounded Answer")}>
           <header className="ck-ask-head">
-            <h2><Sparkles size={15} aria-hidden="true" />AI 记忆综合回答</h2>
+            <h2><Sparkles size={15} aria-hidden="true" />{tr("AI 记忆综合回答", "AI Grounded Answer")}</h2>
             {askRes && (
               <span className="ck-lookup-score">
-                {askRes.mode === "llm" ? `LLM · ${askRes.model}` : "抽取式溯源汇总"} · 引用 {askRes.citations.length} 条
-                {askRes.related_links.length > 0 ? ` · 扩展 ${askRes.related_links.length} 条图谱关联` : ""}
+                {askRes.mode === "llm" ? `LLM · ${askRes.model}` : tr("抽取式溯源汇总", "Extractive Summary")} · {tr(`引用 ${askRes.citations.length} 条`, `${askRes.citations.length} citation(s)`)}
+                {askRes.related_links.length > 0 ? tr(` · 扩展 ${askRes.related_links.length} 条图谱关联`, ` · ${askRes.related_links.length} graph edge(s)`) : ""}
               </span>
             )}
           </header>
-          {askBusy && <LoadingState text="正在检索记忆库与知识图谱并综合回答…" />}
+          {askBusy && <LoadingState text={tr("正在检索记忆库与知识图谱并综合回答…", "Retrieving memories & graph context to synthesize answer…")} />}
           {askError && <p role="alert" style={{ color: "var(--ck-danger)", margin: 0 }}>{askError}</p>}
           {askRes && (
             <>
@@ -170,30 +171,30 @@ function SearchWorkspace({ member }: { member: Membership }) {
                           <b>[{c.index}]</b> {c.title}
                         </a>
                         {c.superseded_by && (
-                          <span className="ck-cite-warn" title={`已被《${c.superseded_by.title}》替代`}>已有新版</span>
+                          <span className="ck-cite-warn" title={tr(`已被《${c.superseded_by.title}》替代`, `Superseded by "${c.superseded_by.title}"`)}>{tr("已有新版", "Superseded")}</span>
                         )}
                         {c.contradicts_count ? (
-                          <span className="ck-cite-warn" title={`存在 ${c.contradicts_count} 条冲突关联`}>存在冲突</span>
+                          <span className="ck-cite-warn" title={tr(`存在 ${c.contradicts_count} 条冲突关联`, `${c.contradicts_count} contradiction edge(s)`)}>{tr("存在冲突", "Conflict")}</span>
                         ) : null}
                         <button
                           type="button"
                           className="ck-cite-fb"
                           data-active={fb === "helpful"}
                           disabled={fb === "busy"}
-                          title="标记此记忆有用（提升自进化权重）"
+                          title={tr("标记此记忆有用（提升自进化权重）", "Mark helpful (boost salience)")}
                           onClick={() => void sendCiteFeedback(c.asset_id, "helpful")}
                         >
-                          {fb === "helpful" ? "已赞" : "有用"}
+                          {fb === "helpful" ? tr("已赞", "Upvoted") : tr("有用", "Helpful")}
                         </button>
                         <button
                           type="button"
                           className="ck-cite-fb"
                           data-active={fb === "outdated"}
                           disabled={fb === "busy"}
-                          title="标记此记忆已过时（降低权重）"
+                          title={tr("标记此记忆已过时（降低权重）", "Mark outdated (lower salience)")}
                           onClick={() => void sendCiteFeedback(c.asset_id, "outdated")}
                         >
-                          {fb === "outdated" ? "已标过时" : "过时"}
+                          {fb === "outdated" ? tr("已标过时", "Flagged") : tr("过时", "Outdated")}
                         </button>
                       </div>
                     );
@@ -216,7 +217,7 @@ function SearchWorkspace({ member }: { member: Membership }) {
         else (links[index - 1] ?? input.current)?.focus();
       }}>
         {request ? <Results request={request} team={member.team} /> : (
-          <EmptyState title="输入关键词，按回车检索" hint="多个关键词用空格分隔，最多 8 个。所有关键词和标签都需要匹配。" />
+          <EmptyState title={tr("输入关键词，按回车检索", "Enter keywords and press Enter")} hint={tr("多个关键词用空格分隔，最多 8 个。所有关键词和标签都需要匹配。", "Separate up to 8 keywords with spaces, or click 'Ask AI' for natural-language RAG answers.")} />
         )}
       </div>
     </>
@@ -229,17 +230,17 @@ function Results({ request, team }: { request: TeamSearch; team: string }) {
     const { hits } = await call("asset/search", request, { signal });
     return teamHits(request.team_id, hits);
   }, [request]);
-  if (state.loading) return <LoadingState text="检索中…" />;
+  if (state.loading) return <LoadingState text={tr("检索中…", "Searching…")} />;
   if (state.error) return <ErrorBlock error={state.error} onRetry={state.reload} />;
   const hits = state.data ?? [];
   if (!hits.length) {
-    return <div role="status"><EmptyState title="未找到匹配的知识" hint="试试更短的关键词，或减少类型和标签限制。已过期和已归档的知识不参与检索。" /></div>;
+    return <div role="status"><EmptyState title={tr("未找到匹配的知识", "No matching assets found")} hint={tr("试试更短的关键词，或减少类型和标签限制。已过期和已归档的知识不参与检索。", "Try shorter keywords or fewer tag filters. Expired and archived assets are excluded.")} /></div>;
   }
   return (
     <>
       <div className="ck-lookup-heading">
-        <h2 role="status">返回 {hits.length} 条结果</h2>
-        <span>按检索评分排序 · 最多 {SEARCH_LIMIT} 条</span>
+        <h2 role="status">{tr(`返回 ${hits.length} 条结果`, `${hits.length} result(s)`)}</h2>
+        <span>{tr(`按检索评分排序 · 最多 ${SEARCH_LIMIT} 条`, `Ranked by hybrid score · up to ${SEARCH_LIMIT}`)}</span>
       </div>
       <ol className="ck-lookup-list">
         {hits.map((hit) => <ResultRow key={hit.asset_id} hit={hit} team={team} />)}
@@ -258,27 +259,27 @@ function ResultRow({ hit, team }: { hit: AssetHit; team: string }) {
           <a className="ck-lookup-link" href={buildPath({ name: "assets", query: { team, id: hit.asset_id } })}>
             {hit.title}<ChevronRightIcon aria-hidden="true" />
           </a>
-          <span className="ck-lookup-score">评分 {hit.score}</span>
+          <span className="ck-lookup-score">{tr("评分", "Score")} {hit.score}</span>
         </div>
-        <p className="ck-lookup-snippet">{hit.snippet || hit.summary || "暂无片段"}</p>
+        <p className="ck-lookup-snippet">{hit.snippet || hit.summary || tr("暂无片段", "No snippet")}</p>
         <div className="ck-lookup-meta">
           <span>{assetTypeLabel(hit.type)} · v{hit.version}</span>
           <VisibilityTag visibility={hit.visibility} />
           {hit.deprecated && <AssetStatusTag status="deprecated" />}
           {hit.superseded_by && (
-            <span className="ck-cite-warn" title={`已被更新记忆《${hit.superseded_by.title}》替代`}>
-              已被《{hit.superseded_by.title}》替代
+            <span className="ck-cite-warn" title={tr(`已被更新记忆《${hit.superseded_by.title}》替代`, `Superseded by "${hit.superseded_by.title}"`)}>
+              {tr(`已被《${hit.superseded_by.title}》替代`, `Superseded by "${hit.superseded_by.title}"`)}
             </span>
           )}
           {hit.contradicts_count ? (
-            <span className="ck-cite-warn" title="知识图谱中存在冲突边，请核对内容">
-              存在 {hit.contradicts_count} 条冲突关联
+            <span className="ck-cite-warn" title={tr("知识图谱中存在冲突边，请核对内容", "Contradicting graph edge detected; please verify")}>
+              {tr(`存在 ${hit.contradicts_count} 条冲突关联`, `${hit.contradicts_count} conflict edge(s)`)}
             </span>
           ) : null}
-          <span>所有者 {hit.owner.name}</span>
-          <span>更新于 {formatTime(hit.updated_at)}</span>
+          <span>{tr("所有者", "Owner")} {hit.owner.name}</span>
+          <span>{tr("更新于", "Updated")} {formatTime(hit.updated_at)}</span>
           <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? "收起来源" : "查看来源"}
+            {expanded ? tr("收起来源", "Hide provenance") : tr("查看来源", "Provenance")}
           </button>
         </div>
         {expanded && <Provenance hit={hit} />}
@@ -287,7 +288,10 @@ function ResultRow({ hit, team }: { hit: AssetHit; team: string }) {
   );
 }
 
-const origins: Record<AssetOrigin, string> = { tool: "工具写入", panel: "面板创建", import: "导入", capture: "会话采集" };
+const origins: Record<AssetOrigin, string> = localizedRecord(
+  { tool: "工具写入", panel: "面板创建", import: "导入", capture: "会话采集" },
+  { tool: "MCP Tool", panel: "Web Console", import: "CLI Import", capture: "Session Capture" },
+);
 
 // 搜索响应不含来源。展开时才读取命中版本，来源属于资产，署名属于版本。
 function Provenance({ hit }: { hit: AssetHit }) {
@@ -297,17 +301,17 @@ function Provenance({ hit }: { hit: AssetHit }) {
     if (asset.team_id !== hit.team_id || asset.id !== hit.asset_id || version.version !== hit.version) return null;
     return { source: asset.source, author: version.author_user_id, current: asset.current_version };
   }, [hit]);
-  if (state.loading) return <LoadingState text="读取来源…" />;
+  if (state.loading) return <LoadingState text={tr("读取来源…", "Loading provenance…")} />;
   if (state.error) return <ErrorBlock error={state.error} onRetry={state.reload} />;
-  if (!state.data) return <p role="alert">无法核对来源，请重新检索。</p>;
+  if (!state.data) return <p role="alert">{tr("无法核对来源，请重新检索。", "Unable to verify provenance; please search again.")}</p>;
   const { source, author, current } = state.data;
   return (
     <div className="ck-lookup-source">
-      <span>资产来源 {origins[source.origin] || source.origin}</span>
-      {source.host && <span>宿主 {hostLabel(source.host)}</span>}
+      <span>{tr("资产来源", "Origin")}: {origins[source.origin] || source.origin}</span>
+      {source.host && <span>{tr("宿主", "Host")}: {hostLabel(source.host)}</span>}
       {source.agent_id && <span>Agent {source.agent_id}</span>}
-      <span>v{hit.version} 作者 {author === hit.owner.id ? hit.owner.name : author}</span>
-      {current !== hit.version && <strong>当前版本已变更为 v{current}，请重新检索。</strong>}
+      <span>v{hit.version} {tr("作者", "Author")}: {author === hit.owner.id ? hit.owner.name : author}</span>
+      {current !== hit.version && <strong>{tr(`当前版本已变更为 v${current}，请重新检索。`, `Current version is now v${current}; please search again.`)}</strong>}
     </div>
   );
 }

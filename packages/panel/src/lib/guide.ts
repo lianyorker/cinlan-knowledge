@@ -4,6 +4,8 @@
  * 片段内容与 agents/<host>/templates/ 同源，不改写、不手抄。
  */
 
+import { localizedRecord, tr } from "./i18n.js";
+
 export interface TemplateFile {
   file: string;
   content: string;
@@ -65,11 +67,10 @@ const ROSTER: { host: string; title: string; phase: "P1" | "P2"; group: GuideGro
   { host: "windsurf", title: "Windsurf (Cascade)", phase: "P2", group: "ready" },
 ];
 
-export const GROUP_LABEL: Record<GuideGroup, string> = {
-  ready: "已适配",
-  building: "P2 在做",
-  research: "P2 调研",
-};
+export const GROUP_LABEL: Record<GuideGroup, string> = localizedRecord(
+  { ready: "已适配", building: "P2 在做", research: "P2 调研" },
+  { ready: "Supported", building: "In Progress", research: "Research" },
+);
 
 /** 宿主配置里要写 `ck` 的绝对路径；页面只给可读占位符，真实路径由 `ck setup` 填。 */
 export const CK_ENTRY = "<ck 安装路径>/lib/bin.js";
@@ -77,7 +78,7 @@ export const CK_ENTRY = "<ck 安装路径>/lib/bin.js";
 export function fillPlaceholders(text: string, ctx: GuideContext): string {
   return text
     .replaceAll("{{HUB_URL}}", ctx.hubUrl)
-    .replaceAll("{{CK_ENTRY}}", CK_ENTRY)
+    .replaceAll("{{CK_ENTRY}}", tr(CK_ENTRY, "<ck-install-path>/lib/bin.js"))
     .replaceAll("{{AGENT}}", `${ctx.team}/${ctx.agentName}`);
 }
 
@@ -149,11 +150,11 @@ function snippetOf(host: HostBundle["hosts"][number], tpl: TemplateFile, ctx: Gu
 export function genericSnippet(ctx: GuideContext): Snippet {
   return {
     file: "mcp.json",
-    target: "宿主的 MCP 配置",
+    target: tr("宿主的 MCP 配置", "Host MCP configuration"),
     language: "json",
     comment: [
-      "直接连接远端 /mcp 时，无需在本机安装 ck。",
-      "请核对客户端的密钥存储方式。远端要求 Origin 与 Hub 同源或已放行。",
+      tr("直接连接远端 /mcp 时，无需在本机安装 ck。", "Connect straight to remote /mcp without installing ck locally."),
+      tr("请核对客户端的密钥存储方式。远端要求 Origin 与 Hub 同源或已放行。", "Verify how your client stores credentials. Remote requests require an allowed Origin."),
     ].join("\n"),
     content: JSON.stringify(
       {
@@ -177,9 +178,9 @@ export function genericSnippet(ctx: GuideContext): Snippet {
 }
 
 function deliveryLabel(decl: HostDeclaration): string {
-  if (decl.instructions === "full") return "完整上下文和 MCP 工具";
-  if (decl.instructions === "brief") return "简短说明和 MCP 工具";
-  return "按需调用 MCP 工具";
+  if (decl.instructions === "full") return tr("完整上下文和 MCP 工具", "Full context & MCP tools");
+  if (decl.instructions === "brief") return tr("简短说明和 MCP 工具", "Brief instructions & MCP tools");
+  return tr("按需调用 MCP 工具", "On-demand MCP tools");
 }
 
 /**
@@ -201,8 +202,8 @@ export function buildGuide(bundle: HostBundle, ctx: GuideContext): GuideCard[] {
         snippets: [],
         notes:
           entry.group === "building"
-            ? ["适配在做：三件套落地前先按 hosts.md 手写片段，暂不提供复制。"]
-            : ["P2 调研中：只记录结论，不提供片段。"],
+            ? [tr("适配在做：三件套落地前先按 hosts.md 手写片段，暂不提供复制。", "Adapter in progress: refer to hosts.md for manual setup.")]
+            : [tr("P2 调研中：只记录结论，不提供片段。", "Under evaluation: findings only, no snippet yet.")],
       };
     }
     return {
@@ -213,20 +214,20 @@ export function buildGuide(bundle: HostBundle, ctx: GuideContext): GuideCard[] {
       setupCommand: `ck setup --host ${entry.host} --agent ${ctx.team}/${ctx.agentName}`,
       snippets: host.templates.map((tpl) => snippetOf(host, tpl, ctx)),
       notes: [
-        `接入方式：${deliveryLabel(host.declaration)}`,
-        `技能目录：${host.declaration.skill_dir}`,
+        tr(`接入方式：${deliveryLabel(host.declaration)}`, `Delivery: ${deliveryLabel(host.declaration)}`),
+        tr(`技能目录：${host.declaration.skill_dir}`, `Skill directory: ${host.declaration.skill_dir}`),
       ],
     };
   });
 
   const generic: GuideCard = {
     host: "generic",
-    title: "通用 MCP 宿主",
+    title: tr("通用 MCP 宿主", "Generic MCP Host"),
     phase: "P2",
     group: "ready",
     setupCommand: null,
     snippets: [genericSnippet(ctx)],
-    notes: ["远端配置会涉及密钥。优先使用本地 stdio 连接，不要把密钥提交到仓库。"],
+    notes: [tr("远端配置会涉及密钥。优先使用本地 stdio 连接，不要把密钥提交到仓库。", "Remote HTTP config contains your user key. Prefer local stdio MCP and never commit keys to git.")],
   };
   return [...cards, generic];
 }

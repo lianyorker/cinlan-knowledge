@@ -1,6 +1,7 @@
 import type { ActionReq, InjectionMode, ResolveItem, ResolveResult } from "@cinlan/knowledge-sdk";
 import { delivery } from "../workflow.js";
 import { formatNumber, skipReasonLabel } from "./format.js";
+import { localizedRecord, tr } from "./i18n.js";
 
 /** 配装表里正在编辑的一行；整表保存时一次性提交（`loadout/set`）。 */
 export interface DraftBinding {
@@ -25,12 +26,20 @@ export const BUDGET_PRESETS = {
 
 export type BudgetPreset = keyof typeof BUDGET_PRESETS;
 
-export const BUDGET_PRESET_LABEL: Record<BudgetPreset, string> = {
-  full: "instructions full（dsh 系）",
-  hook: "SessionStart hook（Claude Code）",
-  tool: "工具读档",
-  brief: "instructions brief",
-};
+export const BUDGET_PRESET_LABEL: Record<BudgetPreset, string> = localizedRecord(
+  {
+    full: "instructions full（dsh 系）",
+    hook: "SessionStart hook（Claude Code）",
+    tool: "工具读档",
+    brief: "instructions brief",
+  },
+  {
+    full: "instructions full (DSH / Harness)",
+    hook: "SessionStart hook (Claude Code)",
+    tool: "On-demand tool read",
+    brief: "instructions brief",
+  },
+);
 
 const STEP = 10;
 
@@ -103,7 +112,7 @@ export function toSetRequest(agentId: string, draft: DraftBinding[]): ActionReq<
 export type LoadoutResult = Pick<ResolveResult, "items" | "skipped" | "skills" | "chars" | "bytes">;
 
 export function deliveryLabel(item: ResolveItem) {
-  return item.downgraded ? "受限降级 · 仅目录" : delivery(item);
+  return item.downgraded ? tr("受限降级 · 仅目录", "Downgraded · Catalog only") : delivery(item);
 }
 
 interface Outcome {
@@ -117,16 +126,16 @@ function outcomes(result: LoadoutResult) {
   for (const item of result.items) {
     byId.set(item.asset_id, {
       title: item.title,
-      label: `${deliveryLabel(item)} · v${item.version} · ${formatNumber(item.chars)} 字符`,
+      label: `${deliveryLabel(item)} · v${item.version} · ${formatNumber(item.chars)} ${tr("字符", "chars")}`,
     });
   }
   for (const item of result.skipped) {
-    byId.set(item.asset_id, { label: `跳过 · ${skipReasonLabel(item.reason)}`, hidden: item.reason === "no_access" });
+    byId.set(item.asset_id, { label: `${tr("跳过", "Skipped")} · ${skipReasonLabel(item.reason)}`, hidden: item.reason === "no_access" });
   }
   // 物化清单独立于文本预算；即便摘要被跳过，技能版本仍可能变化。
   for (const skill of result.skills) {
     const outcome = byId.get(skill.asset_id);
-    if (outcome) outcome.label += ` · 待物化 v${skill.version}`;
+    if (outcome) outcome.label += ` · ${tr("待物化", "Materialize")} v${skill.version}`;
   }
   return byId;
 }
@@ -159,20 +168,20 @@ export function compareLoadouts(before: LoadoutSnapshot, after: LoadoutSnapshot)
     const a = oldBindings.get(id);
     const b = newBindings.get(id);
     const describe = (outcome: Outcome | undefined, row: DraftBinding | undefined) => {
-      if (!outcome) return "未绑定";
+      if (!outcome) return tr("未绑定", "Unbound");
       if (!row || !a || !b) return outcome.label;
       const fields: string[] = [];
-      if (moved.has(id)) fields.push(`优先级 ${row.priority}`);
-      if (a.pin_version !== b.pin_version) fields.push(row.pin_version === null ? "跟随最新" : `固定 v${row.pin_version}`);
+      if (moved.has(id)) fields.push(`${tr("优先级", "Priority")} ${row.priority}`);
+      if (a.pin_version !== b.pin_version) fields.push(row.pin_version === null ? tr("跟随最新", "Follow latest") : `${tr("固定", "Pinned")} v${row.pin_version}`);
       if (a.injection_mode !== b.injection_mode && old?.label === next?.label) {
-        fields.push(row.injection_mode === "inject" ? "注入" : "工具");
+        fields.push(row.injection_mode === "inject" ? tr("注入", "Inject") : tr("工具", "Catalog"));
       }
       return [...fields, outcome.label].join(" · ");
     };
     const from = describe(old, a);
     const to = describe(next, b);
     if (from === to) continue;
-    const title = old?.hidden || next?.hidden ? "不可读条目" : next?.title ?? old?.title;
+    const title = old?.hidden || next?.hidden ? tr("不可读条目", "Unreadable item") : next?.title ?? old?.title;
     changes.push({ asset_id: id, title, before: from, after: to });
   }
   const skipped = new Set(before.result.skipped.map((entry) => entry.asset_id));
