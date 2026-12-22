@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import type { WebhookEvent } from "@cinlan/knowledge-sdk";
 import type { RateLimit } from "./ratelimit.js";
 
 /** install.md §1 的配置形状。校验失败一次性列出全部问题，不猜默认值。 */
@@ -47,6 +48,19 @@ export interface CognitiveConfig {
   llm?: CognitiveLlmConfig;
 }
 
+export const WEBHOOK_EVENTS: readonly WebhookEvent[] = ["review.pending", "evolution.reflect", "system.error"] as const;
+
+export interface WebhookConfig {
+  /** 是否开启异步事件推送；缺省在存在 url 时视为 true。 */
+  enabled?: boolean;
+  url: string;
+  events: WebhookEvent[];
+  /** HMAC-SHA256 签名密钥来源（环境变量或 0600 文件，永不落明文到 JSON）。 */
+  secretEnv?: string;
+  secretFile?: string;
+  timeoutMs?: number;
+}
+
 export interface HubConfig {
   dataDir: string;
   listen: { host: string; port: number; allowedOrigins: string[] };
@@ -66,6 +80,8 @@ export interface HubConfig {
   evolution?: EvolutionConfig;
   /** M3：认知睡眠整理（自动归类标签 + Auto-Reflect 心智模型巩固）。 */
   cognitive?: CognitiveConfig;
+  /** 异步事件通知 Webhook（审批提醒 / 心智模型蒸馏完成 / 后台调度异常）。 */
+  webhook?: WebhookConfig;
 }
 
 export interface ConfigLoadResult {
@@ -350,6 +366,56 @@ export function loadConfig(file: string): ConfigLoadResult {
     }
   }
 
+  let webhook: WebhookConfig | undefined;
+  if (src.webhook !== undefined) {
+    const given = src.webhook as Record<string, unknown> | null;
+    if (given === null || typeof given !== "object" || Array.isArray(given)) {
+      problems.push("webhook: object { enabled?, url, events, secretEnv?, secretFile?, timeoutMs? }");
+    } else {
+      let enabled: boolean | undefined;
+      if (given.enabled !== undefined) {
+        if (typeof given.enabled !== "boolean") problems.push("webhook.enabled: boolean");
+        else enabled = given.enabled;
+      }
+      const url = parseOptionalNonEmptyString(given, "url", "webhook", problems);
+      if (url && !/^https?:\/\//i.test(url)) {
+        problems.push("webhook.url: must start with http:// or https://");
+      }
+      if (enabled !== false && !url) {
+        problems.push("webhook.url: required non-empty http(s) URL");
+      }
+      const eventsRaw = given.events;
+      let events: WebhookEvent[] = [];
+      if (eventsRaw !== undefined) {
+        if (!Array.isArray(eventsRaw) || eventsRaw.some((e) => typeof e !== "string" || !WEBHOOK_EVENTS.includes(e as WebhookEvent))) {
+          problems.push(`webhook.events: array of ${WEBHOOK_EVENTS.join(" | ")}`);
+        } else {
+          events = [...new Set(eventsRaw as WebhookEvent[])];
+        }
+      } else {
+        events = [...WEBHOOK_EVENTS];
+      }
+      const secretEnv = parseOptionalNonEmptyString(given, "secretEnv", "webhook", problems);
+      const secretFile = parseOptionalNonEmptyString(given, "secretFile", "webhook", problems);
+      let timeoutMs: number | undefined;
+      if (given.timeoutMs !== undefined) {
+        if (typeof given.timeoutMs !== "number" || !Number.isInteger(given.timeoutMs) || given.timeoutMs < 500 || given.timeoutMs > 30_000) {
+          problems.push("webhook.timeoutMs: integer 500..30000");
+        } else timeoutMs = given.timeoutMs;
+      }
+      if (url) {
+        webhook = {
+          ...(enabled !== undefined ? { enabled } : {}),
+          url,
+          events,
+          ...(secretEnv ? { secretEnv } : {}),
+          ...(secretFile ? { secretFile } : {}),
+          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        };
+      }
+    }
+  }
+
   if (problems.length > 0) return { config: null, problems };
 
   return {
@@ -362,6 +428,7 @@ export function loadConfig(file: string): ConfigLoadResult {
       ...(backup ? { backup } : {}),
       ...(evolution ? { evolution } : {}),
       ...(cognitive ? { cognitive } : {}),
+      ...(webhook ? { webhook } : {}),
     },
     problems: [],
   };

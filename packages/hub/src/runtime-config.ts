@@ -1,10 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ActionReq, ActionRes, AssetType, AuditRecord, MemoryLayer, Visibility } from "@cinlan/knowledge-sdk";
+import type { ActionReq, ActionRes, AssetType, AuditRecord, MemoryLayer, Visibility, WebhookEvent } from "@cinlan/knowledge-sdk";
 import * as core from "@cinlan/knowledge-core";
 import type { Db } from "@cinlan/knowledge-core";
-import type { CognitiveConfig, EmbeddingConfig, EvolutionConfig, HubConfig } from "./config.js";
+import { WEBHOOK_EVENTS, type CognitiveConfig, type EmbeddingConfig, type EvolutionConfig, type HubConfig, type WebhookConfig } from "./config.js";
 import { backfillEmbeddings, computeLocalEmbedding, embedText, LOCAL_EMBED_MODEL, resolveSecret } from "./cognitive.js";
+import { deliverWebhook, resolveWebhookSecret } from "./notify.js";
 
 /**
  * 认知与自进化控制面（SA 专属热配置 + 运行时状态总览 + 端点连通测试）。
@@ -18,6 +19,7 @@ import { backfillEmbeddings, computeLocalEmbedding, embedText, LOCAL_EMBED_MODEL
 const RUNTIME_FILE = "cognitive.runtime.json";
 const LLM_KEY_FILE = "cognitive.key";
 const EMBED_KEY_FILE = "embedding.key";
+const WEBHOOK_KEY_FILE = "webhook.key";
 
 type StatusConfigView = ActionRes<"cognitive/status">["config"];
 type StatusRes = ActionRes<"cognitive/status">;
@@ -29,14 +31,17 @@ interface RuntimeOverrideFile {
   evolution?: EvolutionConfig;
   embedding?: EmbeddingConfig | null;
   cognitive?: CognitiveConfig;
+  webhook?: WebhookConfig | null;
 }
 
 function runtimePath(dataDir: string): string {
   return join(dataDir, RUNTIME_FILE);
 }
 
-function keyPath(dataDir: string, kind: "llm" | "embedding"): string {
-  return join(dataDir, kind === "llm" ? LLM_KEY_FILE : EMBED_KEY_FILE);
+function keyPath(dataDir: string, kind: "llm" | "embedding" | "webhook"): string {
+  if (kind === "llm") return join(dataDir, LLM_KEY_FILE);
+  if (kind === "embedding") return join(dataDir, EMBED_KEY_FILE);
+  return join(dataDir, WEBHOOK_KEY_FILE);
 }
 
 function maskKey(secret: string | undefined, viaEnv?: string): { has: boolean; hint: string | null } {
@@ -69,6 +74,8 @@ export function loadRuntimeOverride(config: HubConfig): boolean {
     if (raw.embedding === null) delete config.embedding;
     else if (raw.embedding !== undefined) config.embedding = raw.embedding;
     if (raw.cognitive !== undefined) config.cognitive = raw.cognitive;
+    if (raw.webhook === null) delete config.webhook;
+    else if (raw.webhook !== undefined) config.webhook = raw.webhook;
     return true;
   } catch (err) {
     process.stderr.write(
@@ -83,10 +90,13 @@ export function sanitizedConfigView(config: HubConfig): StatusConfigView {
   const evo = config.evolution;
   const emb = config.embedding;
   const cog = config.cognitive;
+  const wh = config.webhook;
   const embSecret = emb ? resolveSecret(emb) : undefined;
   const llmSecret = cog?.llm ? resolveSecret(cog.llm) : undefined;
+  const whSecret = wh ? resolveWebhookSecret(wh) : undefined;
   const embMask = maskKey(embSecret, emb?.apiKeyEnv);
   const llmMask = maskKey(llmSecret, cog?.llm?.apiKeyEnv);
+  const whMask = maskKey(whSecret, wh?.secretEnv);
 
   return {
     source: existsSync(runtimePath(config.dataDir)) ? "runtime_override" : "file",
@@ -123,6 +133,14 @@ export function sanitizedConfigView(config: HubConfig): StatusConfigView {
         has_api_key: llmMask.has,
         api_key_hint: llmMask.hint,
       },
+    },
+    webhook: {
+      enabled: wh !== undefined && wh.enabled !== false && Boolean(wh.url),
+      url: wh?.url ?? "",
+      events: wh?.events ? [...wh.events] : [...WEBHOOK_EVENTS],
+      timeout_ms: wh?.timeoutMs ?? 5000,
+      has_secret: whMask.has,
+      secret_hint: whMask.hint,
     },
   };
 }
@@ -317,12 +335,64 @@ export function applyRuntimeConfig(
     detail["cognitive"] = { every, auto_tag: autoTag, auto_reflect: autoReflect, llm_model: llm?.model ?? null };
   }
 
+  if (body.webhook !== undefined) {
+    const prev = config.webhook;
+    const g = body.webhook;
+    const enabled = g.enabled !== undefined ? Boolean(g.enabled) : (prev?.enabled ?? true);
+    const url = g.url !== undefined ? g.url.trim() : (prev?.url ?? "");
+    const timeoutMs =
+      g.timeout_ms !== undefined ? validateInt(g.timeout_ms, "webhook.timeout_ms", 500, 30000) : (prev?.timeoutMs ?? 5000);
+    let events: WebhookEvent[] = prev?.events ? [...prev.events] : [...WEBHOOK_EVENTS];
+    if (g.events !== undefined) {
+      if (!Array.isArray(g.events) || g.events.some((e) => typeof e !== "string" || !WEBHOOK_EVENTS.includes(e as WebhookEvent))) {
+        throw core.invalid("invalid argument", [`webhook.events must be subset of ${WEBHOOK_EVENTS.join(" | ")}`]);
+      }
+      events = [...new Set(g.events as WebhookEvent[])];
+    }
+    if (url && !/^https?:\/\//i.test(url)) {
+      throw core.invalid("invalid argument", ["webhook.url must start with http:// or https://"]);
+    }
+    if (enabled && !url) {
+      throw core.invalid("invalid argument", ["webhook.url is required when webhook is enabled"]);
+    }
+    const kfile = keyPath(config.dataDir, "webhook");
+    let secretFile = prev?.secretFile ?? (existsSync(kfile) ? kfile : undefined);
+    if (g.clear_signing_secret === true) {
+      rmSync(kfile, { force: true });
+      secretFile = undefined;
+    } else if (typeof g.signing_secret === "string" && g.signing_secret.trim() !== "") {
+      writeSecretFile(kfile, g.signing_secret);
+      secretFile = kfile;
+    }
+    if (!url && !enabled) {
+      delete config.webhook;
+      detail["webhook"] = { enabled: false, url_host: null, events: [], has_hmac_key: false };
+    } else {
+      config.webhook = {
+        enabled,
+        url,
+        events,
+        ...(prev?.secretEnv ? { secretEnv: prev.secretEnv } : {}),
+        ...(secretFile ? { secretFile } : {}),
+        timeoutMs,
+      };
+      let urlHost: string | null = null;
+      try {
+        urlHost = new URL(url).host;
+      } catch {
+        urlHost = null;
+      }
+      detail["webhook"] = { enabled, url_host: urlHost, events, has_hmac_key: Boolean(secretFile || prev?.secretEnv) };
+    }
+  }
+
   // 持久化非密钥运行时覆盖配置
   mkdirSync(config.dataDir, { recursive: true });
   const payload: RuntimeOverrideFile = {
     ...(config.evolution ? { evolution: config.evolution } : {}),
     embedding: config.embedding ?? null,
     ...(config.cognitive ? { cognitive: config.cognitive } : {}),
+    webhook: config.webhook ?? null,
   };
   writeFileSync(runtimePath(config.dataDir), `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
 
@@ -565,15 +635,42 @@ export function buildCognitiveStatus(
   };
 }
 
-/** 测试 LLM 或 Embedding 端点连通性（支持未保存草稿覆盖，缺省复用已保存密钥）。 */
+/** 测试 LLM、Embedding 或 Webhook 端点连通性（支持未保存草稿覆盖，缺省复用已保存密钥）。 */
 export async function testCognitiveConnection(
   config: HubConfig,
   body: TestConnReq,
   fetchImpl: typeof fetch = fetch,
 ): Promise<TestConnRes> {
   const start = Date.now();
-  if (body.target !== "llm" && body.target !== "embedding") {
-    throw core.invalid("invalid argument", ["target must be llm | embedding"]);
+  if (body.target !== "llm" && body.target !== "embedding" && body.target !== "webhook") {
+    throw core.invalid("invalid argument", ["target must be llm | embedding | webhook"]);
+  }
+
+  if (body.target === "webhook") {
+    const url = (body.url ?? config.webhook?.url ?? "").trim();
+    if (!url || !/^https?:\/\//i.test(url)) {
+      return { ok: false, latency_ms: Date.now() - start, detail: "请填写有效的 http(s) Webhook URL" };
+    }
+    const whKeyFile = keyPath(config.dataDir, "webhook");
+    const signingKey =
+      body.signing_secret?.trim() ||
+      (config.webhook ? resolveWebhookSecret(config.webhook) : undefined) ||
+      (existsSync(whKeyFile) ? resolveWebhookSecret({ secretFile: whKeyFile }) : undefined);
+    const out = await deliverWebhook({
+      url,
+      event: "webhook.test",
+      payload: { message: "星澜记忆 Hub Webhook 连通测试", signed: Boolean(signingKey) },
+      secret: signingKey,
+      timeoutMs: body.timeout_ms ?? config.webhook?.timeoutMs ?? 5000,
+      fetchImpl,
+    });
+    return {
+      ok: out.ok,
+      latency_ms: out.latency_ms,
+      detail: out.ok
+        ? `${out.detail}${signingKey ? "（已附带 HMAC-SHA256 签名）" : "（未签名）"}`
+        : out.detail,
+    };
   }
 
   if (body.target === "embedding") {

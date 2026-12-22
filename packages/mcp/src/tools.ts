@@ -340,6 +340,14 @@ export const statusTool = {
         const match = teams.find((t) => t.team_id === deps.ctx.team_id);
         if (match !== undefined) out.team = { id: match.team_id, name: match.team };
       }
+      const keyScopes = verify["key_scopes"];
+      if (Array.isArray(keyScopes) && keyScopes.length > 0) {
+        const scopes = keyScopes.filter((s): s is NonNullable<StatusResult["key_scopes"]>[number] => typeof s === "string");
+        if (scopes.length > 0) {
+          out.key_scopes = scopes;
+          out.access_mode = scopes.includes("write") || scopes.includes("admin") ? "scoped" : "read-only";
+        }
+      }
     } catch (err) {
       out.hub = { ok: false, error: err instanceof Error ? err.message : String(err) };
       return out;

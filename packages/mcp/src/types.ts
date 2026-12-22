@@ -1,4 +1,4 @@
-import type { AssetType, ErrorCode, ResolveItem } from "@cinlan/knowledge-sdk";
+import type { AssetType, ErrorCode, KeyScope, ResolveItem } from "@cinlan/knowledge-sdk";
 
 /**
  * MCP 面唯一的外部依赖：一个把动作名落到实现的进程内 Rpc。
@@ -138,6 +138,9 @@ export interface StatusResult {
   };
   skills?: { materialized: number; conflicts: string[] };
   reviews?: { pending: number };
+  /** 当前使用受限作用域密钥时透出允许的 scopes 与访问模式，便于 Agent 提前知晓权限边界。 */
+  key_scopes?: KeyScope[];
+  access_mode?: "read-only" | "scoped";
   /** `reload: true` 时带完整配装文本。 */
   text?: string;
 }

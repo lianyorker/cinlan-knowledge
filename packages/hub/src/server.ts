@@ -231,6 +231,7 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
         onConfigChanged: deps.onConfigChanged,
         getSchedulerStatus: deps.getSchedulerStatus,
         client_version: clientVersion,
+        key_scopes: auth.principal.scopes,
       },
       parsed as Record<string, unknown>,
     );

@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
-import type { SkillFile } from "@cinlan/knowledge-sdk";
+import type { MemoryLayer, SkillFile } from "@cinlan/knowledge-sdk";
 import { KnowledgeRpcError } from "@cinlan/knowledge-mcp";
 import type { ResolvedConfig } from "./config.js";
 import type { HostConfig } from "./hosts.js";
@@ -469,4 +469,412 @@ export async function runImport(opts: ImportOptions): Promise<ImportReport> {
   const skippedN = found - success - failed;
   out(`total ${found} · success ${success} · failed ${failed} · skipped ${skippedN}`);
   return { team, total: found, success, failed, skipped: skippedN, items, scanSkipped: skipped };
+}
+
+// ------------------------------------------------------------------ Markdown 文档目录批量导入（ck import --docs <dir>）
+
+const DOC_IGNORED_DIRS = new Set(["node_modules", ".git", ".obsidian", ".trash", "dist", ".next", ".turbo"]);
+const VALID_DOC_TYPES = new Set(["memory", "wiki"]);
+const VALID_LAYERS = new Set<MemoryLayer>(["atom", "core", "profile"]);
+
+export interface DocCandidate {
+  file: string;
+  relPath: string;
+  type: "memory" | "wiki";
+  title: string;
+  summary: string;
+  content: string;
+  tags: string[];
+  layer?: MemoryLayer;
+}
+
+export interface DocsImportOptions {
+  config: ResolvedConfig;
+  docsDir: string;
+  team?: string;
+  type?: "memory" | "wiki";
+  layer?: MemoryLayer;
+  tags?: string[];
+  update?: boolean;
+  dryRun?: boolean;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  out?: (line: string) => void;
+}
+
+export interface DocItemResult {
+  file: string;
+  title: string;
+  outcome: "created" | "updated" | "unchanged" | "pending_review" | "skipped" | "failed";
+  asset_id?: string;
+  detail?: string;
+}
+
+export interface DocsImportReport {
+  team: string;
+  total: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  pending_review: number;
+  skipped: number;
+  failed: number;
+  items: DocItemResult[];
+}
+
+function unquoteYaml(val: string): string {
+  const s = val.trim();
+  if ((s.startsWith('"') && s.endsWith('"') && s.length >= 2) || (s.startsWith("'") && s.endsWith("'") && s.length >= 2)) {
+    return s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function normalizeTagList(raw: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const t = unquoteYaml(item).trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
+/** 解析通用 Markdown YAML Frontmatter，剥离围栏返回干净正文。 */
+export function parseMarkdownDocument(rawText: string): {
+  title?: string;
+  summary?: string;
+  tags: string[];
+  type?: "memory" | "wiki";
+  layer?: MemoryLayer;
+  body: string;
+} {
+  const text = rawText.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  if (!text.startsWith("---\n") && !text.startsWith("---\r\n")) {
+    return { tags: [], body: text.trim() };
+  }
+  const end = text.indexOf("\n---", 3);
+  if (end < 0) return { tags: [], body: text.trim() };
+  const afterFence = text.indexOf("\n", end + 4);
+  const fmBlock = text.slice(4, end);
+  const body = (afterFence >= 0 ? text.slice(afterFence + 1) : "").trim();
+
+  const lines = fmBlock.split("\n");
+  const fields: Record<string, string> = {};
+  const tagList: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^([A-Za-z0-9_-]+)\s*:\s*(.*?)\s*$/.exec(lines[i]!);
+    if (!m) continue;
+    const key = m[1]!.toLowerCase();
+    const rawVal = m[2]!.trim();
+    if (key === "tags") {
+      if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
+        tagList.push(...rawVal.slice(1, -1).split(",").map((s) => s.trim()));
+      } else if (rawVal !== "") {
+        tagList.push(...rawVal.split(/[,，]/).map((s) => s.trim()));
+      } else {
+        while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1]!)) {
+          tagList.push(lines[++i]!.replace(/^\s*-\s+/, "").trim());
+        }
+      }
+      continue;
+    }
+    const scalar = /^([>|])[+-]?$/.exec(rawVal);
+    if (scalar) {
+      const blockLines: string[] = [];
+      while (i + 1 < lines.length && /^(?:[ \t]|$)/.test(lines[i + 1]!)) blockLines.push(lines[++i]!);
+      fields[key] = blockScalar(blockLines, scalar[1] === ">");
+    } else {
+      fields[key] = unquoteYaml(rawVal);
+    }
+  }
+
+  const rawType = fields["type"]?.toLowerCase();
+  const type = rawType && VALID_DOC_TYPES.has(rawType) ? (rawType as "memory" | "wiki") : undefined;
+  const rawLayer = fields["layer"]?.toLowerCase();
+  const layer = rawLayer && VALID_LAYERS.has(rawLayer as MemoryLayer) ? (rawLayer as MemoryLayer) : undefined;
+
+  return {
+    ...(fields["title"] ? { title: fields["title"] } : {}),
+    ...(fields["summary"] ?? fields["description"] ? { summary: fields["summary"] ?? fields["description"] } : {}),
+    tags: normalizeTagList(tagList),
+    ...(type ? { type } : {}),
+    ...(layer ? { layer } : {}),
+    body,
+  };
+}
+
+function deriveSummaryFromBody(body: string): string {
+  const lines = body
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "" && !l.startsWith("#") && !l.startsWith("```") && !l.startsWith("---"));
+  return (lines[0] ?? "").replace(/[*_`[\]]/g, "").slice(0, SUMMARY_MAX);
+}
+
+function deriveTitleFromBody(body: string, fallback: string): string {
+  const heading = /^#\s+(.+?)\s*$/m.exec(body);
+  return (heading?.[1]?.trim() || fallback).slice(0, TITLE_MAX);
+}
+
+/** 递归扫描目录中的 .md 文件（自动忽略 node_modules / .git / 隐藏目录）。 */
+export function scanMarkdownDocs(
+  rootDir: string,
+  defaults: { type?: "memory" | "wiki"; layer?: MemoryLayer; extraTags?: string[] } = {},
+): DocCandidate[] {
+  const absRoot = resolve(rootDir);
+  if (!existsSync(absRoot) || !statSync(absRoot).isDirectory()) {
+    throw new PrepareError("INVALID_ARGUMENT", `目录不存在：${absRoot}`);
+  }
+  const out: DocCandidate[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name.startsWith(".") || DOC_IGNORED_DIRS.has(entry.name)) continue;
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs);
+        continue;
+      }
+      if (!entry.isFile() || extname(entry.name).toLowerCase() !== ".md") continue;
+      const raw = readFileSync(abs, "utf8");
+      const parsed = parseMarkdownDocument(raw);
+      if (parsed.body.trim() === "") continue;
+      const relPath = relative(absRoot, abs).split(sep).join("/");
+      const stem = basename(entry.name, extname(entry.name));
+      const docType = defaults.type ?? parsed.type ?? "memory";
+      const title = (parsed.title ?? deriveTitleFromBody(parsed.body, stem)).slice(0, TITLE_MAX);
+      const summary = (parsed.summary ?? deriveSummaryFromBody(parsed.body)).slice(0, SUMMARY_MAX);
+      const tags = normalizeTagList([...parsed.tags, ...(defaults.extraTags ?? [])]);
+      const layer = docType === "memory" ? (defaults.layer ?? parsed.layer ?? "atom") : undefined;
+      out.push({
+        file: abs,
+        relPath,
+        type: docType,
+        title,
+        summary,
+        content: parsed.body,
+        tags,
+        ...(layer ? { layer } : {}),
+      });
+    }
+  };
+  walk(absRoot);
+  return out;
+}
+
+async function listExistingByTitle(
+  opts: DocsImportOptions,
+  team: string,
+): Promise<Map<string, { id: string; type: string; current_version: number; summary: string; tags: string[] }>> {
+  const map = new Map<string, { id: string; type: string; current_version: number; summary: string; tags: string[] }>();
+  let cursor = "";
+  for (let page = 0; page < 20; page++) {
+    const res = (await callEnvelope({
+      hub: opts.config.hub!,
+      key: opts.config.key!,
+      action: "asset/list",
+      body: { team, status: "active", limit: 100, ...(cursor ? { cursor } : {}) },
+      timeoutMs: opts.timeoutMs,
+      fetchImpl: opts.fetchImpl,
+    })) as {
+      items?: { id: string; type: string; title: string; current_version: number; summary: string; tags: string[] }[];
+      next_cursor?: string | null;
+    };
+    for (const item of res.items ?? []) {
+      const k = `${item.type}::${item.title}`;
+      if (!map.has(k)) {
+        map.set(k, {
+          id: item.id,
+          type: item.type,
+          current_version: item.current_version,
+          summary: item.summary,
+          tags: item.tags ?? [],
+        });
+      }
+    }
+    if (!res.next_cursor) break;
+    cursor = res.next_cursor;
+  }
+  return map;
+}
+
+async function callWithRetry(
+  opts: DocsImportOptions,
+  action: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const sleep = opts.sleep ?? defaultSleep;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      return await callEnvelope({
+        hub: opts.config.hub!,
+        key: opts.config.key!,
+        action,
+        body,
+        timeoutMs: opts.timeoutMs,
+        fetchImpl: opts.fetchImpl,
+      });
+    } catch (err) {
+      const retryable =
+        (err instanceof PrepareError && err.code === "UNAVAILABLE") ||
+        (err instanceof KnowledgeRpcError && err.code === "RATE_LIMITED");
+      if (!retryable || attempt === MAX_ATTEMPTS) throw err;
+      const retryAfterSec =
+        err instanceof KnowledgeRpcError && typeof err.data?.["retry_after"] === "number"
+          ? (err.data["retry_after"] as number) * 1000
+          : 0;
+      await sleep(Math.max(RETRY_BACKOFF_MS[attempt - 1]!, retryAfterSec));
+    }
+  }
+  throw new PrepareError("INTERNAL", "unreachable");
+}
+
+/** 批量扫描本地 Markdown 目录并幂等同步到团队知识库（支持 --dry-run 与 --update）。 */
+export async function runDocsImport(opts: DocsImportOptions): Promise<DocsImportReport> {
+  const out = opts.out ?? ((line: string) => process.stdout.write(`${line}\n`));
+  const docs = scanMarkdownDocs(opts.docsDir, {
+    type: opts.type,
+    layer: opts.layer,
+    extraTags: opts.tags,
+  });
+
+  if (docs.length === 0) {
+    out(`no markdown documents found in ${resolve(opts.docsDir)}`);
+    return { team: "", total: 0, created: 0, updated: 0, unchanged: 0, pending_review: 0, skipped: 0, failed: 0, items: [] };
+  }
+
+  if (opts.dryRun) {
+    out(`dry run: ${docs.length} markdown document(s), nothing sent`);
+    docs.forEach((d, i) => {
+      const tagStr = d.tags.length > 0 ? ` [${d.tags.join(", ")}]` : "";
+      out(`  ${String(i + 1).padStart(2)}) [${d.type}${d.layer ? `/${d.layer}` : ""}] ${d.title}${tagStr} — ${d.relPath}`);
+    });
+    return {
+      team: "",
+      total: docs.length,
+      created: 0,
+      updated: 0,
+      unchanged: 0,
+      pending_review: 0,
+      skipped: docs.length,
+      failed: 0,
+      items: docs.map((d) => ({ file: d.relPath, title: d.title, outcome: "skipped", detail: "dry-run" })),
+    };
+  }
+
+  const team = await resolveTeam({
+    config: opts.config,
+    host: { name: "docs", title: "docs", mcp: { file: "", format: "json", key: "", insert: false }, hook: null, instructions: "brief", budgets: {}, skill_dir: "" },
+    team: opts.team,
+    fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+  });
+  out(`import docs → team ${team} (${docs.length} files)`);
+
+  const existing = await listExistingByTitle(opts, team);
+  const sleep = opts.sleep ?? defaultSleep;
+  const items: DocItemResult[] = [];
+
+  for (const [i, doc] of docs.entries()) {
+    if (i > 0) await sleep(ITEM_INTERVAL_MS);
+    const match = existing.get(`${doc.type}::${doc.title}`);
+    try {
+      if (match) {
+        const det = (await callWithRetry(opts, "asset/get", { asset_id: match.id })) as {
+          version?: { content?: string };
+        };
+        const sameContent = (det.version?.content ?? "").replace(/\r\n/g, "\n").trim() === doc.content.trim();
+        const sameSummary = (match.summary ?? "").trim() === doc.summary.trim();
+        const sameTags = JSON.stringify([...match.tags].sort()) === JSON.stringify([...doc.tags].sort());
+        if (sameContent && sameSummary && sameTags) {
+          items.push({ file: doc.relPath, title: doc.title, outcome: "unchanged", asset_id: match.id });
+          out(`  same  ${doc.title} (${doc.relPath})`);
+          continue;
+        }
+        if (!opts.update) {
+          items.push({
+            file: doc.relPath,
+            title: doc.title,
+            outcome: "skipped",
+            asset_id: match.id,
+            detail: "同名资产已存在且内容不同；加 --update 更新新版本",
+          });
+          out(`  skip  ${doc.title} (conflict: add --update to push new version)`);
+          continue;
+        }
+        const upd = await callWithRetry(opts, "asset/update", {
+          asset_id: match.id,
+          base_version: match.current_version,
+          title: doc.title,
+          summary: doc.summary,
+          content: doc.content,
+          tags: doc.tags,
+          change_note: `ck import --docs (${doc.relPath})`,
+        });
+        if (upd["status"] === "pending_review") {
+          items.push({
+            file: doc.relPath,
+            title: doc.title,
+            outcome: "pending_review",
+            asset_id: match.id,
+            detail: `review ${String(upd["review_id"] ?? "")}`,
+          });
+          out(`  revw  ${doc.title} (pending_review: ${String(upd["review_id"] ?? "")})`);
+        } else {
+          items.push({ file: doc.relPath, title: doc.title, outcome: "updated", asset_id: match.id });
+          out(`  upd   ${doc.title} (v${String(upd["version"] ?? match.current_version + 1)})`);
+        }
+        continue;
+      }
+
+      const created = await callWithRetry(opts, "asset/create", {
+        team,
+        type: doc.type,
+        title: doc.title,
+        summary: doc.summary,
+        content: doc.content,
+        tags: doc.tags,
+        ...(doc.layer ? { layer: doc.layer } : {}),
+        deduplicate: true,
+        source: { origin: "import", import_path: doc.relPath },
+      });
+      const asset = created["asset"] as { id?: string } | undefined;
+      const dup = created["deduplicated"] === true;
+      const outcome = dup ? "unchanged" : "created";
+      items.push({
+        file: doc.relPath,
+        title: doc.title,
+        outcome,
+        asset_id: asset?.id,
+        ...(dup ? { detail: "deduplicated" } : {}),
+      });
+      out(`  ${dup ? "same" : "new "}  ${doc.title}${dup ? " (deduplicated)" : ""}`);
+    } catch (err) {
+      const detail = failureDetail(err) ?? (err as Error).message;
+      items.push({ file: doc.relPath, title: doc.title, outcome: "failed", detail });
+      out(`  fail  ${doc.title} (${detail})`);
+    }
+  }
+
+  const count = (k: DocItemResult["outcome"]) => items.filter((it) => it.outcome === k).length;
+  const report: DocsImportReport = {
+    team,
+    total: docs.length,
+    created: count("created"),
+    updated: count("updated"),
+    unchanged: count("unchanged"),
+    pending_review: count("pending_review"),
+    skipped: count("skipped"),
+    failed: count("failed"),
+    items,
+  };
+  out(
+    `total ${report.total} · created ${report.created} · updated ${report.updated} · unchanged ${report.unchanged} · pending_review ${report.pending_review} · skipped ${report.skipped} · failed ${report.failed}`,
+  );
+  return report;
 }

@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Button, Input, Select, Table } from "tdesign-react";
-import { ChevronRightIcon, FilterIcon, RefreshIcon, SearchIcon } from "tdesign-icons-react";
+import { Button, Input, MessagePlugin, Select, Table } from "tdesign-react";
+import { ChevronRightIcon, DownloadIcon, FilterIcon, RefreshIcon, SearchIcon } from "tdesign-icons-react";
 import type { AuditRecord } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import {
   CopyButton, EmptyState, ErrorBlock, KV, ListPages, LoadingState, PageHeader, RecordEntry,
-  UserMark, WorkDrawer, useAsync, useMemberNames,
+  UserMark, WorkDrawer, toApiError, useAsync, useMemberNames,
 } from "../app/ui.js";
 import { auditActions, auditTargets, auditWindow, shortId } from "../lib/audit.js";
 import { formatTime } from "../lib/format.js";
@@ -18,6 +18,23 @@ const TARGETS = Object.entries(auditTargets).map(([value, label]) => ({ label, v
 
 function targetName(record: AuditRecord) {
   return record.target_type ? auditTargets[record.target_type] ?? record.target_type : "未指定";
+}
+
+function csvCell(v: unknown): string {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 function AuditFilter(props: {
@@ -43,6 +60,7 @@ export function AuditPage() {
   const [more, setMore] = useState(false);
   const [cursor, setCursor] = useState("");
   const [record, setRecord] = useState<AuditRecord | null>(null);
+  const [exporting, setExporting] = useState<"csv" | "json" | null>(null);
   const valid = auditWindow(fields.since, fields.until) !== null;
   const advanced = [fields.targetId, fields.since, fields.until].filter(Boolean).length;
   const apply = (next: typeof EMPTY) => {
@@ -54,6 +72,67 @@ export function AuditPage() {
     apply(EMPTY);
   };
   const actorName = (id: string) => people.name(id) === id ? shortId(id) : people.name(id);
+  const exportAudit = async (format: "csv" | "json") => {
+    setExporting(format);
+    try {
+      const collected: AuditRecord[] = [];
+      let next = "";
+      for (let page = 0; page < 5; page++) {
+        const res = await app.call("audit/list", {
+          team: app.currentTeam ?? undefined,
+          limit: 100,
+          cursor: next,
+          action: query.action.trim() || undefined,
+          actor_user_id: query.actor.trim() || undefined,
+          target_type: query.targetType.trim() || undefined,
+          target_id: query.targetId.trim() || undefined,
+          ...auditWindow(query.since, query.until),
+        });
+        collected.push(...res.items);
+        if (!res.next_cursor || collected.length >= 500) break;
+        next = res.next_cursor;
+      }
+      if (!collected.length) {
+        MessagePlugin.warning("当前筛选条件下没有可导出的审计记录");
+        return;
+      }
+      const stamp = new Date().toISOString().slice(0, 10);
+      const scope = app.currentTeam ?? "all";
+      if (format === "json") {
+        triggerDownload(
+          `cinlan-audit-${scope}-${stamp}.json`,
+          `${JSON.stringify({ exported_at: new Date().toISOString(), team: app.currentTeam ?? null, count: collected.length, items: collected }, null, 2)}\n`,
+          "application/json;charset=utf-8",
+        );
+      } else {
+        const header = ["id", "at", "action", "action_label", "actor_user_id", "actor_name", "actor_agent_id", "target_type", "target_id", "request_id", "detail"];
+        const rows = collected.map((r) => [
+          r.id,
+          r.at,
+          r.action,
+          auditActions[r.action] ?? r.action,
+          r.actor_user_id ?? "",
+          r.actor_user_id ? actorName(r.actor_user_id) : "",
+          r.actor_agent_id ?? "",
+          r.target_type ?? "",
+          r.target_id ?? "",
+          r.request_id ?? "",
+          JSON.stringify(r.detail),
+        ].map(csvCell).join(","));
+        // 带 UTF-8 BOM，确保 Excel 打开中文不乱码
+        triggerDownload(
+          `cinlan-audit-${scope}-${stamp}.csv`,
+          `\uFEFF${[header.join(","), ...rows].join("\n")}\n`,
+          "text/csv;charset=utf-8",
+        );
+      }
+      MessagePlugin.success(`已导出 ${collected.length} 条审计记录（${format.toUpperCase()}）`);
+    } catch (err) {
+      MessagePlugin.error(toApiError(err).message);
+    } finally {
+      setExporting(null);
+    }
+  };
   const state = useAsync((signal) => canSee ? app.call("audit/list", {
     team: app.currentTeam ?? undefined, limit: PAGE, cursor,
     action: query.action.trim() || undefined,
@@ -71,7 +150,11 @@ export function AuditPage() {
   return (
     <>
       <PageHeader title="审计" description="按时间倒序查看操作记录。审计仅保存操作信息，不含资产正文和密钥。"
-        actions={<Button variant="outline" icon={<RefreshIcon />} onClick={() => apply(query)}>刷新</Button>} />
+        actions={<div className="ck-actions">
+          <Button variant="outline" icon={<DownloadIcon />} loading={exporting === "csv"} disabled={exporting !== null} onClick={() => void exportAudit("csv")}>导出 CSV</Button>
+          <Button variant="outline" icon={<DownloadIcon />} loading={exporting === "json"} disabled={exporting !== null} onClick={() => void exportAudit("json")}>导出 JSON</Button>
+          <Button variant="outline" icon={<RefreshIcon />} onClick={() => apply(query)}>刷新</Button>
+        </div>} />
       <section className="ck-panel ck-library ck-audit">
         <form className="ck-audit-form" role="search" aria-label="筛选操作记录" onSubmit={(event) => {
           event.preventDefault();

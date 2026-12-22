@@ -264,6 +264,7 @@ export async function handleMcp(deps: McpRouteDeps, req: IncomingMessage, res: S
     data_dir: deps.config.dataDir,
     config: deps.config,
     client_version: headerOf(req, "x-ck-version"),
+    key_scopes: auth.principal.scopes,
   };
   const host = headerOf(req, "x-ck-host") ?? clientNameOf(parsed);
   let facts: AgentFacts | null;

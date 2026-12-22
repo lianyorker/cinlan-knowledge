@@ -16,6 +16,7 @@ import {
 import { createHubServer, SERVER_VERSION, type SchedulerStatus } from "./server.js";
 import { loadConfig } from "./config.js";
 import { backfillEmbeddings, runConsolidation } from "./cognitive.js";
+import { dispatchWebhook } from "./notify.js";
 import { loadRuntimeOverride } from "./runtime-config.js";
 
 /** 发布目录与仓库同构（install.md §3）：panel 的构建产物在兄弟包 `packages/panel/dist`。 */
@@ -129,6 +130,7 @@ async function serve(argv: string[]): Promise<void> {
         schedulerState.backup.last_error = message;
         schedulerState.backup.next_run_at = new Date(Date.now() + intervalMs).toISOString();
         process.stderr.write(JSON.stringify({ level: "error", msg: "backup failed", error: message }) + "\n");
+        void dispatchWebhook(config, "system.error", { component: "scheduler.backup", error: message });
       }
     }, intervalMs);
   }
@@ -175,6 +177,7 @@ async function serve(argv: string[]): Promise<void> {
             schedulerState.evolution.last_error = message;
             schedulerState.evolution.next_run_at = new Date(Date.now() + intervalMs).toISOString();
             process.stderr.write(JSON.stringify({ level: "error", msg: "evolution tick failed", error: message }) + "\n");
+            void dispatchWebhook(config, "system.error", { component: "scheduler.evolution", error: message });
           }
         }, intervalMs);
       }
@@ -218,6 +221,7 @@ async function serve(argv: string[]): Promise<void> {
               schedulerState.cognitive.last_error = message;
               schedulerState.cognitive.next_run_at = new Date(Date.now() + intervalMs).toISOString();
               process.stderr.write(JSON.stringify({ level: "error", msg: "cognitive consolidation failed", error: message }) + "\n");
+              void dispatchWebhook(config, "system.error", { component: "scheduler.cognitive", error: message });
             });
         }, intervalMs);
       }

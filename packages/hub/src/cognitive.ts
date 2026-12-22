@@ -3,6 +3,7 @@ import type { AskCitation, AssetLink, ExtractedCandidate, MemoryLayer, User } fr
 import * as core from "@cinlan/knowledge-core";
 import type { Db, Principal } from "@cinlan/knowledge-core";
 import type { CognitiveConfig, CognitiveLlmConfig, EmbeddingConfig, HubConfig } from "./config.js";
+import { dispatchWebhook } from "./notify.js";
 
 /**
  * 认知大脑模块（M2 常驻语义向量脑 + M3 睡眠整理：自动归类 + Auto-Reflect 心智模型巩固）。
@@ -924,6 +925,30 @@ export async function runConsolidation(
       autoInjectMax: config.evolution.autoInjectMax,
       autoCatalogMax: config.evolution.autoCatalogMax,
     });
+  }
+
+  if (options.dryRun !== true) {
+    if (reflected.length > 0) {
+      void dispatchWebhook(
+        config,
+        "evolution.reflect",
+        {
+          reflected_count: reflected.length,
+          topics: reflected.map((r) => ({ team_id: r.team_id, topic: r.topic, action: r.action, asset_id: r.asset_id })),
+          links_created: linksCreated,
+          embedded,
+        },
+        options.fetchImpl,
+      );
+    }
+    if (errors.length > 0) {
+      void dispatchWebhook(
+        config,
+        "system.error",
+        { component: "cognitive.consolidation", error_count: errors.length, errors: errors.slice(0, 5) },
+        options.fetchImpl,
+      );
+    }
   }
 
   return { embedded, tagged, reflected, links_created: linksCreated, errors };

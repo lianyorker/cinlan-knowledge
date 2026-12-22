@@ -27,6 +27,7 @@ import {
   buildCognitiveStatus,
   testCognitiveConnection,
 } from "./runtime-config.js";
+import { dispatchWebhook } from "./notify.js";
 
 /**
  * 动作注册表（api.md §3）。
@@ -54,6 +55,8 @@ export interface ActionContext {
   getSchedulerStatus?: () => { backup: SchedulerEntry; evolution: SchedulerEntry; cognitive: SchedulerEntry };
   /** 可选客户端版本头（x-ck-version），用于 Agent 版本遥测 */
   client_version?: string;
+  /** 若当前使用的是受限作用域密钥，记录其 scopes；全权密钥为 null/undefined */
+  key_scopes?: KeyScope[] | null;
 }
 
 export type ActionHandler = (ctx: ActionContext, body: Record<string, unknown>) => unknown | Promise<unknown>;
@@ -192,6 +195,7 @@ register("auth/verify", (ctx): Verification => ({
   is_system_admin: ctx.user.is_system_admin,
   teams: core.teamsOfUser(ctx.db, ctx.user.id),
   server_version: ctx.server_version,
+  ...(ctx.key_scopes && ctx.key_scopes.length > 0 ? { key_scopes: ctx.key_scopes } : {}),
 }));
 
 write("user/create", (ctx, body) => {
@@ -608,7 +612,18 @@ write("asset/update", (ctx, body) => {
           schedulePostWriteEmbed(ctx.db, ctx.config, asset.id);
           refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id });
         }
-      : undefined,
+      : out.review
+        ? () => {
+            void dispatchWebhook(ctx.config, "review.pending", {
+              review_id: out.review!.id,
+              kind: out.review!.kind,
+              asset_id: asset.id,
+              team_id: asset.team_id,
+              title: asset.title,
+              requester_user_id: ctx.user.id,
+            });
+          }
+        : undefined,
   };
 });
 
@@ -737,7 +752,19 @@ write("asset/set-visibility", (ctx, body) => {
     },
     afterCommit: out.applied
       ? () => refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id })
-      : undefined,
+      : out.review
+        ? () => {
+            void dispatchWebhook(ctx.config, "review.pending", {
+              review_id: out.review!.id,
+              kind: out.review!.kind,
+              asset_id: asset.id,
+              team_id: asset.team_id,
+              title: asset.title,
+              requested_visibility: plan.plan.visibility,
+              requester_user_id: ctx.user.id,
+            });
+          }
+        : undefined,
   };
 });
 
@@ -764,7 +791,19 @@ write("asset/set-status", (ctx, body) => {
           if (out.result.status === "active") schedulePostWriteEmbed(ctx.db, ctx.config, asset.id);
           refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id });
         }
-      : undefined,
+      : out.review
+        ? () => {
+            void dispatchWebhook(ctx.config, "review.pending", {
+              review_id: out.review!.id,
+              kind: out.review!.kind,
+              asset_id: asset.id,
+              team_id: asset.team_id,
+              title: asset.title,
+              action,
+              requester_user_id: ctx.user.id,
+            });
+          }
+        : undefined,
   };
 });
 
@@ -1142,7 +1181,7 @@ register("cognitive/status", (ctx, body) => {
 // SA 控制面：热更新运行时配置（持久化到 <dataDir>/cognitive.runtime.json，密钥 0600 落盘）
 write("cognitive/config-set", (ctx, body) => {
   core.requireSystemAdmin(ctx.user);
-  rejectUnknownKeys(body, ["evolution", "embedding", "cognitive"]);
+  rejectUnknownKeys(body, ["evolution", "embedding", "cognitive", "webhook"]);
   if (!ctx.config) throw core.invalid("hub config unavailable");
   const out = applyRuntimeConfig(ctx.db, ctx.config, body as Record<string, unknown>);
   return {
@@ -1158,10 +1197,10 @@ write("cognitive/config-set", (ctx, body) => {
   };
 });
 
-// SA 控制面：在线测试 LLM 或 Embedding 端点连通性
+// SA 控制面：在线测试 LLM、Embedding 或 Webhook 端点连通性
 register("cognitive/test-connection", async (ctx, body) => {
   core.requireSystemAdmin(ctx.user);
-  rejectUnknownKeys(body, ["target", "provider", "url", "model", "api_key", "dims", "timeout_ms"]);
+  rejectUnknownKeys(body, ["target", "provider", "url", "model", "api_key", "signing_secret", "dims", "timeout_ms"]);
   if (!ctx.config) throw core.invalid("hub config unavailable");
   return await testCognitiveConnection(
     ctx.config,
@@ -1380,6 +1419,16 @@ write("inbox/adopt", (ctx, body) => {
     afterCommit: () => {
       schedulePostWriteEmbed(ctx.db, ctx.config, out.asset.id);
       refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: out.asset.team_id, ownerUserId: out.asset.owner_user_id });
+      if (out.review) {
+        void dispatchWebhook(ctx.config, "review.pending", {
+          review_id: out.review.id,
+          kind: out.review.kind,
+          asset_id: out.asset.id,
+          team_id: out.asset.team_id,
+          title: out.asset.title,
+          requester_user_id: ctx.user.id,
+        });
+      }
     },
   };
 });

@@ -43,6 +43,7 @@ import type {
   UserKeyInfo,
   Verification,
   Visibility,
+  WebhookEvent,
 } from "./entities.js";
 
 /**
@@ -708,6 +709,14 @@ export interface RpcActions {
             api_key_hint: string | null;
           };
         };
+        webhook?: {
+          enabled: boolean;
+          url: string;
+          events: WebhookEvent[];
+          timeout_ms: number;
+          has_secret: boolean;
+          secret_hint: string | null;
+        };
       };
       telemetry: {
         sqlite_vec_available: boolean;
@@ -778,6 +787,14 @@ export interface RpcActions {
           clear_api_key?: boolean;
         };
       };
+      webhook?: {
+        enabled?: boolean;
+        url?: string;
+        events?: WebhookEvent[];
+        timeout_ms?: number;
+        signing_secret?: string;
+        clear_signing_secret?: boolean;
+      };
     };
     res: {
       saved: true;
@@ -786,14 +803,15 @@ export interface RpcActions {
       backfill_triggered?: boolean;
     };
   };
-  /** SA 控制面：测试 LLM 或 Embedding 端点连通性（支持传入未保存草稿参数或复用已保存密钥）。 */
+  /** SA 控制面：测试 LLM、Embedding 或 Webhook 端点连通性（支持传入未保存草稿参数或复用已保存密钥）。 */
   "cognitive/test-connection": {
     req: {
-      target: "llm" | "embedding";
+      target: "llm" | "embedding" | "webhook";
       provider?: "local" | "openai";
       url?: string;
       model?: string;
       api_key?: string;
+      signing_secret?: string;
       dims?: number;
       timeout_ms?: number;
     };

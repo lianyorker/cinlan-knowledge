@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag } from "tdesign-react";
 import { RefreshIcon } from "tdesign-icons-react";
-import { Brain, Cpu, Database, GitMerge, HardDriveDownload, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
-import type { ActionRes, AssetLink, BackupInfo, CompactReport, IntegrityReport, SystemStats } from "@cinlan/knowledge-sdk";
+import { Bell, Brain, Cpu, Database, GitMerge, HardDriveDownload, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
+import type { ActionRes, AssetLink, BackupInfo, CompactReport, IntegrityReport, SystemStats, WebhookEvent } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
 import { auditActions, shortId } from "../lib/audit.js";
@@ -78,10 +78,19 @@ export function EvolutionPage() {
   const [injectMax, setInjectMax] = useState("6");
   const [catalogMax, setCatalogMax] = useState("25");
 
+  // 事件通知 Webhook 表单
+  const [whEnabled, setWhEnabled] = useState(false);
+  const [whUrl, setWhUrl] = useState("");
+  const [whEvents, setWhEvents] = useState<WebhookEvent[]>(["review.pending", "evolution.reflect", "system.error"]);
+  const [whTimeout, setWhTimeout] = useState("5000");
+  const [whSecret, setWhSecret] = useState("");
+  const [clearWhSecret, setClearWhSecret] = useState(false);
+
   // 动作态
   const [busy, setBusy] = useState<string | null>(null);
   const [llmProbe, setLlmProbe] = useState<ProbeRes | null>(null);
   const [embProbe, setEmbProbe] = useState<ProbeRes | null>(null);
+  const [whProbe, setWhProbe] = useState<ProbeRes | null>(null);
   const [banner, setBanner] = useState<RunBanner | null>(null);
   const [lastBackup, setLastBackup] = useState<BackupInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
@@ -115,6 +124,15 @@ export function EvolutionPage() {
     setBudgetChars(String(cfg.evolution.auto_budget_chars));
     setInjectMax(String(cfg.evolution.auto_inject_max));
     setCatalogMax(String(cfg.evolution.auto_catalog_max));
+
+    if (cfg.webhook) {
+      setWhEnabled(cfg.webhook.enabled);
+      setWhUrl(cfg.webhook.url);
+      setWhEvents(cfg.webhook.events);
+      setWhTimeout(String(cfg.webhook.timeout_ms));
+      setWhSecret("");
+      setClearWhSecret(false);
+    }
   }, [state.data]);
 
   if (!allowed) {
@@ -270,6 +288,40 @@ export function EvolutionPage() {
       });
       MessagePlugin.success("自进化与工作记忆调度配置已热生效保存");
       refresh();
+    });
+
+  const toggleWhEvent = (evt: WebhookEvent, checked: boolean) => {
+    setWhEvents((prev) => (checked ? [...new Set([...prev, evt])] : prev.filter((e) => e !== evt)));
+  };
+
+  const saveWebhook = () =>
+    runAction("save-wh", async () => {
+      await app.call("cognitive/config-set", {
+        webhook: {
+          enabled: whEnabled,
+          url: whUrl.trim(),
+          events: whEvents,
+          timeout_ms: Number(whTimeout) || 5000,
+          ...(whSecret.trim() ? { signing_secret: whSecret.trim() } : {}),
+          ...(clearWhSecret ? { clear_signing_secret: true } : {}),
+        },
+      });
+      MessagePlugin.success("事件通知 Webhook 配置已热生效保存");
+      refresh();
+    });
+
+  const testWebhook = () =>
+    runAction("test-wh", async () => {
+      setWhProbe(null);
+      const res = await app.call("cognitive/test-connection", {
+        target: "webhook",
+        url: whUrl.trim() || undefined,
+        ...(whSecret.trim() ? { signing_secret: whSecret.trim() } : {}),
+        timeout_ms: Math.min(30000, Number(whTimeout) || 5000),
+      });
+      setWhProbe(res);
+      if (res.ok) MessagePlugin.success(`Webhook 测试推送成功（${res.latency_ms} ms）`);
+      else MessagePlugin.error(`Webhook 推送失败：${res.detail}`);
     });
 
   const runDryPreview = () =>
@@ -821,6 +873,95 @@ export function EvolutionPage() {
                 </span>
                 <Button theme="primary" loading={busy === "save-evo"} disabled={busy !== null} onClick={() => void saveEvolution()}>
                   保存自进化配置
+                </Button>
+              </div>
+            </article>
+
+            {/* 卡片 D：事件通知 Webhook */}
+            <article className="evo-card evo-card-full">
+              <div className="evo-card-head">
+                <div>
+                  <h2>
+                    <Bell size={17} />
+                    事件通知 Webhook
+                  </h2>
+                  <p>审批待裁决、心智模型蒸馏完成或后台调度异常时异步推送 JSON 事件（支持 HMAC-SHA256 签名，失败不阻塞主链路）。</p>
+                </div>
+                {cfg.webhook?.has_secret && (
+                  <Tag variant="light" theme="success">
+                    签名 {cfg.webhook.secret_hint}
+                  </Tag>
+                )}
+              </div>
+
+              <div className="evo-switch-row">
+                <div>
+                  <strong>启用异步事件 Webhook 推送</strong>
+                  <small>关闭后保留 URL 与订阅设置，不发出任何外发通知。</small>
+                </div>
+                <Switch value={whEnabled} onChange={(v) => setWhEnabled(Boolean(v))} />
+              </div>
+
+              <div className="evo-form-grid">
+                <label className="evo-field">
+                  <span>Webhook 接收地址（HTTP/HTTPS）</span>
+                  <Input value={whUrl} placeholder="https://hooks.example.com/cinlan-knowledge" onChange={(v) => setWhUrl(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>单次推送超时（ms，500..30000）</span>
+                  <Input value={whTimeout} placeholder="5000" onChange={(v) => setWhTimeout(String(v))} />
+                </label>
+                <div className="evo-field evo-span-2">
+                  <span>订阅事件</span>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px", paddingTop: 4 }}>
+                    <Checkbox checked={whEvents.includes("review.pending")} onChange={(v) => toggleWhEvent("review.pending", Boolean(v))}>
+                      待审批提醒（review.pending）
+                    </Checkbox>
+                    <Checkbox checked={whEvents.includes("evolution.reflect")} onChange={(v) => toggleWhEvent("evolution.reflect", Boolean(v))}>
+                      心智模型蒸馏完成（evolution.reflect）
+                    </Checkbox>
+                    <Checkbox checked={whEvents.includes("system.error")} onChange={(v) => toggleWhEvent("system.error", Boolean(v))}>
+                      后台调度异常（system.error）
+                    </Checkbox>
+                  </div>
+                </div>
+                <label className="evo-field evo-span-2">
+                  <span>
+                    HMAC-SHA256 签名密钥（可选；留空保留当前密钥，请求头 X-CK-Signature）
+                    {cfg.webhook?.has_secret && (
+                      <Checkbox checked={clearWhSecret} onChange={(v) => setClearWhSecret(Boolean(v))}>
+                        清除已有密钥
+                      </Checkbox>
+                    )}
+                  </span>
+                  <Input
+                    type="password"
+                    value={whSecret}
+                    disabled={clearWhSecret}
+                    placeholder={cfg.webhook?.has_secret ? `已配置（${cfg.webhook.secret_hint}），留空不变` : "可选：输入任意签名密钥"}
+                    onChange={(v) => setWhSecret(String(v))}
+                  />
+                </label>
+              </div>
+
+              {whProbe && (
+                <div className="evo-probe" data-ok={String(whProbe.ok)}>
+                  {whProbe.ok ? "测试推送成功" : "测试推送失败"}（{whProbe.latency_ms} ms）：{whProbe.detail}
+                </div>
+              )}
+
+              <div className="evo-actions">
+                <Button
+                  variant="outline"
+                  icon={<Play size={14} />}
+                  loading={busy === "test-wh"}
+                  disabled={busy !== null || !whUrl.trim()}
+                  onClick={() => void testWebhook()}
+                >
+                  测试推送
+                </Button>
+                <Button theme="primary" loading={busy === "save-wh"} disabled={busy !== null} onClick={() => void saveWebhook()}>
+                  保存通知配置
                 </Button>
               </div>
             </article>

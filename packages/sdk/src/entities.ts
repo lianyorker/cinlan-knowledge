@@ -21,6 +21,7 @@ export type FeedbackOutcome = "helpful" | "outdated" | "wrong";
 export type LinkRelation = "derived_from" | "supersedes" | "relates_to" | "contradicts" | "depends_on";
 export type LinkSource = "manual" | "auto";
 export type KeyScope = "read" | "write" | "mcp" | "admin";
+export type WebhookEvent = "review.pending" | "evolution.reflect" | "system.error";
 
 export interface User {
   id: Id;
@@ -443,6 +444,8 @@ export interface Verification {
   is_system_admin: boolean;
   teams: { team_id: Id; team: Slug; role: TeamRole }[];
   server_version: string;
+  /** 若当前使用的是受限作用域密钥，返回其允许的作用域列表；全权密钥缺省 */
+  key_scopes?: KeyScope[] | null;
 }
 
 export interface AssetLink {
