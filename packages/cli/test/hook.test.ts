@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runHook } from "../src/hook.js";
+import { parseTranscriptContent, runHook, runSessionEndHook } from "../src/hook.js";
 import { loadoutCachePath } from "../src/prepare.js";
 import type { ResolvedConfig } from "../src/config.js";
 import { basicHub, hubFetch, resolveData } from "./support.js";
@@ -161,3 +161,93 @@ test("hermes-context / prepare 失败 → 同一个 {context} 形状的错误块
     assert.ok(text.includes("knowledge_status"));
     assert.equal(out.json["hookSpecificOutput"], undefined);
   }));
+
+test("session-end: parses Claude Code JSONL transcript_path and posts to session/extract", () =>
+  withHome(async (home) => {
+    const transcriptFile = join(home, "session.jsonl");
+    writeFileSync(
+      transcriptFile,
+      [
+        JSON.stringify({
+          type: "user",
+          message: { role: "user", content: "排查 165 服务器为什么 firewalld 重载后断网了" },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "tool_use", name: "bash", input: { cmd: "journalctl" } },
+              {
+                type: "text",
+                text: "根因已定位：165 上 firewalld 存在 Python bug，执行 firewall-cmd --reload 会崩溃并清空路由规则。以后必须只做单条规则增删，严禁 reload。",
+              },
+            ],
+          },
+        }),
+      ].join("\n"),
+      "utf8",
+    );
+
+    const parsed = parseTranscriptContent(readFileSync(transcriptFile, "utf8"));
+    assert.ok(parsed.includes("[user] 排查 165"));
+    assert.ok(parsed.includes("[assistant] 根因已定位"));
+    assert.ok(!parsed.includes("tool_use"), "tool_use noise should be stripped");
+
+    const hub = hubFetch((action, body) => {
+      assert.equal(action, "session/extract");
+      assert.equal(body["team"], "core");
+      assert.equal(body["save_drafts"], true);
+      assert.equal(body["session_id"], "sess_xyz");
+      assert.equal(body["host"], "claude-code");
+      assert.ok(String(body["transcript"]).includes("firewall-cmd --reload"));
+      return {
+        data: {
+          mode: "llm",
+          model: "glm-5.4",
+          candidates: [{ title: "165 防火墙红线" }],
+          created_draft_ids: ["as_draft_1"],
+          skipped: 0,
+        },
+      };
+    });
+
+    const out = await runSessionEndHook({
+      config: cfg(),
+      agent: AGENT,
+      host: "claude-code",
+      stdinText: JSON.stringify({ session_id: "sess_xyz", transcript_path: transcriptFile }),
+      fetchImpl: hub.fetchImpl,
+    });
+    assert.equal(out.exitCode, 0);
+    assert.equal(out.ok, true);
+    assert.equal(out.extracted, 1);
+    assert.equal(out.created_drafts, 1);
+    assert.equal(hub.calls.length, 1);
+  }));
+
+test("session-end: skips tiny sessions without calling hub and fails open on network errors", async () => {
+  const hub = hubFetch(() => "network");
+  const shortOut = await runSessionEndHook({
+    config: cfg(),
+    agent: AGENT,
+    host: "claude-code",
+    directText: "hi",
+    fetchImpl: hub.fetchImpl,
+  });
+  assert.equal(shortOut.exitCode, 0);
+  assert.equal(shortOut.skipped, "too_short");
+  assert.equal(hub.calls.length, 0);
+
+  const errOut = await runSessionEndHook({
+    config: cfg(),
+    agent: AGENT,
+    host: "claude-code",
+    directText:
+      "这是一段足够长的排障会话内容，记录了线上迁移脚本和备份策略的完整验证结果，以及发版前 VACUUM INTO 热备份与回滚方案的实证细节，用于测试网络异常时 fail-open 退出码依然为 0。",
+    fetchImpl: hub.fetchImpl,
+  });
+  assert.equal(errOut.exitCode, 0);
+  assert.equal(errOut.ok, false);
+  assert.ok(errOut.error);
+});

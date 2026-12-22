@@ -8,7 +8,7 @@ import { logEvent } from "./log.js";
 import { rpc, RpcError } from "./rpc.js";
 import { runDoctor } from "./doctor.js";
 import { hookEventCli, hostConfig, knownHosts, type HostConfig } from "./hosts.js";
-import { runHook, wrapHookContext } from "./hook.js";
+import { runHook, runSessionEndHook, wrapHookContext } from "./hook.js";
 import { runImport } from "./import.js";
 import { runEmbeddingsSync } from "./embeddings.js";
 import { runReflect, runReflectTeam } from "./reflect.js";
@@ -22,7 +22,7 @@ const USAGE = `usage:
   ck login --hub <url> [--no-verify]                     # read key from stdin, save to ~/.cinlan-knowledge/
   ck setup --host <h> --agent <team>/<name> [--transport stdio|http] [--rules] [--write]
   ck mcp --host <h> --agent <team>/<name> [--baseline brief|full]
-  ck hook <event> --host <h> --agent <team>/<name>       # event: session-start | pre-llm-call（按宿主声明）
+  ck hook <event> --host <h> --agent <team>/<name>       # event: session-start | pre-llm-call | session-end [--file <p> | --text <s>]
   ck skills sync --host <h> --agent <team>/<name>
   ck doctor [--host <h>]
   ck rpc <action> [json]                                 # e.g. ck rpc auth/verify '{}'
@@ -281,6 +281,40 @@ async function cmdHook(argv: string[]): Promise<void> {
   const sub = argv[0];
   const hostName = requireFlag(argv, "--host");
   const agentValue = requireFlag(argv, "--agent");
+
+  // 零感知会话收尾自动沉淀：永远 fail-open 退出 0，绝不阻断宿主关闭
+  if (sub === "session-end") {
+    try {
+      const agent = parseAgent(agentValue);
+      const filePath = flag(argv, "--file");
+      const directText = flag(argv, "--text");
+      const stdinText = !filePath && !directText && !process.stdin.isTTY ? await readStdin() : undefined;
+      const res = await runSessionEndHook({
+        config: resolveConfig(),
+        agent,
+        host: hostName,
+        filePath,
+        directText,
+        stdinText,
+        timeoutMs: timeoutMs() ?? 12_000,
+      });
+      logEvent("hook.session_end", {
+        host: hostName,
+        agent: agentValue,
+        ok: res.ok,
+        skipped: res.skipped ?? null,
+        extracted: res.extracted ?? 0,
+        created_drafts: res.created_drafts ?? 0,
+        error: res.error ?? null,
+      });
+      process.stdout.write(JSON.stringify(res) + "\n");
+    } catch (err) {
+      logEvent("hook.session_end_failed", { host: hostName, message: (err as Error).message });
+      process.stdout.write(JSON.stringify({ exitCode: 0, ok: false, error: (err as Error).message }) + "\n");
+    }
+    process.exitCode = 0;
+    return;
+  }
 
   // 永远以 0 退出：hook 失败不能拖垮宿主会话。形状从宿主声明里先拿，拿不到退回 claude-code。
   let budgetChars = 8000;

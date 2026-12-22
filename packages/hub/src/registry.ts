@@ -59,6 +59,7 @@ export const P1_ACTIONS = [
   "usage/summary",
   "audit/list",
   "loadout/sync-template",
+  "loadout/release-manual",
   "system/stats",
   "system/integrity",
   "system/backup",

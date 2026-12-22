@@ -180,6 +180,22 @@ function AgentDetail({ agentId }: { agentId: string }) {
     }
   };
 
+  const releaseManualToAuto = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const res = await app.call("loadout/release-manual", { agent_id: agentId, include_pinned: false });
+      const autoHint = res.auto_loadout ? `，自动重排 ${res.auto_loadout.bound} 条` : "";
+      const pinnedHint = res.kept_pinned > 0 ? `（保留 ${res.kept_pinned} 条锁版本项）` : "";
+      MessagePlugin.success(`已释放 ${res.released} 条手工绑定交由自动托管${pinnedHint}${autoHint}`);
+      refresh();
+    } catch (cause) {
+      setSaveError(toApiError(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (state.error) return <>
     <PageHeader title="Agent 配装" actions={back} />
     {receipt && <p role="status" className="ck-feedback">已保存，待刷新。请勿重复提交。</p>}
@@ -192,6 +208,7 @@ function AgentDetail({ agentId }: { agentId: string }) {
   const assets = new Map(added.map((item) => [item.id, item]));
   for (const row of rows) if (row.asset) assets.set(row.asset_id, row.asset);
   const titles = new Map([...assets].map(([id, asset]) => [id, asset.title]));
+  const manualUnpinnedCount = rows.filter((r) => r.source === "manual" && r.pin_version === null).length;
   const followLatest = (id: string) => {
     editDraft(updateBinding(draft, id, { pin_version: null }));
     setComparing(null);
@@ -242,6 +259,18 @@ function AgentDetail({ agentId }: { agentId: string }) {
             </div>
           </div>
           <p className="ck-muted ck-small">已保存 {saved.length} 条固定绑定{dirty && ` · 草稿 ${draft.length} 条`}。解除绑定只影响此 Agent，不会归档原条目。</p>
+          {!dirty && !agent.is_template && manualUnpinnedCount > 0 && (owner || canManage) && (
+            <div className="ck-row-actions" style={{ marginBottom: 8 }}>
+              <Popconfirm
+                content={`将释放 ${manualUnpinnedCount} 条未锁版本的手工绑定，并立刻由自动工作记忆引擎按显著性动态编排（模板绑定与锁版本项不受影响）。继续？`}
+                onConfirm={() => void releaseManualToAuto()}
+              >
+                <Button size="small" variant="outline" loading={saving}>
+                  释放 {manualUnpinnedCount} 条手工槽位交由自动托管
+                </Button>
+              </Popconfirm>
+            </div>
+          )}
           {conflict && <p className="ck-feedback" role="alert">已保存的配装已被修改，未覆盖对方的更改。草稿仍在，请记录改动后放弃并刷新。</p>}
           {saveError && <>
             {dirty && <p className="ck-feedback" role="status">未确认保存成功，草稿已保留。</p>}

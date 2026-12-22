@@ -431,6 +431,18 @@ export interface RpcActions {
       bindings: LoadoutBinding[];
     };
   };
+  /** 把指定 Agent 上未固定版本的手工绑定释放，交由自动工作记忆引擎动态托管（保留模板与锁版本项）。 */
+  "loadout/release-manual": {
+    req: {
+      agent_id: Id;
+      include_pinned?: boolean;
+    };
+    res: {
+      released: number;
+      kept_pinned: number;
+      auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
+    };
+  };
 
   // ---- 3.5 审批、用量 ----
   "review/list": {
@@ -599,7 +611,7 @@ export interface RpcActions {
       auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
     };
   };
-  /** 认知睡眠整理（M2/M3）：SA 手动触发一轮向量回填 + 无标签自动归类 + 碎片主题摘要巩固。 */
+  /** 认知睡眠整理：SA 手动触发一轮向量回填 + 无标签自动归类 + 碎片主题摘要巩固 + 图谱语义关系发现。 */
   "evolution/consolidate": {
     req: {
       embed?: boolean;
@@ -612,6 +624,7 @@ export interface RpcActions {
       embedded: number;
       tagged: { asset_id: Id; tags: string[] }[];
       reflected: { team_id: Id; topic: string; asset_id: Id | null; action: "created" | "updated" | "pending_review" | "dry_run"; review_id?: Id | null }[];
+      links_created?: number;
       errors: string[];
     };
   };

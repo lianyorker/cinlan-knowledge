@@ -39,7 +39,7 @@ export function EvolutionPage() {
     [allowed, reloadKey],
   );
 
-  // LLM (M3) 表单
+  // LLM 睡眠整理表单
   const [autoTag, setAutoTag] = useState(false);
   const [autoReflect, setAutoReflect] = useState(false);
   const [cogEvery, setCogEvery] = useState("12h");
@@ -50,7 +50,7 @@ export function EvolutionPage() {
   const [llmKey, setLlmKey] = useState("");
   const [clearLlmKey, setClearLlmKey] = useState(false);
 
-  // Embedding (M2) 表单
+  // 语义向量表单
   const [embProvider, setEmbProvider] = useState<"none" | "local" | "openai">("local");
   const [embDims, setEmbDims] = useState("256");
   const [embUrl, setEmbUrl] = useState("");
@@ -59,7 +59,7 @@ export function EvolutionPage() {
   const [embKey, setEmbKey] = useState("");
   const [clearEmbKey, setClearEmbKey] = useState(false);
 
-  // Evolution (M1 + 草稿自愈) 表单
+  // 自进化与工作记忆调度表单
   const [autoLoadout, setAutoLoadout] = useState(false);
   const [evoEvery, setEvoEvery] = useState("6h");
   const [adoptHours, setAdoptHours] = useState("24");
@@ -294,7 +294,7 @@ export function EvolutionPage() {
       });
       setBanner({ kind: "consolidate", at: new Date().toISOString(), consolidate: res });
       MessagePlugin.success(
-        `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条`,
+        `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`,
       );
       refresh();
     });
@@ -327,7 +327,7 @@ export function EvolutionPage() {
     <div className="evo-page">
       <PageHeader
         title="自进化与模型"
-        description="统一配置与监控外部 AGI 记忆引擎：M1 自动工作记忆、M2 语义向量脑、M3 大模型睡眠整理与 M4 效用反馈闭环。保存即热生效，密钥仅落服务端 0600 文件。"
+        description="统一配置与监控外部 AGI 记忆引擎：自动工作记忆、语义向量脑、大模型睡眠整理与效用反馈闭环。保存即热生效，密钥仅落服务端 0600 文件。"
         actions={
           <>
             <Button variant="outline" loading={busy === "dry-run"} disabled={busy !== null} onClick={() => void runDryPreview()}>
@@ -355,7 +355,7 @@ export function EvolutionPage() {
           <section className="evo-kpis" aria-label="自进化引擎遥测">
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>M1 自动工作记忆</span>
+                <span>自动工作记忆</span>
                 <Tag variant="light" theme={cfg.evolution.auto_loadout ? "success" : "default"}>
                   {cfg.evolution.auto_loadout ? "自动调度中" : "已关闭"}
                 </Tag>
@@ -371,7 +371,7 @@ export function EvolutionPage() {
 
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>M2 语义向量脑</span>
+                <span>语义向量脑</span>
                 <Tag variant="light" theme={tel.sqlite_vec_available && cfg.embedding.provider !== "none" ? "success" : "warning"}>
                   {cfg.embedding.provider === "none" ? "未启用" : tel.sqlite_vec_available ? `${cfg.embedding.provider} · ${cfg.embedding.dims}d` : "纯 FTS 降级"}
                 </Tag>
@@ -387,7 +387,7 @@ export function EvolutionPage() {
 
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>M3 大模型睡眠整理</span>
+                <span>大模型睡眠整理</span>
                 <Tag variant="light" theme={cfg.cognitive.llm.model ? "primary" : "default"}>
                   {cfg.cognitive.llm.model || "未配 LLM"}
                 </Tag>
@@ -400,7 +400,7 @@ export function EvolutionPage() {
 
             <article className="evo-kpi">
               <div className="evo-kpi-head">
-                <span>M4 效用反馈闭环</span>
+                <span>效用反馈闭环</span>
                 <Tag variant="outline">{cfg.source === "runtime_override" ? "控制台热配置" : "启动配置文件"}</Tag>
               </div>
               <div className="evo-kpi-val">
@@ -440,7 +440,8 @@ export function EvolutionPage() {
                 <>
                   <div className="evo-kpi-sub">
                     向量回填 {banner.consolidate.embedded} 条 · 自动归类 {banner.consolidate.tagged.length} 条 · 心智模型蒸馏{" "}
-                    {banner.consolidate.reflected.length} 个主题 · 报错 {banner.consolidate.errors.length} 条
+                    {banner.consolidate.reflected.length} 个主题 · 图谱新边 {banner.consolidate.links_created ?? 0} 条 · 报错{" "}
+                    {banner.consolidate.errors.length} 条
                   </div>
                   {banner.consolidate.tagged.length > 0 && (
                     <ul className="evo-preview-list">
@@ -472,15 +473,15 @@ export function EvolutionPage() {
 
           {/* 3. 三块可视化配置表单 */}
           <section className="evo-grid" aria-label="模型与自进化配置">
-            {/* 卡片 A：大模型 LLM 配置（M3） */}
+            {/* 卡片 A：大模型 LLM 配置 */}
             <article className="evo-card">
               <div className="evo-card-head">
                 <div>
                   <h2>
                     <Brain size={17} />
-                    大模型 LLM 配置（M3 睡眠整理）
+                    大模型 LLM 配置（睡眠整理与问答）
                   </h2>
-                  <p>用于无标签自动归类与同主题碎片 Auto-Reflect 心智模型蒸馏（OpenAI 兼容接口）。</p>
+                  <p>用于无标签自动归类、同主题碎片心智模型蒸馏、图谱语义关系识别与知识库综合问答（OpenAI 兼容接口）。</p>
                 </div>
                 <Tag variant="light" theme={cfg.cognitive.llm.has_api_key ? "success" : "warning"}>
                   {cfg.cognitive.llm.has_api_key ? `密钥 ${cfg.cognitive.llm.api_key_hint}` : "未配置密钥"}
@@ -560,13 +561,13 @@ export function EvolutionPage() {
               </div>
             </article>
 
-            {/* 卡片 B：语义向量脑配置（M2） */}
+            {/* 卡片 B：语义向量脑配置 */}
             <article className="evo-card">
               <div className="evo-card-head">
                 <div>
                   <h2>
                     <Cpu size={17} />
-                    语义向量脑配置（M2 混合检索 RRF）
+                    语义向量脑配置（混合检索 RRF）
                   </h2>
                   <p>为 /api/v1/asset/search 与 /mcp 提供服务端常驻双路 FTS5 + sqlite-vec 语义召回。</p>
                 </div>
@@ -710,13 +711,13 @@ export function EvolutionPage() {
               </div>
             </article>
 
-            {/* 卡片 C：外部 AGI 自进化与自动配装调度（M1） */}
+            {/* 卡片 C：外部 AGI 自进化与自动配装调度 */}
             <article className="evo-card evo-card-full">
               <div className="evo-card-head">
                 <div>
                   <h2>
                     <Zap size={17} />
-                    外部 AGI 自进化与零手工工作记忆调度（M1 + 草稿自愈）
+                    外部 AGI 自进化与零手工工作记忆调度
                   </h2>
                   <p>按记忆显著性自动编排每个活跃 Agent 的 auto 槽位，手工与团队模板槽位永久受保护。</p>
                 </div>
@@ -773,7 +774,7 @@ export function EvolutionPage() {
             <div className="evo-card-head">
               <div>
                 <h2>工作记忆显著性 Top 15 实时预览</h2>
-                <p>实时展示 M1 引擎按「层级 × 遗忘曲线 × 30 天使用热度 × 实证信念 × 效用反馈」算出的优先队列。</p>
+                <p>实时展示自进化引擎按「层级 × 遗忘曲线 × 30 天使用热度 × 实证信念 × 效用反馈」算出的优先队列。</p>
               </div>
               <Tag variant="outline">{app.currentTeam ? `团队 ${app.currentTeam}` : "全库"}</Tag>
             </div>

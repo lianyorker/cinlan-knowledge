@@ -63,6 +63,14 @@ const TAU = Math.PI * 2;
 const DEFAULT_TILT = 56;
 const DEFAULT_YAW = 0;
 
+/** 估算极简主题微标实际 CSS 像素宽度（含圆点、间距与计数），供 3D 投影防重叠精确避让。 */
+function estimateTopicLabelWidth(name: string, count: number): number {
+  let w = 28;
+  for (const ch of name) w += ch.charCodeAt(0) > 127 ? 11.5 : 7.0;
+  w += String(count).length * 6.8;
+  return Math.min(168, Math.max(68, Math.ceil(w)));
+}
+
 interface GalaxyBuildResult {
   memoryNodes: GalaxyMemoryNode[];
   topicAnchors: GalaxyTopicAnchor[];
@@ -131,6 +139,7 @@ function buildGalaxyEmbedding(input: {
         color: rgb01,
         mass: 1,
         emphasized: hoveredTopic === tp.topic,
+        labelWidth: estimateTopicLabelWidth(topicName(tp.topic), tp.count),
       });
 
       entries.forEach((asset, idx) => {
@@ -192,6 +201,7 @@ function buildGalaxyEmbedding(input: {
       color: rgb01,
       mass,
       emphasized: hoveredTopic === tp.topic,
+      labelWidth: estimateTopicLabelWidth(topicName(tp.topic), tp.count),
     });
 
     // 把该主题的每条记忆粒子嵌在该星团的 3D 旋臂星雾中
@@ -269,6 +279,10 @@ interface StageViewportProps {
   compact: boolean;
   perTopic: number;
   zoom: number;
+  cameraZoom: number;
+  onCameraZoomWheel(deltaY: number): void;
+  focusDisk: { x: number; y: number } | null;
+  onFocusDisk(pos: { x: number; y: number } | null): void;
   yaw: number;
   tilt: number;
   onOrbitDelta(dYaw: number, dTilt: number): void;
@@ -292,6 +306,10 @@ function GalaxyViewport({
   compact,
   perTopic,
   zoom,
+  cameraZoom,
+  onCameraZoomWheel,
+  focusDisk,
+  onFocusDisk,
   yaw,
   tilt,
   onOrbitDelta,
@@ -333,6 +351,19 @@ function GalaxyViewport({
 
   // 清理拖拽惯性动画
   useEffect(() => () => cancelAnimationFrame(inertiaRaf.current), []);
+
+  // 滚轮 3D 摄像机飞入缩放（仅在 zoom === 1 时生效；zoom > 1 时保留原生滚动平移契约）
+  useEffect(() => {
+    const el = skyRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (zoom > 1 || Math.abs(event.deltaY) < 0.5) return;
+      event.preventDefault();
+      onCameraZoomWheel(event.deltaY);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoom, onCameraZoomWheel]);
 
   // 同步量测容器可用宽高
   useLayoutEffect(() => {
@@ -602,6 +633,8 @@ function GalaxyViewport({
             tilt={tilt}
             roll={-6}
             scale={large ? 1.08 : 1.04}
+            cameraZoom={cameraZoom}
+            focusDisk={focusDisk}
             centerX={0.5}
             centerY={0.5}
             speed={0.78}
@@ -677,8 +710,12 @@ function GalaxyViewport({
               aria-pressed={asset.id === selected}
               onClick={() => {
                 const dpos = galaxy.nodeDiskPos.get(node.id);
-                if (dpos) orbitsRef.current?.rippleAtDisk(dpos.x, dpos.y);
-                else orbitsRef.current?.ripple();
+                if (dpos) {
+                  orbitsRef.current?.rippleAtDisk(dpos.x, dpos.y);
+                  onFocusDisk({ x: dpos.x, y: dpos.y });
+                } else {
+                  orbitsRef.current?.ripple();
+                }
                 onSelect(asset);
               }}
               onMouseEnter={() => setHover(asset)}
@@ -716,6 +753,8 @@ function GalaxyViewport({
 export function TopicMap({ topics, rows, links = [], receipt = null, topic, selected, select, filter, toList }: MapProps) {
   const [hover, setHover] = useState<Asset>();
   const [zoom, setZoom] = useState(1);
+  const [cameraZoom, setCameraZoom] = useState(1);
+  const [focusDisk, setFocusDisk] = useState<{ x: number; y: number } | null>(null);
   const [yaw, setYaw] = useState(DEFAULT_YAW);
   const [tilt, setTilt] = useState(DEFAULT_TILT);
   const [flowing, setFlowing] = useState(true);
@@ -723,6 +762,10 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
   const [expanded, setExpanded] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const mapRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!selected) setFocusDisk(null);
+  }, [selected, topic]);
 
   const count = topic === undefined ? total(topics) : topics.find((t) => t.topic === topic)?.count ?? 0;
   const shown = topic === undefined ? topics : topics.filter((t) => t.topic === topic);
@@ -742,8 +785,14 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
   }, [rows, topic, shown]);
 
   const zoomTo = (next: number) => setZoom(Math.round(Math.min(2, Math.max(0.75, next)) * 100) / 100);
+  const onCameraZoomWheel = useCallback((deltaY: number) => {
+    const step = deltaY > 0 ? 0.91 : 1.1;
+    setCameraZoom((prev) => Math.round(Math.min(2.4, Math.max(0.72, prev * step)) * 1000) / 1000);
+  }, []);
   const resetView = () => {
     setZoom(1);
+    setCameraZoom(1);
+    setFocusDisk(null);
     setYaw(DEFAULT_YAW);
     setTilt(DEFAULT_TILT);
     setPulseSeq((n) => n + 1);
@@ -812,6 +861,10 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
         compact={compact}
         perTopic={perTopic}
         zoom={zoom}
+        cameraZoom={cameraZoom}
+        onCameraZoomWheel={onCameraZoomWheel}
+        focusDisk={focusDisk}
+        onFocusDisk={setFocusDisk}
         yaw={yaw}
         tilt={tilt}
         onOrbitDelta={onOrbitDelta}
@@ -837,7 +890,7 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
               <span><i className="lg-direct" />核心星辉</span>
               <span><i className="lg-catalog" />目录星粒</span>
               <span><i className="lg-pool" />检索星尘</span>
-              <span className="lg-meta">· 拖动 3D 旋转星系 · 点击星粒查看记忆 · {rows.length} 颗星粒</span>
+              <span className="lg-meta">· 拖动 3D 旋转 · 滚轮飞入星云 · 点击星粒查看记忆 · {rows.length} 颗星粒</span>
             </span>
           )}
         </div>

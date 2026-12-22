@@ -40,6 +40,8 @@ export interface GalaxyTopicAnchor {
   color: readonly [number, number, number];
   mass: number;
   emphasized?: boolean;
+  /** 主题标签预估 CSS 像素宽度，用于 100% 精准零重叠避让 */
+  labelWidth?: number;
 }
 
 /** 仅在悬停/选中某颗记忆星粒时点亮的 3D 显式知识图谱弧线（零常态蜘蛛网）。 */
@@ -91,6 +93,10 @@ export interface BinaryOrbitsProps {
   tilt?: number;
   roll?: number;
   scale?: number;
+  /** 3D 摄像机飞入缩放倍率（滚轮控制，内部弹性阻尼平滑插值） */
+  cameraZoom?: number;
+  /** 选中记忆星粒的星盘坐标，驱动摄像机平滑微聚焦 */
+  focusDisk?: { x: number; y: number } | null;
   centerX?: number;
   centerY?: number;
   speed?: number;
@@ -139,6 +145,8 @@ interface Settings {
   tilt: number;
   roll: number;
   scale: number;
+  cameraZoom: number;
+  focusDisk: { x: number; y: number } | null;
   centerX: number;
   centerY: number;
   speed: number;
@@ -984,6 +992,9 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   let clock = 40;
   let realClock = 0;
   let energy = 0;
+  let smoothCamZoom = clamp(settingsRef.current.cameraZoom, 0.68, 2.6);
+  let smoothFocusX = 0;
+  let smoothFocusY = 0;
   let width = 1;
   let height = 1;
   let pixelRatio = 1;
@@ -1050,17 +1061,39 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     starUniforms.uState.value = stateTargets[0]!.texture;
   };
 
+  const focusGoal = (): [number, number] => {
+    const s = settingsRef.current;
+    const fd = s.focusDisk;
+    if (!fd) return [0, 0];
+    const cy = Math.cos(s.yaw);
+    const sy = Math.sin(s.yaw);
+    const x1 = cy * fd.x - sy * fd.y;
+    const y1 = sy * fd.x + cy * fd.y;
+    const inc = (clamp(s.tilt, 8, 84) * Math.PI) / 180;
+    const roll = (clamp(s.roll, -180, 180) * Math.PI) / 180;
+    const qx = x1;
+    const qy = y1 * Math.cos(inc);
+    const rx = Math.cos(roll) * qx - Math.sin(roll) * qy;
+    const ry = Math.sin(roll) * qx + Math.cos(roll) * qy;
+    return [clamp(-rx * 0.14, -0.14, 0.14), clamp(ry * 0.14, -0.14, 0.14)];
+  };
+
   const view = () => {
     const settings = settingsRef.current;
     const w = width * pixelRatio;
     const h = height * pixelRatio;
-    const span = clamp(settings.scale, 0.2, 4) * 0.39 * Math.min(w, h * 1.65);
+    const dist = clamp(DISTANCE / (0.72 + 0.28 * smoothCamZoom), 1.95, 4.4);
+    const span = clamp(settings.scale, 0.2, 4) * smoothCamZoom * 0.39 * Math.min(w, h * 1.65);
     return {
       yaw: settings.yaw,
       incline: (clamp(settings.tilt, 8, 84) * Math.PI) / 180,
       roll: (clamp(settings.roll, -180, 180) * Math.PI) / 180,
-      focal: span * DISTANCE,
-      center: [clamp(settings.centerX, -0.5, 1.5) * w, (1 - clamp(settings.centerY, -0.5, 1.5)) * h] as const,
+      distance: dist,
+      focal: span * dist,
+      center: [
+        clamp(settings.centerX + smoothFocusX, -0.5, 1.5) * w,
+        (1 - clamp(settings.centerY + smoothFocusY, -0.5, 1.5)) * h,
+      ] as const,
       w,
       h,
     };
@@ -1086,14 +1119,14 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     const sr = Math.sin(lens.roll);
     const rx = cr * qx - sr * qy;
     const ry = sr * qx + cr * qy;
-    const depth = Math.max(0.45, DISTANCE - qz);
+    const depth = Math.max(0.45, lens.distance - qz);
     const sx = lens.center[0] + (lens.focal * rx) / depth;
     const syGl = lens.center[1] + (lens.focal * ry) / depth;
     return {
       cssX: sx / pixelRatio,
       cssY: (lens.h - syGl) / pixelRatio,
       depth,
-      scale: DISTANCE / depth,
+      scale: lens.distance / depth,
       qz,
     };
   };
@@ -1113,8 +1146,8 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     const si = Math.sin(camera2.incline);
     const denominator = ci - ry * si;
     if (denominator <= 0.02) return null;
-    const y0 = (ry * DISTANCE) / denominator;
-    const x0 = rx * (DISTANCE + y0 * si);
+    const y0 = (ry * camera2.distance) / denominator;
+    const x0 = rx * (camera2.distance + y0 * si);
     // 反旋转 uYaw 回到星系盘面局部坐标系
     const cy = Math.cos(-camera2.yaw);
     const sy = Math.sin(-camera2.yaw);
@@ -1235,11 +1268,16 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     memUniforms.uPixelRatio.value = pixelRatio;
     memUniforms.uRealTime.value = realClock;
 
-    // 2) 投影三维主题云核（并让极简标签避开星粒中心，永不遮挡任意星粒）
+    // 2) 投影三维主题云核（并按每个标签实际像素宽做精准零重叠避让）
     const projTopics: ProjectedTopic[] = [];
+    const topicHalfW: number[] = [];
     const tCount = Math.min(topics.length, MAX_TOPIC_ANCHORS);
-    const tPadX = width < 420 ? 48 : 62;
-    const tPadY = 22;
+    const tPadY = 20;
+    const clampTopicX = (x: number, hw: number) => {
+      const minX = Math.min(width * 0.45, hw + 8);
+      const maxX = Math.max(minX, width - hw - 8);
+      return clamp(x, minX, maxX);
+    };
     for (let i = 0; i < tCount; i++) {
       const tp = topics[i]!;
       const p = projectPoint(tp.x, tp.y, tp.z, lens);
@@ -1253,50 +1291,63 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       puffColorBuf[i4 + 2] = toLinear(tp.color[2]);
       puffColorBuf[i4 + 3] = tp.emphasized ? 1 : 0;
 
+      const hw = Math.min(width * 0.34, (tp.labelWidth ?? (width < 440 ? 88 : 116)) * 0.5);
+      topicHalfW.push(hw);
       projTopics.push({
         topic: tp.topic,
-        x: clamp(p.cssX, tPadX, Math.max(tPadX, width - tPadX)),
+        x: clampTopicX(p.cssX, hw),
         y: clamp(p.cssY, tPadY, Math.max(tPadY, height - tPadY)),
         depth: p.depth,
         scale: p.scale,
       });
     }
-    // 主题标签彼此完整防重叠避让（18 主题与 3D 侧视旋转后依然清晰不重叠），同时避开附近星粒中心
-    const labelW = width < 440 ? 86 : 114;
-    const labelH = width < 440 ? 22 : 25;
-    for (let iter = 0; iter < 18; iter++) {
+    // 先把标签轻推离正下方的星粒中心（不遮挡任意星粒）
+    for (let passIdx = 0; passIdx < 2; passIdx++) {
+      for (let i = 0; i < projTopics.length; i++) {
+        const t = projTopics[i]!;
+        const hw = topicHalfW[i]!;
+        for (const pn of projNodes) {
+          const dx = t.x - pn.x;
+          const dy = t.y - pn.y;
+          if (Math.abs(dx) < Math.min(hw + 6, 48) && Math.abs(dy) < 18) {
+            const signY = dy >= 0 ? 1 : -1;
+            t.y = clamp(t.y + signY * (18 - Math.abs(dy) + 3), tPadY, Math.max(tPadY, height - tPadY));
+          }
+        }
+      }
+    }
+    // 再执行 32 轮按每条标签实际像素宽度的精确 AABB 分离（19+ 主题在 150% 卡片宽度也零重叠）
+    const labelH = width < 440 ? 22 : 26;
+    const maxY = Math.max(tPadY, height - tPadY);
+    for (let iter = 0; iter < 32; iter++) {
       let moved = false;
       for (let i = 0; i < projTopics.length; i++) {
         for (let j = i + 1; j < projTopics.length; j++) {
           const a = projTopics[i]!;
           const b = projTopics[j]!;
+          const needX = topicHalfW[i]! + topicHalfW[j]! + 10;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
-          const ox = labelW - Math.abs(dx);
+          const ox = needX - Math.abs(dx);
           const oy = labelH - Math.abs(dy);
           if (ox > 0 && oy > 0) {
             moved = true;
-            if (oy <= ox * 0.45) {
-              const sy = dy >= 0 ? 1 : -1;
-              const push = oy * 0.54 + 0.5;
-              a.y = clamp(a.y - sy * push, tPadY, Math.max(tPadY, height - tPadY));
-              b.y = clamp(b.y + sy * push, tPadY, Math.max(tPadY, height - tPadY));
+            const sy = dy >= 0 ? 1 : -1;
+            const sx = dx >= 0 ? 1 : -1;
+            const stuckY = (a.y <= tPadY + 1 && b.y <= tPadY + 1) || (a.y >= maxY - 1 && b.y >= maxY - 1);
+            if (!stuckY && oy <= ox * 0.65) {
+              const pushY = oy * 0.56 + 0.6;
+              a.y = clamp(a.y - sy * pushY, tPadY, maxY);
+              b.y = clamp(b.y + sy * pushY, tPadY, maxY);
             } else {
-              const sx = dx >= 0 ? 1 : -1;
-              const push = ox * 0.35 + 0.5;
-              a.x = clamp(a.x - sx * push, tPadX, Math.max(tPadX, width - tPadX));
-              b.x = clamp(b.x + sx * push, tPadX, Math.max(tPadX, width - tPadX));
+              const pushX = ox * 0.52 + 0.6;
+              a.x = clampTopicX(a.x - sx * pushX, topicHalfW[i]!);
+              b.x = clampTopicX(b.x + sx * pushX, topicHalfW[j]!);
+              if (stuckY) {
+                const kick = a.y <= tPadY + 1 ? 1 : -1;
+                b.y = clamp(b.y + kick * (labelH * 0.45), tPadY, maxY);
+              }
             }
-          }
-        }
-        const t = projTopics[i]!;
-        for (const pn of projNodes) {
-          const dx = t.x - pn.x;
-          const dy = t.y - pn.y;
-          if (Math.abs(dx) < 46 && Math.abs(dy) < 19) {
-            const signY = dy >= 0 ? 1 : -1;
-            t.y = clamp(t.y + signY * (19 - Math.abs(dy) + 3), tPadY, Math.max(tPadY, height - tPadY));
-            moved = true;
           }
         }
       }
@@ -1413,6 +1464,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     uniforms.uResolution.value.set(lens.w, lens.h);
     uniforms.uCenter.value.set(lens.center[0], lens.center[1]);
     uniforms.uFocal.value = lens.focal;
+    uniforms.uDistance.value = lens.distance;
     uniforms.uYaw.value = lens.yaw;
     uniforms.uIncline.value = lens.incline;
     uniforms.uRoll.value = lens.roll;
@@ -1435,7 +1487,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     uniforms.uLabB.value.set(labB[0], labB[1], labB[2]);
     uniforms.uActive.value = disturbed() ? 1 : 0;
     const count = Math.round(clamp(settings.stars, 2000, 250000));
-    const area = Math.pow(lens.focal / DISTANCE / pixelRatio / 380, 2);
+    const area = Math.pow(lens.focal / lens.distance / pixelRatio / 380, 2);
     const share = clamp(area, 0.2, 1);
     const sizeScale = clamp(Math.pow(area, 0.25), 0.9, 1.22);
     starPoints.geometry.setDrawRange(0, Math.round(count * share));
@@ -1488,6 +1540,12 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   const step = (dt: number) => {
     const settings = settingsRef.current;
     energy += (hoverGoal() - energy) * (1 - Math.exp(-dt / 0.5));
+    const camEase = settings.reduced ? 1 : 1 - Math.exp(-dt * 8.5);
+    const targetZoom = clamp(settings.cameraZoom, 0.68, 2.6);
+    smoothCamZoom += (targetZoom - smoothCamZoom) * camEase;
+    const [gx, gy] = focusGoal();
+    smoothFocusX += (gx - smoothFocusX) * camEase;
+    smoothFocusY += (gy - smoothFocusY) * camEase;
     if (settings.paused || settings.reduced) return;
     realClock += dt;
     clock += dt * clamp(settings.speed, -4, 4) * (1 + energy * 0.25);
@@ -1505,7 +1563,13 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     render();
     const settings = settingsRef.current;
     const animating = !settings.paused && !settings.reduced;
-    const settling = Math.abs(energy - hoverGoal()) > 0.002 || disturbed() || realClock - lastTouch < RELAX * 7;
+    const [gx, gy] = focusGoal();
+    const camSettling =
+      Math.abs(smoothCamZoom - clamp(settings.cameraZoom, 0.68, 2.6)) > 0.002 ||
+      Math.abs(smoothFocusX - gx) > 0.001 ||
+      Math.abs(smoothFocusY - gy) > 0.001;
+    const settling =
+      Math.abs(energy - hoverGoal()) > 0.002 || camSettling || disturbed() || realClock - lastTouch < RELAX * 7;
     if (visible && !document.hidden && (animating || settling)) raf = requestAnimationFrame(tick);
   };
 
@@ -1660,6 +1724,8 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     tilt = 58,
     roll = -6,
     scale = 1.05,
+    cameraZoom = 1,
+    focusDisk = null,
     centerX = 0.5,
     centerY = 0.5,
     speed = 0.82,
@@ -1708,6 +1774,8 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     tilt,
     roll,
     scale,
+    cameraZoom,
+    focusDisk,
     centerX,
     centerY,
     speed,
@@ -1750,6 +1818,8 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
       tilt,
       roll,
       scale,
+      cameraZoom,
+      focusDisk,
       centerX,
       centerY,
       speed,

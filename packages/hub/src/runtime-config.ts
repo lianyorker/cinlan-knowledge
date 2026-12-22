@@ -326,8 +326,8 @@ export function applyRuntimeConfig(
   };
   writeFileSync(runtimePath(config.dataDir), `${JSON.stringify(payload, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
 
-  // 如果刚开启了 autoLoadout，立刻做一次自动工作记忆调度
-  if (body.evolution?.auto_loadout === true && config.evolution?.autoLoadout === true) {
+  // 修改自进化调度参数且自动工作记忆处于开启状态时，立刻重排一次自动槽位
+  if (body.evolution !== undefined && config.evolution?.autoLoadout === true) {
     core.autoScheduleLoadouts(db, {
       autoBudgetChars: config.evolution.autoBudgetChars,
       autoInjectMax: config.evolution.autoInjectMax,
@@ -504,7 +504,7 @@ export function buildCognitiveStatus(
     .prepare(
       `SELECT id, at, request_id, actor_user_id, actor_agent_id, action, target_type, target_id, detail
          FROM audit
-        WHERE action LIKE 'evolution/%' OR action LIKE 'cognitive/%' OR action = 'asset/feedback'
+        WHERE action LIKE 'evolution/%' OR action LIKE 'cognitive/%' OR action = 'asset/feedback' OR action = 'loadout/release-manual'
         ORDER BY id DESC
         LIMIT 20`,
     )

@@ -144,7 +144,7 @@ export function bindAsset(db: Db, actor: Principal, body: Record<string, unknown
     priority: priority ?? existing?.priority ?? 100,
     injection_mode: injection_mode ?? (existing?.injection_mode as InjectionMode | undefined) ?? "inject",
     pin_version: pin_version === undefined ? (existing?.pin_version ?? null) : pin_version,
-    source: existing?.source ?? "manual",
+    source: existing?.source === "template" ? "template" : "manual",
     bound_by: actor.user.id,
     created_at: existing?.created_at ?? nowIso(),
   };
@@ -231,6 +231,38 @@ export function syncTemplate(
       .all(agent.id) as unknown as BindingRow[]
   ).map(toBinding);
   return { applied, removed, template_agent_id: templateId, bindings };
+}
+
+/**
+ * 释放 Agent 的手工绑定槽位，使其立即交由自动工作记忆引擎动态调度：
+ * - 权限同其他配装动作：Agent Owner 或本团队 Team Admin；
+ * - 默认保护已锁定版本号（pin_version IS NOT NULL）的手工项，除非显式传 include_pinned: true；
+ * - 模板（template）绑定永远不动。
+ */
+export function releaseManualBindings(
+  db: Db,
+  actor: Principal,
+  body: Record<string, unknown>,
+): { agent: Agent; released: number; kept_pinned: number } {
+  const agent_id = typeof body["agent_id"] === "string" ? body["agent_id"] : "";
+  if (agent_id === "") throw invalid("invalid argument", ["agent_id is required"]);
+  const includePinned = body["include_pinned"] === true;
+
+  const agent = requireAgent(db, actor, agent_id);
+  requireAgentAuthority(db, actor, agent);
+  if (agent.status !== "active") throw notFound("agent not found");
+
+  return withTx(db, () => {
+    const pinnedRow = db
+      .prepare("SELECT COUNT(*) AS n FROM agent_asset WHERE agent_id = ? AND source = 'manual' AND pin_version IS NOT NULL")
+      .get(agent.id) as { n: number };
+    const keptPinned = includePinned ? 0 : Number(pinnedRow.n);
+    const delSql = includePinned
+      ? "DELETE FROM agent_asset WHERE agent_id = ? AND source = 'manual'"
+      : "DELETE FROM agent_asset WHERE agent_id = ? AND source = 'manual' AND pin_version IS NULL";
+    const res = db.prepare(delSql).run(agent.id);
+    return { agent, released: Number(res.changes), kept_pinned: keptPinned };
+  });
 }
 
 type BindingSpec = Pick<LoadoutBinding, "asset_id" | "priority" | "injection_mode" | "pin_version">;

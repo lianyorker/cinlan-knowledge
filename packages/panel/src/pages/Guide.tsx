@@ -145,6 +145,8 @@ export function GuidePage() {
                 <Code text={selected.setupCommand} />
                 <p>核对团队、Agent 和写入路径后，在命令末尾加 <code>--write</code> 再运行。随后检查连接。</p>
                 <Code text={`ck doctor --host ${host}`} />
+                <p>可选：在客户端会话结束钩子（如 Claude Code <code>SessionEnd</code> / <code>Stop</code>）配置以下命令，即可零感知自动提炼对话结论并落入收件箱草稿：</p>
+                <Code text={`ck hook session-end --host ${host} --agent ${member.team}/${agentName.trim()}`} />
               </> : <p>请核对团队、Agent 名称和客户端是否已适配。</p>}
           </Chapter>
           <Chapter id="verify">

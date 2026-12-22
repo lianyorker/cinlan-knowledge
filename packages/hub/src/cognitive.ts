@@ -854,6 +854,7 @@ export interface ConsolidateResult {
   embedded: number;
   tagged: { asset_id: string; tags: string[] }[];
   reflected: ReflectTopicOutcome[];
+  links_created: number;
   errors: string[];
 }
 
@@ -868,6 +869,7 @@ export async function runConsolidation(
   let embedded = 0;
   let tagged: { asset_id: string; tags: string[] }[] = [];
   let reflected: ReflectTopicOutcome[] = [];
+  let linksCreated = 0;
 
   const doEmbed = options.embed ?? (config.embedding?.provider !== undefined);
   const doTag = options.autoTag ?? (config.cognitive?.autoTag === true);
@@ -902,9 +904,17 @@ export async function runConsolidation(
     errors.push(...embOut.errors);
   }
 
-  // 基于语义向量自动发现同团队高相似资产的 relates_to 图谱边（严守可见性隔离：仅 team↔team 或同 owner private）
+  // 知识图谱语义关系自动发现：优先用 LLM 识别 supersedes / contradicts / depends_on / relates_to，再用向量高相似度兜底
   if (options.dryRun !== true && core.vecAvailable(db) && core.vecTableExists(db)) {
-    autoLinkSimilarAssets(db, actor.id, { limit: Math.min(options.limit ?? 40, 80) });
+    if (config.cognitive?.llm?.url && config.cognitive.llm.model) {
+      const llmLinkOut = await autoClassifyGraphRelations(db, actor.id, config.cognitive, {
+        limit: Math.min(options.limit ?? 12, 18),
+        fetchImpl: options.fetchImpl,
+      });
+      linksCreated += llmLinkOut.created;
+      errors.push(...llmLinkOut.errors);
+    }
+    linksCreated += autoLinkSimilarAssets(db, actor.id, { limit: Math.min(options.limit ?? 40, 80) });
   }
 
   // 如果启用了自动配装且整理产出了新 core 或新标签，顺手刷新受影响的自动工作记忆
@@ -916,7 +926,7 @@ export async function runConsolidation(
     });
   }
 
-  return { embedded, tagged, reflected, errors };
+  return { embedded, tagged, reflected, links_created: linksCreated, errors };
 }
 
 /** 写后轻钩子：当启用了服务端向量化时，后台异步为新建/更新资产补算向量（不阻塞 HTTP 返回）。 */
@@ -1035,6 +1045,235 @@ export function autoLinkSimilarAssets(
     }
   }
   return added;
+}
+
+interface CandidateGraphPair {
+  team_id: string;
+  older: { id: string; title: string; updated_at: string; excerpt: string };
+  newer: { id: string; title: string; updated_at: string; excerpt: string };
+  distance: number;
+}
+
+const VALID_LLM_RELATIONS = new Set(["supersedes", "contradicts", "depends_on", "relates_to"] as const);
+type LlmGraphRelation = "supersedes" | "contradicts" | "depends_on" | "relates_to";
+
+/**
+ * 基于语义向量近邻 + LLM 批量语义判别，自动发现记忆间的有向演化与冲突关系
+ * （supersedes / contradicts / depends_on / relates_to）。
+ * 严守可见性隔离：仅比较同团队 team↔team 或同 owner 的资产对，绝不跨用户泄漏私有内容。
+ */
+export async function autoClassifyGraphRelations(
+  db: Db,
+  actorUserId: string,
+  cfg: CognitiveConfig | undefined,
+  options: { limit?: number; maxDistance?: number; dryRun?: boolean; fetchImpl?: typeof fetch } = {},
+): Promise<{ created: number; errors: string[] }> {
+  if (!cfg?.llm?.url || !cfg.llm.model) return { created: 0, errors: [] };
+  if (!core.vecAvailable(db) || !core.vecTableExists(db)) return { created: 0, errors: [] };
+
+  const maxPairs = Math.max(1, Math.min(24, options.limit ?? 12));
+  const maxDist = options.maxDistance ?? 0.36; // cosine >= 0.64
+
+  const seeds = db
+    .prepare(
+      `SELECT ec.id AS chunk_id, ec.asset_id, a.team_id, a.visibility, a.owner_user_id,
+              a.title, a.summary, a.updated_at, v.content
+         FROM embedding_chunk ec
+         JOIN asset a ON a.id = ec.asset_id AND ec.version = a.current_version
+         JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
+        WHERE ec.seq_in_asset = 0 AND a.status = 'active' AND (a.expires_at IS NULL OR a.expires_at > ?)
+        ORDER BY a.updated_at DESC
+        LIMIT 60`,
+    )
+    .all(core.nowIso()) as unknown as {
+    chunk_id: number;
+    asset_id: string;
+    team_id: string;
+    visibility: string;
+    owner_user_id: string;
+    title: string;
+    summary: string;
+    updated_at: string;
+    content: string;
+  }[];
+
+  const existingEdgeStmt = db.prepare(
+    `SELECT relation, note FROM asset_link
+      WHERE (from_asset_id = ? AND to_asset_id = ?) OR (from_asset_id = ? AND to_asset_id = ?)`,
+  );
+
+  const pairKeys = new Set<string>();
+  const candidates: CandidateGraphPair[] = [];
+
+  for (const s of seeds) {
+    if (candidates.length >= maxPairs) break;
+    try {
+      const vecRow = db
+        .prepare("SELECT embedding FROM embedding_vec WHERE rowid = CAST(? AS INTEGER)")
+        .get(s.chunk_id) as { embedding?: Uint8Array } | undefined;
+      if (!vecRow?.embedding) continue;
+
+      const neighbors = db
+        .prepare(
+          `SELECT ec.asset_id, a.team_id, a.visibility, a.owner_user_id,
+                  a.title, a.summary, a.updated_at, v.content, v_knn.distance
+             FROM (SELECT rowid, distance FROM embedding_vec WHERE embedding MATCH ? AND k = 8) v_knn
+             JOIN embedding_chunk ec ON ec.id = v_knn.rowid
+             JOIN asset a ON a.id = ec.asset_id AND ec.version = a.current_version
+             JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
+            WHERE a.team_id = ? AND a.id != ? AND a.status = 'active'
+            ORDER BY v_knn.distance`,
+        )
+        .all(vecRow.embedding, s.team_id, s.asset_id) as unknown as {
+        asset_id: string;
+        team_id: string;
+        visibility: string;
+        owner_user_id: string;
+        title: string;
+        summary: string;
+        updated_at: string;
+        content: string;
+        distance: number;
+      }[];
+
+      for (const n of neighbors) {
+        if (candidates.length >= maxPairs) break;
+        if (n.distance > maxDist) continue;
+        const safePair =
+          (s.visibility === "team" && n.visibility === "team") || s.owner_user_id === n.owner_user_id;
+        if (!safePair) continue;
+
+        const [lo, hi] = s.asset_id < n.asset_id ? [s.asset_id, n.asset_id] : [n.asset_id, s.asset_id];
+        const key = `${lo}::${hi}`;
+        if (pairKeys.has(key)) continue;
+        pairKeys.add(key);
+
+        // 已有语义判别或明确非通用边（supersedes/contradicts/depends_on/derived_from）则跳过，避免重复调 LLM
+        const existing = existingEdgeStmt.all(lo, hi, hi, lo) as unknown as { relation: string; note: string }[];
+        const alreadyClassified = existing.some(
+          (e) =>
+            e.relation === "supersedes" ||
+            e.relation === "contradicts" ||
+            e.relation === "depends_on" ||
+            e.relation === "derived_from" ||
+            e.note.startsWith("llm-classified:"),
+        );
+        if (alreadyClassified) continue;
+
+        const sObj = {
+          id: s.asset_id,
+          title: s.title,
+          updated_at: s.updated_at,
+          excerpt: (s.summary || s.content).replace(/\s+/g, " ").slice(0, 260),
+        };
+        const nObj = {
+          id: n.asset_id,
+          title: n.title,
+          updated_at: n.updated_at,
+          excerpt: (n.summary || n.content).replace(/\s+/g, " ").slice(0, 260),
+        };
+        const sIsOlder =
+          sObj.updated_at < nObj.updated_at || (sObj.updated_at === nObj.updated_at && sObj.id < nObj.id);
+        candidates.push({
+          team_id: s.team_id,
+          older: sIsOlder ? sObj : nObj,
+          newer: sIsOlder ? nObj : sObj,
+          distance: n.distance,
+        });
+      }
+    } catch {
+      // 忽略单条损坏向量
+    }
+  }
+
+  if (candidates.length === 0) return { created: 0, errors: [] };
+
+  let created = 0;
+  const errors: string[] = [];
+  const BATCH_SIZE = 6;
+
+  for (let offset = 0; offset < candidates.length; offset += BATCH_SIZE) {
+    const batch = candidates.slice(offset, offset + BATCH_SIZE);
+    const promptLines = batch.map(
+      (p, idx) =>
+        `[${idx + 1}] 相似度 ${(1 - p.distance).toFixed(2)}\n` +
+        `  A（较早 ${p.older.updated_at.slice(0, 10)}）：《${p.older.title}》 — ${p.older.excerpt}\n` +
+        `  B（较新 ${p.newer.updated_at.slice(0, 10)}）：《${p.newer.title}》 — ${p.newer.excerpt}`,
+    );
+
+    try {
+      const json = await callLlmJson(
+        cfg.llm,
+        [
+          "你是工程知识图谱语义关系分类器。判断每对高相似记忆之间的精确关系：",
+          "- supersedes：B（新版/后续决策）取代、升级或替代了 A（旧方案/旧版本）",
+          "- contradicts：两条记忆存在明确事实冲突或操作规矩矛盾",
+          "- depends_on：其中一条的实现/操作依赖另一条的前置架构、工具或规范（用 direction 标明 B_to_A 表示 B 依赖 A，A_to_B 表示 A 依赖 B）",
+          "- relates_to：同域密切相关但无替代/冲突/强依赖关系",
+          "- none：只是字面偶合，不应建边",
+          "严格输出 JSON：{\"pairs\":[{\"pair\":1,\"relation\":\"supersedes|contradicts|depends_on|relates_to|none\",\"direction\":\"B_to_A|A_to_B\",\"reason\":\"<=28字简短中文理由\"}]}。",
+        ].join("\n"),
+        promptLines.join("\n\n"),
+        options.fetchImpl,
+      );
+
+      const items = Array.isArray(json["pairs"]) ? json["pairs"] : [];
+      for (const raw of items) {
+        const obj = (raw ?? {}) as Record<string, unknown>;
+        const pairIdx = typeof obj["pair"] === "number" ? Math.round(obj["pair"]) - 1 : -1;
+        if (pairIdx < 0 || pairIdx >= batch.length) continue;
+        const pair = batch[pairIdx]!;
+        const rel = typeof obj["relation"] === "string" ? obj["relation"].trim() : "";
+        if (!VALID_LLM_RELATIONS.has(rel as LlmGraphRelation)) continue;
+        const relation = rel as LlmGraphRelation;
+        const direction = obj["direction"] === "A_to_B" ? "A_to_B" : "B_to_A";
+        const reason =
+          typeof obj["reason"] === "string" && obj["reason"].trim()
+            ? obj["reason"].trim().slice(0, 100)
+            : `cosine:${(1 - pair.distance).toFixed(2)}`;
+
+        let fromId = pair.newer.id;
+        let toId = pair.older.id;
+        if (relation === "supersedes" || relation === "depends_on") {
+          if (direction === "A_to_B") {
+            fromId = pair.older.id;
+            toId = pair.newer.id;
+          }
+        } else {
+          [fromId, toId] = pair.older.id < pair.newer.id ? [pair.older.id, pair.newer.id] : [pair.newer.id, pair.older.id];
+        }
+
+        if (options.dryRun === true) {
+          created++;
+          continue;
+        }
+
+        const wrote = core.upsertAutoLink(db, {
+          teamId: pair.team_id,
+          fromAssetId: fromId,
+          toAssetId: toId,
+          relation,
+          weight: Math.max(0.6, Math.min(1, 1 - pair.distance)),
+          note: `llm-classified:${reason}`,
+          createdBy: actorUserId,
+        });
+        if (wrote) {
+          created++;
+          core.writeAudit(db, {
+            action: "evolution/auto-link",
+            actor_user_id: actorUserId,
+            target_type: "asset",
+            target_id: fromId,
+            detail: { to_asset_id: toId, relation, reason },
+          });
+        }
+      }
+    } catch (err) {
+      errors.push(`auto-link llm batch ${offset}: ${(err as Error).message.slice(0, 140)}`);
+    }
+  }
+
+  return { created, errors };
 }
 
 // ---------------------------------------------------------------------------

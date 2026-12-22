@@ -434,6 +434,78 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
     assert.equal(extOut.mode, "heuristic");
     assert.equal(extOut.candidates.length, 2);
     assert.equal(extOut.created_draft_ids.length, 2);
+
+    // autoClassifyGraphRelations：LLM 自动判别 supersedes 与 contradicts 语义边
+    const { autoClassifyGraphRelations, backfillEmbeddings } = await import("../src/cognitive.js");
+    const gA3 = await callRpc("asset/create", saKey, {
+      team_id: gTeamId,
+      type: "memory",
+      title: "165 防火墙旧方案（已废弃）",
+      content: "旧版在 165 上允许使用 firewall-cmd --reload 刷新防火墙规则。",
+      layer: "atom",
+      tags: ["ops"],
+    });
+    const a3Id = (gA3.env.data["asset"] as { id: string }).id;
+    assert.ok(a3Id);
+    await backfillEmbeddings(db, { dims: 64, provider: "local" }, { limit: 50 });
+
+    const llmClassOut = await autoClassifyGraphRelations(
+      db,
+      sa.id,
+      {
+        every: "12h",
+        autoTag: true,
+        autoReflect: false,
+        llm: { url: "http://mock.invalid/v1", model: "mock-llm" },
+      },
+      {
+        limit: 10,
+        maxDistance: 0.99,
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      pairs: [
+                        { pair: 1, relation: "supersedes", direction: "B_to_A", reason: "新版禁止 reload 取代旧方案" },
+                        { pair: 2, relation: "contradicts", direction: "B_to_A", reason: "两条规则对 reload 存在冲突" },
+                      ],
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      },
+    );
+    assert.ok(llmClassOut.created >= 1, `expected >=1 llm-classified link, got ${llmClassOut.created}`);
+    const allLinks = await callRpc("link/list", saKey, { team_id: gTeamId, limit: 20 });
+    const linkList = allLinks.env.data["links"] as { relation: string; note: string }[];
+    assert.ok(
+      linkList.some((l) => (l.relation === "supersedes" || l.relation === "contradicts") && l.note.startsWith("llm-classified:")),
+      "expected supersedes or contradicts edge created by LLM classifier",
+    );
+
+    // loadout/release-manual：释放未锁版本的手工绑定，保留 pin_version 锁版本项，并立即触发自动工作记忆调度
+    const agRes = await callRpc("agent/ensure", saKey, { team_id: gTeamId, name: "auto-bot", host: "claude-code" });
+    const agId = (agRes.env.data["agent"] as { id: string }).id;
+    await callRpc("loadout/bind", saKey, { agent_id: agId, asset_id: a1Id, injection_mode: "inject", pin_version: 1 });
+    await callRpc("loadout/bind", saKey, { agent_id: agId, asset_id: a2Id, injection_mode: "inject" });
+    await callRpc("cognitive/config-set", saKey, {
+      evolution: { auto_loadout: true, auto_budget_chars: 12000, auto_inject_max: 6, auto_catalog_max: 25 },
+    });
+    const relRes = await callRpc("loadout/release-manual", saKey, { agent_id: agId });
+    assert.equal(relRes.status, 200);
+    assert.equal(relRes.env.data["released"], 1);
+    assert.equal(relRes.env.data["kept_pinned"], 1);
+    assert.ok(relRes.env.data["auto_loadout"], "expected immediate auto_loadout summary");
+    const afterLoadout = await callRpc("loadout/get", saKey, { agent_id: agId });
+    const afterBindings = afterLoadout.env.data["bindings"] as { asset_id: string; source: string; pin_version: number | null }[];
+    assert.ok(afterBindings.some((b) => b.asset_id === a1Id && b.source === "manual" && b.pin_version === 1), "pinned manual kept");
+    assert.ok(afterBindings.some((b) => b.source === "auto"), "auto bindings immediately scheduled");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     closeDatabase(db);

@@ -835,6 +835,35 @@ write("loadout/sync-template", (ctx, body) => {
   };
 });
 
+// 释放手工绑定槽位交由自动工作记忆引擎动态调度，原子留审计并立刻对该 Agent 重排一次
+write("loadout/release-manual", (ctx, body) => {
+  rejectUnknownKeys(body, ["agent_id", "include_pinned"]);
+  const out = core.releaseManualBindings(ctx.db, ctx.principal, body);
+  let autoLoadout: { agents_scanned: number; agents_updated: number; bound: number; unbound: number } | undefined;
+  if (ctx.config?.evolution?.autoLoadout === true) {
+    autoLoadout = core.autoScheduleLoadouts(ctx.db, {
+      autoBudgetChars: ctx.config.evolution.autoBudgetChars,
+      autoInjectMax: ctx.config.evolution.autoInjectMax,
+      autoCatalogMax: ctx.config.evolution.autoCatalogMax,
+      agentIds: [out.agent.id],
+    });
+  }
+  return {
+    data: {
+      released: out.released,
+      kept_pinned: out.kept_pinned,
+      ...(autoLoadout ? { auto_loadout: autoLoadout } : {}),
+    },
+    target: { type: "agent", id: out.agent.id },
+    detail: {
+      released: out.released,
+      kept_pinned: out.kept_pinned,
+      include_pinned: body["include_pinned"] === true,
+      auto_bound: autoLoadout?.bound ?? 0,
+    },
+  };
+});
+
 // ---------------------------------------------------------------------------
 // 3.5 审批、用量
 // ---------------------------------------------------------------------------

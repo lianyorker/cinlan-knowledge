@@ -17,6 +17,7 @@ export const auditActions: Record<string, string> = {
   "loadout/unbind": "解除绑定",
   "loadout/set": "保存配装",
   "loadout/sync-template": "同步模板",
+  "loadout/release-manual": "释放手工槽位交由自动托管",
   "team/create": "新建团队",
   "team/update": "更新团队设置",
   "team/delete": "删除团队",
@@ -41,7 +42,12 @@ export const auditActions: Record<string, string> = {
   "evolution/auto-loadout": "自动工作记忆配装",
   "evolution/auto-tag": "自动归类主题标签",
   "evolution/auto-reflect": "自动蒸馏心智模型",
+  "evolution/auto-link": "自动发现知识图谱关联",
   "cognitive/config-set": "更新自进化与模型配置",
+  "cognitive/rebuild-embeddings": "重建语义向量索引",
+  "session/extract": "对话自动提炼记忆草稿",
+  "link/create": "建立知识图谱关联",
+  "link/delete": "删除知识图谱关联",
 };
 
 export const auditTargets: Record<string, string> = {
