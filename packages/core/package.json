@@ -1,6 +1,6 @@
 {
   "name": "@cinlan/knowledge-core",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "cinlan-knowledge 核心：SQLite 存储、迁移、标识与身份原语",
   "exports": {

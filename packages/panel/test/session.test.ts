@@ -32,7 +32,7 @@ test("只持久化 key 与当前团队，验证明细每次重取", () => {
     },
     is_system_admin: true,
     teams: [{ team_id: "team_1", team: "cinlan", role: "admin" }],
-    server_version: "0.1.0",
+    server_version: "1.0.0",
   });
 
   const raw = [...store.raw.values()].join("\n");
@@ -74,7 +74,7 @@ test("当前团队不在名下时回落到第一个团队", () => {
       { team_id: "t1", team: "a", role: "member" },
       { team_id: "t2", team: "b", role: "admin" },
     ],
-    server_version: "0.1.0",
+    server_version: "1.0.0",
   });
   assert.equal(s.currentTeam, "a");
 });

@@ -18,7 +18,7 @@ const member: Verification = {
     { team_id: "t1", team: "core", role: "member" },
     { team_id: "t2", team: "ops", role: "admin" },
   ],
-  server_version: "0.1.0",
+  server_version: "1.0.0",
 };
 
 const admin: Verification = { ...member, is_system_admin: true, teams: [] };

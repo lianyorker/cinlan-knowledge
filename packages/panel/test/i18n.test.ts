@@ -30,7 +30,7 @@ test("i18n switch toggles zh-CN and en-US cleanly across all panel dictionaries"
     },
     is_system_admin: true,
     teams: [{ team_id: "tem_1", team: "cinlan", role: "admin" }],
-    server_version: "0.1.0",
+    server_version: "1.0.0",
   };
 
   setLang("zh");

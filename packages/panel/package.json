@@ -1,6 +1,6 @@
 {
   "name": "@cinlan/knowledge-panel",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "cinlan-knowledge 控制台：React SPA，构建产物由 hub 托管在 /panel/",
