@@ -220,3 +220,19 @@ test("Origin：监听具体地址时，那个地址加端口就是自己的源",
   assert.equal((await verify(named.base, `http://10.20.30.40:${named.port}`)).status, 200);
   assert.equal((await verify(named.base, `http://10.20.30.41:${named.port}`)).status, 403);
 });
+
+test("静态资源支持弱 ETag 304 与大文件 gzip 压缩", async () => {
+  const bigBody = "/* panel bundle */\n" + "export const x = 'cinlan-knowledge-panel';\n".repeat(80);
+  writeFileSync(join(panelDir, "assets", "big-bundle.js"), bigBody);
+
+  const first = await fetch(`${hub.base}/panel/assets/big-bundle.js`, { headers: { "accept-encoding": "gzip" } });
+  assert.equal(first.status, 200);
+  const etag = first.headers.get("etag");
+  assert.ok(etag && etag.startsWith('W/"'), `expected weak etag, got ${etag}`);
+  assert.equal(first.headers.get("content-encoding"), "gzip");
+  assert.equal(await first.text(), bigBody);
+
+  const cached = await fetch(`${hub.base}/panel/assets/big-bundle.js`, { headers: { "if-none-match": etag } });
+  assert.equal(cached.status, 304);
+  assert.equal(await cached.text(), "");
+});

@@ -44,8 +44,10 @@ export interface ActionContext {
   server_version: string;
   /** hub 的数据目录；只有 `system/backup` 用它定落点 */
   data_dir: string;
-  /** hub 配置；用于 M1/M2/M3 可选认知增强（缺省时不启用，保持纯历史行为） */
+  /** hub 配置；用于自进化、向量与大模型运行时能力 */
   config?: HubConfig;
+  /** 热更新运行时配置后的调度器重载回调 */
+  onConfigChanged?: () => void;
 }
 
 export type ActionHandler = (ctx: ActionContext, body: Record<string, unknown>) => unknown | Promise<unknown>;
@@ -904,6 +906,15 @@ write("review/decide", (ctx, body) => {
     data: { review },
     target: { type: "review", id: review.id },
     detail: { status: review.status, decision: body["decision"] ?? null, asset_id: review.asset_id },
+    afterCommit:
+      review.status === "approved"
+        ? () => {
+            if (review.kind === "update" || review.kind === "share") {
+              schedulePostWriteEmbed(ctx.db, ctx.config, review.asset_id);
+            }
+            refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: review.team_id });
+          }
+        : undefined,
   };
 });
 
@@ -1015,6 +1026,7 @@ write("cognitive/config-set", (ctx, body) => {
     },
     target: { type: "system", id: "cognitive" },
     detail: out.detail,
+    afterCommit: () => ctx.onConfigChanged?.(),
   };
 });
 

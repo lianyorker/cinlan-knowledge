@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Expand, Minimize, Minus, Orbit, Pause, Play, Plus, RotateCw } from "lucide-react";
 import type { Asset, AssetLink } from "@cinlan/knowledge-sdk";
-import BinaryOrbits, {
-  type BinaryOrbitsHandle,
-  type GalaxyGraphEdge,
-  type GalaxyMemoryNode,
-  type ProjectedNode,
+import type {
+  BinaryOrbitsHandle,
+  GalaxyGraphEdge,
+  GalaxyMemoryNode,
+  ProjectedNode,
 } from "../components/cosmos/BinaryOrbits.js";
+
+/** 按需懒加载 Three.js 旋涡星云引擎（546KB），列表/检索/控制台首屏零加载开销。 */
+const BinaryOrbits = lazy(() => import("../components/cosmos/BinaryOrbits.js"));
 import { assetTypeLabel } from "../lib/format.js";
 import { deliveryStatus, MAX_STARS, primaryTopic, topicName, total, type Receipt, type Topic } from "../lib/space.js";
 import {
@@ -591,46 +594,48 @@ function GalaxyViewport({
     >
       <div className="sp-cosmos-stage" style={{ width: `${stageW}px`, height: `${stageH}px` }}>
         {!webglFailed ? (
-          <BinaryOrbits
-            ref={orbitsRef}
-            className="sp-webgl-host"
-            colors={palette}
-            backgroundColor="#04020B"
-            mode="glow"
-            stars={large ? 72000 : box.w < 640 ? 22000 : 54000}
-            quality={box.w < 640 ? 0.8 : 1}
-            starSize={large ? 1.85 : 1.72}
-            sparkle={0.56}
-            arms={SPIRAL_ARMS}
-            twist={SPIRAL_TWIST}
-            armStrength={0.56}
-            dust={0.52}
-            core={1.08}
-            coreSize={0.075}
-            thickness={0.036}
-            yaw={yaw}
-            tilt={tilt}
-            roll={-6}
-            scale={large ? 1.08 : 1.04}
-            cameraZoom={cameraZoom}
-            focusNodeId={focusNodeId}
-            orbitSlowdown={Boolean(hover)}
-            centerX={0.5}
-            centerY={0.5}
-            speed={0.62}
-            twinkle={0.34}
-            depth={0.46}
-            glow={0.58}
-            intensity={1.15}
-            hoverWake
-            clickRipple
-            hoverBoost={0.38}
-            paused={!flowing}
-            memoryNodes={galaxy.memoryNodes}
-            activeEdges={activeEdges}
-            onProject={handleProject}
-            onFallback={() => setWebglFailed(true)}
-          />
+          <Suspense fallback={<div className="sp-webgl-host" style={{ backgroundColor: "#04020B" }} />}>
+            <BinaryOrbits
+              ref={orbitsRef}
+              className="sp-webgl-host"
+              colors={palette}
+              backgroundColor="#04020B"
+              mode="glow"
+              stars={large ? 72000 : box.w < 640 ? 22000 : 54000}
+              quality={box.w < 640 ? 0.8 : 1}
+              starSize={large ? 1.85 : 1.72}
+              sparkle={0.56}
+              arms={SPIRAL_ARMS}
+              twist={SPIRAL_TWIST}
+              armStrength={0.56}
+              dust={0.52}
+              core={1.08}
+              coreSize={0.075}
+              thickness={0.036}
+              yaw={yaw}
+              tilt={tilt}
+              roll={-6}
+              scale={large ? 1.08 : 1.04}
+              cameraZoom={cameraZoom}
+              focusNodeId={focusNodeId}
+              orbitSlowdown={Boolean(hover)}
+              centerX={0.5}
+              centerY={0.5}
+              speed={0.62}
+              twinkle={0.34}
+              depth={0.46}
+              glow={0.58}
+              intensity={1.15}
+              hoverWake
+              clickRipple
+              hoverBoost={0.38}
+              paused={!flowing}
+              memoryNodes={galaxy.memoryNodes}
+              activeEdges={activeEdges}
+              onProject={handleProject}
+              onFallback={() => setWebglFailed(true)}
+            />
+          </Suspense>
         ) : (
           <canvas ref={fallbackCanvasRef} className="sp-cosmos-canvas" aria-hidden="true" />
         )}

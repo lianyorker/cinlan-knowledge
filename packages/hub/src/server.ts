@@ -24,6 +24,8 @@ export interface ServerDeps {
   config: HubConfig;
   /** panel 构建产物（`vite build` 的 dist）所在目录；不给或目录里没有 index.html 时 `/panel/` 回 404 */
   panelDir?: string;
+  /** 控制台热更新运行时配置后的回调（重设自进化与睡眠整理定时器） */
+  onConfigChanged?: () => void;
 }
 
 /** 处理一个请求要的全套：依赖 + 这个 hub 实例的限流计数（跨请求共用，`/api/v1` 与 `/mcp` 同一份）。 */
@@ -134,7 +136,7 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
       sendError(res, "FORBIDDEN", rid, "origin not allowed", head);
       return;
     }
-    const served = await servePanel(deps.panelDir, path.slice("/panel/".length), res, head);
+    const served = await servePanel(deps.panelDir, path.slice("/panel/".length), res, head, req);
     if (served !== "sent") sendError(res, "NOT_FOUND", rid, served === "not_built" ? "panel is not built" : "not found", head);
     return;
   }
@@ -211,10 +213,11 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
         server_version: SERVER_VERSION,
         data_dir: deps.config.dataDir,
         config: deps.config,
+        onConfigChanged: deps.onConfigChanged,
       },
       parsed as Record<string, unknown>,
     );
-    sendJson(res, ok(data, rid), head);
+    sendJson(res, ok(data, rid), head, {}, req);
   } catch (err) {
     // DomainError 按业务码原样回传；其余异常一律 INTERNAL，不降级成 400
     if (isDomainError(err)) {
@@ -243,7 +246,7 @@ function resolvePrincipal(db: Db, user: User, req: IncomingMessage): Principal {
 
 export function createHubServer(deps: ServerDeps): Server {
   const full: RequestDeps = { ...deps, limiter: createRateLimiter(deps.config.limits.rateLimit ?? DEFAULT_RATE_LIMIT) };
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     handleRequest(full, req, res).catch((err: Error) => {
       if (!res.headersSent) {
         sendJson(res, fail("INTERNAL", requestId(req), { detail: "internal error" }), false);
@@ -251,4 +254,9 @@ export function createHubServer(deps: ServerDeps): Server {
       process.stderr.write(`${JSON.stringify({ level: "error", error: err.message })}\n`);
     });
   });
+  // 慢连接与僵尸连接超时防护（同时允许 LLM 整理/问答长请求正常完成）
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 30_000;
+  server.requestTimeout = 120_000;
+  return server;
 }

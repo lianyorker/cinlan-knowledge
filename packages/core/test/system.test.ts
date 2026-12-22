@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IntegrityIssue, IntegrityReport } from "@cinlan/knowledge-sdk";
@@ -12,7 +12,7 @@ import { setVisibilityThroughGate, updateThroughGate } from "../src/review.js";
 import { reportUsage } from "../src/usage.js";
 import { writeAudit } from "../src/audit.js";
 import { searchAssets } from "../src/search.js";
-import { checkIntegrity, createBackup, systemStats } from "../src/system.js";
+import { checkIntegrity, createBackup, formatBackupFilename, pruneBackups, systemStats } from "../src/system.js";
 import type { Principal } from "../src/access.js";
 
 function tempDir(): string {
@@ -128,7 +128,7 @@ test("system: stats counts the whole inventory, SA only", () => {
     const { db, sa, alice } = seed(dir);
     const stats = systemStats(db, sa);
     assert.match(stats.generated_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    assert.equal(stats.schema_version, 4);
+    assert.equal(stats.schema_version, 5);
     assert.ok(Number.isInteger(stats.db_bytes) && stats.db_bytes > 0);
     assert.deepEqual(stats.users, { total: 4, active: 3, disabled: 1 });
     assert.equal(stats.teams, 2);
@@ -331,6 +331,46 @@ test("system: backup is a VACUUM INTO copy that never overwrites and passes inte
       closeDatabase(copy);
     }
     closeDatabase(db);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("system: pruneBackups sorts mixed dashed/compact timestamps accurately and migration 0005 installs perf indexes", () => {
+  const dir = tempDir();
+  try {
+    const bdir = join(dir, "backups");
+    mkdirSync(bdir, { recursive: true });
+    // 较旧的紧凑格式 vs 较新的旧版连字符格式：按纯数字时间排序应保留最新的两份，绝不误删最新定时备份
+    writeFileSync(join(bdir, "knowledge-20261220T090000Z.db"), "old1");
+    writeFileSync(join(bdir, "knowledge-20261221T090000Z.db"), "mid");
+    writeFileSync(join(bdir, "knowledge-2026-12-22T09-00-00-000Z.db"), "newest-dashed");
+    assert.match(formatBackupFilename(new Date("2026-12-22T09:00:00.000Z")), /^knowledge-20261222T090000Z\.db$/);
+
+    const pruned = pruneBackups(bdir, 2);
+    assert.deepEqual(pruned, ["knowledge-20261220T090000Z.db"]);
+    assert.deepEqual(readdirSync(bdir).sort(), ["knowledge-2026-12-22T09-00-00-000Z.db", "knowledge-20261221T090000Z.db"]);
+
+    const db = openDatabase({ file: ":memory:" });
+    try {
+      const idx = (
+        db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all() as unknown as { name: string }[]
+      ).map((r) => r.name);
+      for (const expected of [
+        "audit_action_id",
+        "audit_target",
+        "audit_at",
+        "acl_subject",
+        "agent_asset_asset",
+        "usage_daily_asset_day",
+        "asset_team_status_updated",
+        "asset_expires",
+      ]) {
+        assert.ok(idx.includes(expected), `missing index ${expected}`);
+      }
+    } finally {
+      closeDatabase(db);
+    }
   } finally {
     cleanup(dir);
   }

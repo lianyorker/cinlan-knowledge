@@ -229,6 +229,10 @@ export type VerifyResult =
   | { ok: true; principal: VerifiedPrincipal }
   | { ok: false; reason: VerifyFailure };
 
+/** 同一连接上同一把 key 的 last_used_at 写盘节流（60 秒），避免高频读请求争抢 SQLite 写锁。 */
+const KEY_TOUCH_INTERVAL_MS = 60_000;
+const keyTouchCache = new WeakMap<Db, Map<string, number>>();
+
 /**
  * Bearer key 校验：前缀查找 → 摘要定长比较 → 吊销 / 过期 / 用户禁用。
  * 对调用方只暴露 UNAUTHORIZED，reason 仅用于日志。
@@ -238,12 +242,12 @@ export function verifyUserKey(db: Db, key: string): VerifyResult {
   if (!m) return { ok: false, reason: "shape" };
   const row = db
     .prepare(
-      `SELECT k.id AS key_id, k.digest, k.revoked_at, k.expires_at, u.*
+      `SELECT k.id AS key_id, k.digest, k.revoked_at, k.expires_at, k.last_used_at, u.*
        FROM user_key k JOIN user u ON u.id = k.user_id
        WHERE k.prefix = ?`,
     )
     .get(m[1]!) as
-    | (UserRow & { key_id: string; digest: string; revoked_at: string | null; expires_at: string | null })
+    | (UserRow & { key_id: string; digest: string; revoked_at: string | null; expires_at: string | null; last_used_at: string | null })
     | undefined;
   if (!row) return { ok: false, reason: "unknown" };
 
@@ -253,7 +257,17 @@ export function verifyUserKey(db: Db, key: string): VerifyResult {
   if (row.expires_at !== null && row.expires_at <= nowIso()) return { ok: false, reason: "expired" };
   if (row.status !== "active") return { ok: false, reason: "disabled" };
 
-  db.prepare("UPDATE user_key SET last_used_at = ? WHERE id = ?").run(nowIso(), row.key_id);
+  const nowMs = Date.now();
+  let seen = keyTouchCache.get(db);
+  if (!seen) {
+    seen = new Map();
+    keyTouchCache.set(db, seen);
+  }
+  const prevMs = seen.get(row.key_id);
+  if (row.last_used_at === null || prevMs === undefined || nowMs - prevMs >= KEY_TOUCH_INTERVAL_MS) {
+    db.prepare("UPDATE user_key SET last_used_at = ? WHERE id = ?").run(nowIso(), row.key_id);
+    seen.set(row.key_id, nowMs);
+  }
   return { ok: true, principal: { user: toUser(row), key_id: row.key_id } };
 }
 

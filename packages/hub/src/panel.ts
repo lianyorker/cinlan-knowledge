@@ -1,7 +1,9 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
+import { createBrotliCompress, createGzip, constants as zlibConstants } from "node:zlib";
+import { negotiateEncoding } from "./http.js";
 
 /** panel 是静态 SPA：只有 `vite build` 的产物，没有服务端渲染。 */
 
@@ -16,6 +18,8 @@ const MIME: Record<string, string> = {
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
 };
+
+const COMPRESSIBLE_EXTS = new Set([".html", ".js", ".css", ".json", ".svg", ".txt"]);
 
 /**
  * User Key 存在 sessionStorage 里，页面被注入脚本就等于丢 key：脚本与连接只许同源，
@@ -42,15 +46,51 @@ async function isFile(file: string): Promise<boolean> {
   }
 }
 
-async function sendFile(res: ServerResponse, file: string, cacheControl: string, head: boolean): Promise<void> {
+async function sendFile(
+  res: ServerResponse,
+  file: string,
+  cacheControl: string,
+  head: boolean,
+  req?: IncomingMessage,
+): Promise<void> {
   const info = await stat(file);
   const ext = extname(file).toLowerCase();
-  res.writeHead(200, {
+  const etag = `W/"${info.size.toString(16)}-${Math.trunc(info.mtimeMs).toString(16)}"`;
+  const baseHeaders: Record<string, string | number> = {
     "content-type": MIME[ext] ?? "application/octet-stream",
-    "content-length": info.size,
     "cache-control": cacheControl,
+    etag,
     "x-content-type-options": "nosniff",
     ...(ext === ".html" ? { "content-security-policy": CSP, "referrer-policy": "no-referrer" } : {}),
+  };
+
+  const inm = req?.headers["if-none-match"];
+  if (typeof inm === "string" && inm.trim() === etag) {
+    res.writeHead(304, { etag, "cache-control": cacheControl, vary: "accept-encoding" });
+    res.end();
+    return;
+  }
+
+  const enc = !head && info.size >= 1024 && COMPRESSIBLE_EXTS.has(ext) ? negotiateEncoding(req) : null;
+  if (enc) {
+    res.writeHead(200, {
+      ...baseHeaders,
+      "content-encoding": enc,
+      vary: "accept-encoding",
+    });
+    const stream = createReadStream(file);
+    const compressor =
+      enc === "br"
+        ? createBrotliCompress({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } })
+        : createGzip({ level: 6 });
+    stream.pipe(compressor).pipe(res);
+    return;
+  }
+
+  res.writeHead(200, {
+    ...baseHeaders,
+    "content-length": info.size,
+    ...(COMPRESSIBLE_EXTS.has(ext) ? { vary: "accept-encoding" } : {}),
   });
   if (head) {
     res.end();
@@ -69,6 +109,7 @@ export async function servePanel(
   rest: string,
   res: ServerResponse,
   head: boolean,
+  req?: IncomingMessage,
 ): Promise<"sent" | "not_built" | "not_found"> {
   if (panelDir === undefined) return "not_built";
   const root = resolve(panelDir);
@@ -89,10 +130,10 @@ export async function servePanel(
   if (target !== root && (await isFile(target))) {
     // 只有 assets/ 下的文件名带内容 hash，才能让浏览器长期缓存
     const hashed = target.startsWith(join(root, "assets") + sep);
-    await sendFile(res, target, hashed ? "public, max-age=31536000, immutable" : "no-cache", head);
+    await sendFile(res, target, hashed ? "public, max-age=31536000, immutable" : "no-cache", head, req);
     return "sent";
   }
   if (extname(rel) !== "") return "not_found";
-  await sendFile(res, index, "no-cache", head);
+  await sendFile(res, index, "no-cache", head, req);
   return "sent";
 }

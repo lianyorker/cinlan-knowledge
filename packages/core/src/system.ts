@@ -291,8 +291,8 @@ export function checkIntegrity(db: Db, actor: User): IntegrityReport {
 // 备份
 // ---------------------------------------------------------------------------
 
-/** knowledge-20261113T090000Z.db：UTC、精确到秒、不含冒号（Windows 也能落）。 */
-function backupName(at: Date): string {
+/** knowledge-20261113T090000Z.db：UTC、精确到秒、不含冒号（Windows 也能落）；手动与定时备份统一用同一命名。 */
+export function formatBackupFilename(at = new Date()): string {
   return `knowledge-${at.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z")}.db`;
 }
 
@@ -302,7 +302,7 @@ function backupName(at: Date): string {
  */
 export function createBackup(db: Db, actor: User, dir: string, at = new Date()): BackupInfo {
   requireSystemAdmin(actor);
-  const file = backupName(at);
+  const file = formatBackupFilename(at);
   const path = join(dir, file);
   mkdirSync(dir, { recursive: true });
   if (existsSync(path)) throw alreadyExists(`backup already exists: ${file}`);
@@ -312,6 +312,12 @@ export function createBackup(db: Db, actor: User, dir: string, at = new Date()):
 
 const BACKUP_FILE_RE = /^knowledge-\d{4}.*\.db$/;
 
+/** 提取文件名里的纯数字时间戳，确保历史带连字符格式（2026-12-22T...）与标准格式（20261222T...）排序严格一致。 */
+function backupSortKey(name: string): string {
+  const digits = name.replace(/\D/g, "");
+  return digits.padEnd(17, "0");
+}
+
 /**
  * 备份自动轮转：保留最新 `keep` 份 `knowledge-*.db`，删除超出保留上限的历史备份。
  * 返回已清理的文件名列表，单文件删除失败不中断其余清理。
@@ -320,7 +326,12 @@ export function pruneBackups(dir: string, keep: number): string[] {
   if (!Number.isInteger(keep) || keep < 1 || !existsSync(dir)) return [];
   const files = readdirSync(dir)
     .filter((name) => BACKUP_FILE_RE.test(name))
-    .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0)); // ISO 时间戳降序：最新在前
+    .sort((a, b) => {
+      const ka = backupSortKey(a);
+      const kb = backupSortKey(b);
+      if (ka !== kb) return ka < kb ? 1 : -1;
+      return a < b ? 1 : a > b ? -1 : 0;
+    });
   const pruned: string[] = [];
   for (const name of files.slice(keep)) {
     try {

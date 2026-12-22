@@ -6,6 +6,7 @@ import migration0001 from "./migrations/0001.js";
 import migration0002 from "./migrations/0002.js";
 import migration0003 from "./migrations/0003.js";
 import migration0004 from "./migrations/0004.js";
+import migration0005 from "./migrations/0005.js";
 
 /**
  * 全仓库唯一 import node:sqlite 的地方。
@@ -17,7 +18,7 @@ export interface Migration {
   sql: string;
 }
 
-export const MIGRATIONS: Migration[] = [migration0001, migration0002, migration0003, migration0004];
+export const MIGRATIONS: Migration[] = [migration0001, migration0002, migration0003, migration0004, migration0005];
 
 export type Db = DatabaseSync;
 
@@ -36,6 +37,8 @@ export function openDatabase(options: OpenOptions): Db {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA synchronous = NORMAL;");
+  db.exec("PRAGMA cache_size = -16000;");
+  db.exec("PRAGMA temp_store = MEMORY;");
   // sqlite-vec 机会式加载：平台没有预编译产物时照常启动（纯 FTS 模式，O-9）。
   // 扩展只活在连接期，不落盘；vec0 虚表由 embedding.ts 的 ensureVec0 补建。
   try {
@@ -90,5 +93,10 @@ export function backupTo(db: Db, file: string): void {
 }
 
 export function closeDatabase(db: Db): void {
+  try {
+    db.exec("PRAGMA optimize;");
+  } catch {
+    // 只读或已关闭连接忽略
+  }
   db.close();
 }

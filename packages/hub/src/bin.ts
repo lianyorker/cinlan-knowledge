@@ -9,6 +9,7 @@ import {
   createUserKey,
   ensureVec0,
   evolutionTick,
+  formatBackupFilename,
   openDatabase,
   pruneBackups,
 } from "@cinlan/knowledge-core";
@@ -88,7 +89,7 @@ async function serve(argv: string[]): Promise<void> {
       }) + "\n",
     );
   }
-  // P5（optimization-analysis §1.4）：配置了 backup.every 才开自动备份，并按 backup.keep（默认 14）自动轮转清理旧备份
+  // P5（optimization-analysis §1.4）：配置了 backup.every 才开自动备份，统一使用 formatBackupFilename 避免轮转排序冲突
   let backupTimer: ReturnType<typeof setInterval> | null = null;
   if (config.backup !== undefined) {
     const hours = Number(config.backup.every.slice(0, -1));
@@ -96,7 +97,7 @@ async function serve(argv: string[]): Promise<void> {
     backupTimer = setInterval(() => {
       try {
         const dir = join(config.dataDir, "backups");
-        const name = `knowledge-${new Date().toISOString().replace(/[:.]/g, "-")}.db`;
+        const name = formatBackupFilename();
         backupTo(db, join(dir, name));
         const pruned = pruneBackups(dir, keepCount);
         process.stderr.write(
@@ -107,30 +108,64 @@ async function serve(argv: string[]): Promise<void> {
       }
     }, hours * 3600_000);
   }
-  // 自进化闭环（v1/v2）：草稿自愈 + 负反馈降权 + 可选 M1 自动工作记忆调度
+  // 可热重载的自进化与认知睡眠整理调度器：控制台修改 every 或开关后免重启立即重排定时器
   let evolutionTimer: ReturnType<typeof setInterval> | null = null;
-  if (config.evolution !== undefined) {
-    const evo = config.evolution;
-    const hours = Number(evo.every.slice(0, -1));
-    evolutionTimer = setInterval(() => {
-      const liveEvo = config.evolution;
-      if (!liveEvo) return;
-      try {
-        const out = evolutionTick(db, {
-          adoptAfterHours: liveEvo.adoptAfterHours,
-          archiveAfterDays: liveEvo.archiveAfterDays,
-          autoLoadout: liveEvo.autoLoadout,
-          autoBudgetChars: liveEvo.autoBudgetChars,
-          autoInjectMax: liveEvo.autoInjectMax,
-          autoCatalogMax: liveEvo.autoCatalogMax,
-        });
-        process.stderr.write(JSON.stringify({ level: "info", msg: "evolution tick", ...out }) + "\n");
-      } catch (err) {
-        process.stderr.write(JSON.stringify({ level: "error", msg: "evolution tick failed", error: (err as Error).message }) + "\n");
+  let cognitiveTimer: ReturnType<typeof setInterval> | null = null;
+  const rescheduleTimers = (): void => {
+    if (evolutionTimer !== null) {
+      clearInterval(evolutionTimer);
+      evolutionTimer = null;
+    }
+    if (config.evolution?.every) {
+      const hours = Number(config.evolution.every.slice(0, -1));
+      if (Number.isFinite(hours) && hours > 0) {
+        evolutionTimer = setInterval(() => {
+          const liveEvo = config.evolution;
+          if (!liveEvo) return;
+          try {
+            const out = evolutionTick(db, {
+              adoptAfterHours: liveEvo.adoptAfterHours,
+              archiveAfterDays: liveEvo.archiveAfterDays,
+              autoLoadout: liveEvo.autoLoadout,
+              autoBudgetChars: liveEvo.autoBudgetChars,
+              autoInjectMax: liveEvo.autoInjectMax,
+              autoCatalogMax: liveEvo.autoCatalogMax,
+            });
+            process.stderr.write(JSON.stringify({ level: "info", msg: "evolution tick", ...out }) + "\n");
+          } catch (err) {
+            process.stderr.write(JSON.stringify({ level: "error", msg: "evolution tick failed", error: (err as Error).message }) + "\n");
+          }
+        }, hours * 3600_000);
       }
-    }, hours * 3600_000);
-  }
-  // M2 启动轻回填 + M3 睡眠整理定时器
+    }
+
+    if (cognitiveTimer !== null) {
+      clearInterval(cognitiveTimer);
+      cognitiveTimer = null;
+    }
+    if (config.cognitive?.every) {
+      const hours = Number(config.cognitive.every.slice(0, -1));
+      if (Number.isFinite(hours) && hours > 0) {
+        cognitiveTimer = setInterval(() => {
+          const sa = db
+            .prepare("SELECT id, name, display_name, is_system_admin, status, created_at FROM user WHERE is_system_admin = 1 AND status = 'active' ORDER BY created_at LIMIT 1")
+            .get() as { id: string; name: string; display_name: string; is_system_admin: number; status: "active" | "disabled"; created_at: string } | undefined;
+          if (!sa) return;
+          const actor = { ...sa, is_system_admin: true };
+          void runConsolidation(db, config, actor)
+            .then((out) => {
+              process.stderr.write(JSON.stringify({ level: "info", msg: "cognitive consolidation", ...out }) + "\n");
+            })
+            .catch((err) => {
+              process.stderr.write(JSON.stringify({ level: "error", msg: "cognitive consolidation failed", error: (err as Error).message }) + "\n");
+            });
+        }, hours * 3600_000);
+      }
+    }
+  };
+  rescheduleTimers();
+
+  // 启动轻回填（仅配置了服务端向量引擎时）
   if (config.embedding?.provider !== undefined) {
     void backfillEmbeddings(db, config.embedding, { limit: 100 })
       .then((out) => {
@@ -142,25 +177,8 @@ async function serve(argv: string[]): Promise<void> {
         process.stderr.write(JSON.stringify({ level: "warn", msg: "startup embedding backfill failed", error: (err as Error).message }) + "\n");
       });
   }
-  let cognitiveTimer: ReturnType<typeof setInterval> | null = null;
-  if (config.cognitive?.every !== undefined) {
-    const hours = Number(config.cognitive.every.slice(0, -1));
-    cognitiveTimer = setInterval(() => {
-      const sa = db
-        .prepare("SELECT id, name, display_name, is_system_admin, status, created_at FROM user WHERE is_system_admin = 1 AND status = 'active' ORDER BY created_at LIMIT 1")
-        .get() as { id: string; name: string; display_name: string; is_system_admin: number; status: "active" | "disabled"; created_at: string } | undefined;
-      if (!sa) return;
-      const actor = { ...sa, is_system_admin: true };
-      void runConsolidation(db, config, actor)
-        .then((out) => {
-          process.stderr.write(JSON.stringify({ level: "info", msg: "cognitive consolidation", ...out }) + "\n");
-        })
-        .catch((err) => {
-          process.stderr.write(JSON.stringify({ level: "error", msg: "cognitive consolidation failed", error: (err as Error).message }) + "\n");
-        });
-    }, hours * 3600_000);
-  }
-  const server = createHubServer({ db, config, panelDir: PANEL_DIR });
+
+  const server = createHubServer({ db, config, panelDir: PANEL_DIR, onConfigChanged: rescheduleTimers });
   if (!existsSync(join(PANEL_DIR, "index.html"))) {
     process.stderr.write(
       JSON.stringify({ level: "warn", msg: "panel is not built; /panel/ returns 404", panelDir: PANEL_DIR, fix: "pnpm -F @cinlan/knowledge-panel build" }) + "\n",

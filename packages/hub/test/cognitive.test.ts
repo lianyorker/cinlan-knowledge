@@ -68,7 +68,8 @@ test("M1 + M2 + M4 end-to-end on real Hub: auto-loadout on write, local semantic
 
   const sa = createUser(db, { name: "sa", display_name: "SA", is_system_admin: true });
   const saKey = createUserKey(db, sa.id, "k").key;
-  const server = createHubServer({ db, config });
+  let configReloaded = 0;
+  const server = createHubServer({ db, config, onConfigChanged: () => { configReloaded++; } });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -272,7 +273,8 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
   const saKey = createUserKey(db, sa.id, "k").key;
   const member = createUser(db, { name: "bob", display_name: "Bob" });
   const bobKey = createUserKey(db, member.id, "k").key;
-  const server = createHubServer({ db, config });
+  let configReloaded = 0;
+  const server = createHubServer({ db, config, onConfigChanged: () => { configReloaded++; } });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -506,6 +508,23 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
     const afterBindings = afterLoadout.env.data["bindings"] as { asset_id: string; source: string; pin_version: number | null }[];
     assert.ok(afterBindings.some((b) => b.asset_id === a1Id && b.source === "manual" && b.pin_version === 1), "pinned manual kept");
     assert.ok(afterBindings.some((b) => b.source === "auto"), "auto bindings immediately scheduled");
+    assert.ok(configReloaded >= 1, `expected onConfigChanged callback to fire on config-set, got ${configReloaded}`);
+
+    // HTTP gzip 压缩：超过 1KB 的 JSON 响应带 accept-encoding: gzip 应回 content-encoding: gzip
+    const bigRes = await fetch(`${base}/api/v1/cognitive/status`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${saKey}`,
+        "accept-encoding": "gzip",
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(bigRes.status, 200);
+    assert.equal(bigRes.headers.get("content-encoding"), "gzip");
+    assert.equal(bigRes.headers.get("vary"), "accept-encoding");
+    const bigJson = (await bigRes.json()) as { code: number; data: { config: unknown } };
+    assert.equal(bigJson.code, 0);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     closeDatabase(db);
