@@ -1,5 +1,15 @@
 # 星澜记忆中枢（cinlan-knowledge）
 
+<p>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
+  <a href="#系统架构"><img src="https://img.shields.io/badge/Storage-SQLite%20%2B%20FTS5%20%2B%20sqlite--vec-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite + FTS5 + sqlite-vec" /></a>
+  <a href="#13-个同源-mcp-工具全景"><img src="https://img.shields.io/badge/MCP-stdio%20%26%20Streamable%20HTTP-6E56CF?style=flat-square" alt="Dual-Transport MCP" /></a>
+  <a href="#适配宿主矩阵"><img src="https://img.shields.io/badge/Hosts-8%2B%20Ready-0EA5E9?style=flat-square" alt="8+ Coding Hosts" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge"><img src="https://img.shields.io/badge/GitHub-cinlan--knowledge-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub" /></a>
+</p>
+
+**简体中文** | [English](./README-us.md) · [GitHub 仓库](https://github.com/lianyorker/cinlan-knowledge)
+
 面向多 Agent 协作与工程团队的**自进化记忆中枢（Memory Hub）**。
 
 在一个进程、一个端口（默认 `8424`）、一个 SQLite 数据库文件内，把散落在各客户端会话里的经验、规范、技能（`SKILL.md`）、运维手册（Wiki）和代码结构图统一沉淀为**受权限治理、可自进化、跨宿主实时投递**的结构化知识资产。

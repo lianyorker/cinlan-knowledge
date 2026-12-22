@@ -148,6 +148,7 @@ button:where(:not(.t-button)) {
   font-size: 20px;
   border-radius: var(--ck-radius-sm);
   color: var(--ck-text-2);
+  text-decoration: none;
 }
 
 .ck-icon-btn:hover { color: var(--ck-text); background: var(--ck-bg); }
