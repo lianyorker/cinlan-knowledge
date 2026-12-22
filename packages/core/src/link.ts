@@ -309,3 +309,75 @@ export function countAssetLinks(db: Db, teamId?: string): number {
   ) as { n: number };
   return Number(row?.n ?? 0);
 }
+
+export interface GraphSignalMaps {
+  /** 被某条更新的活跃非过期资产通过 `supersedes` 边替代的资产映射：old_id -> { asset_id: newer_id, title } */
+  supersededBy: Map<string, { asset_id: string; title: string }>;
+  /** 与其他活跃非过期资产存在 `contradicts` 边的冲突条数映射 */
+  contradictsCount: Map<string, number>;
+}
+
+/**
+ * 批量读取候选资产的知识图谱语义信号（供检索排序、显著性计算与 RAG 溯源预警共用）：
+ * - 仅当替代方/冲突对端本身是 active 且未过期资产时生效，避免归档/弃用的旧条目反噬有效记忆。
+ */
+export function graphSignalMaps(db: Db, assetIds: readonly string[], now = nowIso()): GraphSignalMaps {
+  const supersededBy = new Map<string, { asset_id: string; title: string }>();
+  const contradictsCount = new Map<string, number>();
+  if (assetIds.length === 0) return { supersededBy, contradictsCount };
+
+  const unique = [...new Set(assetIds)];
+  const ph = unique.map(() => "?").join(", ");
+
+  // 1) supersedes: from_asset_id 替代 to_asset_id
+  const supRows = db
+    .prepare(
+      `SELECT l.to_asset_id AS old_id, af.id AS new_id, af.title AS new_title
+         FROM asset_link l
+         JOIN asset af ON af.id = l.from_asset_id
+        WHERE l.relation = 'supersedes'
+          AND l.to_asset_id IN (${ph})
+          AND af.status = 'active'
+          AND (af.expires_at IS NULL OR af.expires_at > ?)
+        ORDER BY af.updated_at DESC, l.created_at DESC`,
+    )
+    .all(...unique, now) as unknown as { old_id: string; new_id: string; new_title: string }[];
+  for (const r of supRows) {
+    if (!supersededBy.has(r.old_id)) {
+      supersededBy.set(r.old_id, { asset_id: r.new_id, title: r.new_title });
+    }
+  }
+
+  // 2) contradicts: 任一端命中且对端活跃非过期
+  const conRows = db
+    .prepare(
+      `SELECT l.from_asset_id, l.to_asset_id,
+              af.status AS from_status, af.expires_at AS from_exp,
+              at.status AS to_status, at.expires_at AS to_exp
+         FROM asset_link l
+         JOIN asset af ON af.id = l.from_asset_id
+         JOIN asset at ON at.id = l.to_asset_id
+        WHERE l.relation = 'contradicts'
+          AND (l.from_asset_id IN (${ph}) OR l.to_asset_id IN (${ph}))`,
+    )
+    .all(...unique, ...unique) as unknown as {
+    from_asset_id: string;
+    to_asset_id: string;
+    from_status: string;
+    from_exp: string | null;
+    to_status: string;
+    to_exp: string | null;
+  }[];
+  const wanted = new Set(unique);
+  const alive = (status: string, exp: string | null) => status === "active" && (exp === null || exp > now);
+  for (const r of conRows) {
+    if (wanted.has(r.from_asset_id) && alive(r.to_status, r.to_exp)) {
+      contradictsCount.set(r.from_asset_id, (contradictsCount.get(r.from_asset_id) ?? 0) + 1);
+    }
+    if (wanted.has(r.to_asset_id) && alive(r.from_status, r.from_exp)) {
+      contradictsCount.set(r.to_asset_id, (contradictsCount.get(r.to_asset_id) ?? 0) + 1);
+    }
+  }
+
+  return { supersededBy, contradictsCount };
+}

@@ -69,21 +69,26 @@ export function useAgentPreview(teamId: string, revision: number) {
   const agent = all.find((a) => a.id === query.get("agent")) ?? all.find((a) => a.owner_user_id === app.verification?.user.id) ?? all[0];
   const preferred = query.get("budget");
   const preset = preferred && Object.hasOwn(BUDGET_PRESETS, preferred) ? preferred as BudgetPreset : defaultBudget(agent?.host ?? "");
+  const compact = query.get("compact") === "1";
   const budget = BUDGET_PRESETS[preset];
   const state = useAsync(async (signal) => {
     if (!agent) return null;
-    const { items, skipped, chars } = await app.call("loadout/resolve", { agent_id: agent.id, ...budget }, { signal });
-    return { id: agent.id, preset, revision, items, skipped, chars };
-  }, [agent?.id, preset, revision]);
+    const { items, skipped, chars, compacted } = await app.call(
+      "loadout/resolve",
+      { agent_id: agent.id, ...budget, ...(compact ? { compact: true } : {}) },
+      { signal },
+    );
+    return { id: agent.id, preset, compact, revision, items, skipped, chars, compacted: compacted ?? 0 };
+  }, [agent?.id, preset, compact, revision]);
   const receipt = !state.loading && !state.error && state.data && state.data.id === agent?.id &&
-    state.data.preset === preset && state.data.revision === revision ? state.data : null;
+    state.data.preset === preset && state.data.compact === compact && state.data.revision === revision ? state.data : null;
   const open = (asset?: string) => navigate(agent ? buildPath({ name: "agent", id: agent.id,
     query: { team: app.currentTeam ?? undefined, asset, preset } }) : "/panel/agents");
-  return { agents, agent, preset, budget, receipt, state, open };
+  return { agents, agent, preset, compact, budget, receipt, state, open };
 }
 
 export function PreviewCard({ preview, change }: { preview: ReturnType<typeof useAgentPreview>; change(v: Record<string, string | undefined>): void }) {
-  const { agents, agent, budget, preset, state, receipt, open } = preview;
+  const { agents, agent, budget, preset, compact, state, receipt, open } = preview;
   const direct = receipt?.items.filter((item) => item.mode === "inject" && !item.downgraded).length ?? 0;
   return <section className="sp-card sp-side-card">
     <header><h2>投递预览</h2><button className="sp-link" onClick={() => open()}>调整配装 <ArrowRight /></button></header>
@@ -98,9 +103,15 @@ export function PreviewCard({ preview, change }: { preview: ReturnType<typeof us
           <option value="full">12,000 · 24 KB</option><option value="tool">12,000 字符</option>
         </select>
       </div>
+      <label className="ck-check" style={{ fontSize: 12, color: "var(--ck-muted)" }}>
+        <input type="checkbox" checked={compact} onChange={(e) => change({ compact: e.target.checked ? "1" : undefined })} />
+        <span>分层摘要压缩（超预算优先压缩注入，而非降为目录）</span>
+      </label>
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : !receipt ? <LoadingState /> : <>
         <div className="sp-stats">
-          <span>注入 <b>{direct}</b></span><span>目录 <b>{receipt.items.length - direct}</b></span><span>跳过 <b>{receipt.skipped.length}</b></span>
+          <span>注入 <b>{direct}</b>{receipt.compacted > 0 ? <small>（含压缩 {receipt.compacted}）</small> : null}</span>
+          <span>目录 <b>{receipt.items.length - direct}</b></span>
+          <span>跳过 <b>{receipt.skipped.length}</b></span>
         </div>
         <div className="sp-split"><small>字符占用</small><small>{formatNumber(receipt.chars)} / {formatNumber(budget.budget_chars)}</small></div>
         <progress aria-label="字符占用" value={receipt.chars} max={budget.budget_chars} />

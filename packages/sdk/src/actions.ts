@@ -282,6 +282,8 @@ export interface RpcActions {
       types?: AssetType[];
       tags?: string[];
       limit?: number;
+      /** 多词严格 AND 无结果时，允许以折权 OR 回退召回（默认 false，保持精确词法语义） */
+      soft_or?: boolean;
     };
     res: { hits: AssetHit[] };
   };
@@ -400,6 +402,8 @@ export interface RpcActions {
       budget_chars?: number;
       max_bytes?: number;
       max_items?: number;
+      /** 启用上下文分层压缩：全文超预算时先尝试以结构化摘要块注入 <core>，而非直接降为 80 字目录行 */
+      compact?: boolean;
     };
     res: ResolveResult;
   };
@@ -409,6 +413,7 @@ export interface RpcActions {
       budget_chars?: number;
       max_bytes?: number;
       max_items?: number;
+      compact?: boolean;
     };
     res: ResolveResult;
   };
@@ -608,6 +613,7 @@ export interface RpcActions {
       adopted: Id[];
       archived: Id[];
       demoted?: Id[];
+      expired?: Id[];
       auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
     };
   };

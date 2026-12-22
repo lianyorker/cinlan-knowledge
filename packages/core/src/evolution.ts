@@ -8,6 +8,7 @@ import { captureGroup } from "./capture.js";
 import { invalid } from "./errors.js";
 import { feedbackScoresByAsset } from "./feedback.js";
 import { nowIso } from "./ids.js";
+import { graphSignalMaps } from "./link.js";
 import { requireSystemAdmin } from "./meta.js";
 import { withTx } from "./tx.js";
 
@@ -56,6 +57,7 @@ export interface EvolutionResult {
   adopted: string[];
   archived: string[];
   demoted?: string[];
+  expired?: string[];
   auto_loadout?: AutoLoadoutSummary;
 }
 
@@ -69,6 +71,8 @@ export interface SalienceInput {
   proof_count?: number;
   usage30d?: { injected: number; opened: number };
   feedback?: Pick<FeedbackSummary, "helpful" | "outdated" | "wrong">;
+  /** 是否已被图谱中更新的活跃记忆通过 supersedes 边替代 */
+  superseded?: boolean;
   now?: Date;
 }
 
@@ -95,6 +99,7 @@ const AUTO_INJECT_ATOM_MAX_CHARS = 1400;
 interface DraftRow {
   id: string;
   created_at: string;
+  source: string;
   content: string;
 }
 
@@ -189,8 +194,9 @@ export function computeSalience(input: SalienceInput): number {
 
   const visBonus = input.visibility === "team" ? 1.15 : 1.0;
   const statusMult = input.status === "deprecated" ? 0.1 : 1.0;
+  const supersededMult = input.superseded ? 0.45 : 1.0;
 
-  return Math.round(base * recencyFactor * usageBoost * proofBoost * feedbackMult * visBonus * statusMult * 10_000) / 10_000;
+  return Math.round(base * recencyFactor * usageBoost * proofBoost * feedbackMult * visBonus * statusMult * supersededMult * 10_000) / 10_000;
 }
 
 function usage30dMap(db: Db, now: Date): Map<string, { injected: number; opened: number }> {
@@ -232,7 +238,34 @@ function estimateInjectChars(type: string, contentChars: number, summaryChars: n
   return 72 + contentChars;
 }
 
-/** 负反馈自动降权：仅对私有活跃资产自动标 deprecated（团队资产走人审，不静默修改）。 */
+/** 过期私有资产自动治理：已过期满 7 天的私有活跃资产自动标记 deprecated，团队资产不静默修改。 */
+function autoExpireStalePrivate(db: Db, now: Date): string[] {
+  const cutoff = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+  const rows = db
+    .prepare(
+      `SELECT id, expires_at FROM asset
+        WHERE status = 'active' AND visibility = 'private'
+          AND expires_at IS NOT NULL AND expires_at <= ?`,
+    )
+    .all(cutoff) as unknown as { id: string; expires_at: string }[];
+  const expired: string[] = [];
+  for (const r of rows) {
+    const asset = reloadAsset(db, r.id);
+    if (asset.status !== "active" || asset.visibility !== "private") continue;
+    withTx(db, () => {
+      applyStatus(db, asset, "deprecated");
+      writeAudit(db, {
+        action: "evolution/auto-expire",
+        actor_user_id: asset.owner_user_id,
+        target_type: "asset",
+        target_id: asset.id,
+        detail: { reason: "expired >= 7d", expires_at: r.expires_at },
+      });
+    });
+    expired.push(asset.id);
+  }
+  return expired;
+}
 function autoDemoteByFeedback(db: Db, feedbackMap: Map<string, FeedbackSummary>): string[] {
   const demoted: string[] = [];
   for (const [assetId, fb] of feedbackMap) {
@@ -377,6 +410,11 @@ export function autoScheduleLoadouts(db: Db, options: AutoLoadoutOptions = {}): 
       tid: agent.team_id,
       now: nowStr,
     }) as unknown as CandidateAssetRow[];
+    const graphSignals = graphSignalMaps(
+      db,
+      rawCandidates.map((c) => c.id),
+      nowStr,
+    );
 
     const scored = rawCandidates
       .filter((c) => !pinnedIds.has(c.id) && !isNegativeFeedbackBlocked(feedbackMap.get(c.id)))
@@ -391,6 +429,7 @@ export function autoScheduleLoadouts(db: Db, options: AutoLoadoutOptions = {}): 
           proof_count: parseProofCount(c.source),
           usage30d: usageMap.get(c.id),
           feedback: feedbackMap.get(c.id),
+          superseded: graphSignals.supersededBy.has(c.id),
           now,
         });
         return { row: c, salience };
@@ -514,7 +553,7 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
   const now = options.now ?? new Date();
   const rows = db
     .prepare(
-      `SELECT a.id AS id, a.created_at AS created_at, v.content AS content
+      `SELECT a.id AS id, a.created_at AS created_at, a.source AS source, v.content AS content
        FROM asset a JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
        WHERE a.status = 'draft'`,
     )
@@ -524,7 +563,9 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
   for (const row of rows) {
     const ageMs = now.getTime() - new Date(row.created_at).getTime();
     const hasEvidence = EVIDENCE_RE.test(row.content);
-    if (hasEvidence && ageMs >= options.adoptAfterHours * 3600_000) {
+    const proofCount = parseProofCount(row.source);
+    const qualified = hasEvidence || proofCount >= 2;
+    if (qualified && ageMs >= options.adoptAfterHours * 3600_000) {
       const asset = reloadAsset(db, row.id);
       if (asset.status !== "draft" || asset.visibility !== "private") continue;
       // 同名会话记忆存在冲突时绝不静默采纳，留给收件箱人工裁决
@@ -536,11 +577,15 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
           actor_user_id: asset.owner_user_id,
           target_type: "asset",
           target_id: asset.id,
-          detail: { reason: "evidence + age", adopt_after_hours: options.adoptAfterHours },
+          detail: {
+            reason: hasEvidence ? "evidence + age" : "multi-session proof + age",
+            proof_count: proofCount,
+            adopt_after_hours: options.adoptAfterHours,
+          },
         });
       });
       adopted.push(asset.id);
-    } else if (!hasEvidence && ageMs >= options.archiveAfterDays * 86400_000) {
+    } else if (!qualified && ageMs >= options.archiveAfterDays * 86400_000) {
       const asset = reloadAsset(db, row.id);
       if (asset.status !== "draft") continue;
       withTx(db, () => {
@@ -559,6 +604,7 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
 
   const feedbackMap = feedbackScoresByAsset(db, 90, now);
   const demoted = autoDemoteByFeedback(db, feedbackMap);
+  const expired = autoExpireStalePrivate(db, now);
 
   const autoSummary =
     options.autoLoadout === true
@@ -575,6 +621,7 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
     adopted,
     archived,
     ...(demoted.length > 0 || options.autoLoadout === true ? { demoted } : {}),
+    ...(expired.length > 0 || options.autoLoadout === true ? { expired } : {}),
     ...(autoSummary !== undefined ? { auto_loadout: autoSummary } : {}),
   };
 }

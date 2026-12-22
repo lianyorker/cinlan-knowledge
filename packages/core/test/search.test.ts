@@ -8,6 +8,7 @@ import { addMember, createTeam, createUser, type User } from "../src/meta.js";
 import { DomainError } from "../src/errors.js";
 import { applyStatus, applyVisibility, createAsset, planVisibility } from "../src/asset.js";
 import { recordFeedback } from "../src/feedback.js";
+import { createAssetLink } from "../src/link.js";
 import { searchAssets } from "../src/search.js";
 import type { Principal } from "../src/access.js";
 
@@ -219,6 +220,45 @@ test("search: utility feedback boosts helpful memories and demotes wrong/outdate
     );
     assert.ok(res.hits[0]!.score > res.hits[1]!.score);
     assert.ok(res.hits[1]!.score > res.hits[2]!.score);
+    closeDatabase(db);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("search: supersedes demotes old asset with graph metadata and soft_or rescues multi-term misses", () => {
+  const dir = tempDir();
+  try {
+    const { db, alice, team } = fixture(dir);
+    const oldRule = make(db, alice, team, "防火墙配置方案", "使用旧方案配置端口规则。", true);
+    const newRule = make(db, alice, team, "防火墙配置方案（新版）", "使用新版单条增删规则，禁止 reload。", true);
+    const otherRule = make(db, alice, team, "数据库备份规矩", "迁移前必须 VACUUM INTO 备份。", true);
+
+    createAssetLink(db, as(alice), {
+      from_asset_id: newRule.id,
+      to_asset_id: oldRule.id,
+      relation: "supersedes",
+      note: "新版取代旧版",
+    });
+    createAssetLink(db, as(alice), {
+      from_asset_id: newRule.id,
+      to_asset_id: oldRule.id,
+      relation: "contradicts",
+      note: "规则互斥",
+    });
+
+    const res = searchAssets(db, as(alice), { query: "防火墙配置方案" });
+    assert.equal(res.hits[0]!.asset_id, newRule.id, "新版应排在被替代的旧版前面");
+    const oldHit = res.hits.find((h) => h.asset_id === oldRule.id)!;
+    assert.equal(oldHit.superseded_by?.asset_id, newRule.id);
+    assert.equal(oldHit.contradicts_count, 1);
+    assert.ok(res.hits[0]!.score > oldHit.score);
+
+    // 默认严格 AND：跨条目双词不命中；soft_or=true 折权 OR 召回
+    assert.equal(searchAssets(db, as(alice), { query: "防火墙 数据库备份" }).hits.length, 0);
+    const soft = searchAssets(db, as(alice), { query: "防火墙 数据库备份", soft_or: true });
+    const softIds = soft.hits.map((h) => h.asset_id);
+    assert.ok(softIds.includes(newRule.id) && softIds.includes(otherRule.id));
     closeDatabase(db);
   } finally {
     cleanup(dir);

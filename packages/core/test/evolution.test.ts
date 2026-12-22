@@ -8,6 +8,7 @@ import { addMember, createAgent, createTeam, createUser, type User } from "../sr
 import { createAsset, planVisibility, reloadAsset } from "../src/asset.js";
 import { captureCandidate } from "../src/capture.js";
 import { recordFeedback } from "../src/feedback.js";
+import { createAssetLink } from "../src/link.js";
 import { bindAsset, listBindings, resolveLoadout } from "../src/loadout.js";
 import { setVisibilityThroughGate } from "../src/review.js";
 import { searchAssets } from "../src/search.js";
@@ -367,6 +368,51 @@ test("evolution v2: repeated negative feedback auto-demotes private asset and ex
     const afterBindings = listBindings(db, as(alice), agent.id);
     assert.equal(afterBindings.some((b) => b.asset_id === badPriv.id), false);
     assert.equal(afterBindings.some((b) => b.asset_id === badTeam.id), false);
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});
+
+test("evolution wave2: supersedes lowers salience, proof_count>=2 auto-adopts, and expired>=7d private auto-deprecates", () => {
+  const { db, dir, sa, alice, team } = fixture();
+  try {
+    addMember(db, sa, team, sa, "admin");
+    const now = new Date("2026-12-22T12:00:00.000Z");
+    const freshIso = "2026-12-22T11:00:00.000Z";
+    const normalSal = computeSalience({ type: "memory", layer: "core", status: "active", visibility: "private", updated_at: freshIso, last_used_at: null, now });
+    const supSal = computeSalience({ type: "memory", layer: "core", status: "active", visibility: "private", updated_at: freshIso, last_used_at: null, superseded: true, now });
+    assert.ok(supSal < normalSal * 0.5, `expected superseded salience < 0.5x normal, got ${supSal} vs ${normalSal}`);
+
+    // 跨会话 2 次捕获的草稿（正文不含「实证」关键字）→ 超过 adoptAfterHours 自动采纳
+    const c1 = captureCandidate(db, as(alice), team.id, { type: "memory", title: "跨会话共识", content: "端口统一走 22022。" }, "sess-1");
+    captureCandidate(db, as(alice), team.id, { type: "memory", title: "跨会话共识", content: "端口统一走 22022。" }, "sess-2");
+    ageDraft(db, c1.id, 30);
+
+    // 过期超过 7 天的私有资产 → 自动 deprecate；过期超过 7 天的团队资产 → 保持 active 不静默改
+    const privExp = createAsset(db, as(alice), team.id, { type: "memory", title: "过期私有规则", content: "临时测试" }).asset;
+    const teamExp = createAsset(db, as(sa), team.id, { type: "memory", title: "过期团队规则", content: "团队活动" }).asset;
+    const { plan, elevates } = planVisibility(db, as(sa), teamExp, { visibility: "team" });
+    setVisibilityThroughGate(db, as(sa), teamExp, plan, elevates);
+    const oldExpIso = new Date(now.getTime() - 10 * 86_400_000).toISOString();
+    db.prepare("UPDATE asset SET expires_at = ? WHERE id IN (?, ?)").run(oldExpIso, privExp.id, teamExp.id);
+
+    // supersedes 边使旧记忆在自动配装中排在新记忆之后
+    const agent = createAgent(db, alice, team, { name: "alice-w2", host: "windsurf" });
+    const oldMem = createAsset(db, as(alice), team.id, { type: "memory", title: "旧部署步骤", content: "旧版命令", layer: "core" }).asset;
+    const newMem = createAsset(db, as(alice), team.id, { type: "memory", title: "新部署步骤", content: "新版命令", layer: "core" }).asset;
+    createAssetLink(db, as(alice), { from_asset_id: newMem.id, to_asset_id: oldMem.id, relation: "supersedes" });
+
+    const out = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14, autoLoadout: true, now });
+    assert.deepEqual(out.adopted, [c1.id]);
+    assert.deepEqual(out.expired, [privExp.id]);
+    assert.equal(reloadAsset(db, privExp.id).status, "deprecated");
+    assert.equal(reloadAsset(db, teamExp.id).status, "active");
+
+    const bindings = listBindings(db, as(alice), agent.id);
+    const newIdx = bindings.findIndex((b) => b.asset_id === newMem.id);
+    const oldIdx = bindings.findIndex((b) => b.asset_id === oldMem.id);
+    assert.ok(newIdx !== -1 && oldIdx !== -1 && newIdx < oldIdx, "superseding memory must outrank superseded memory in auto-loadout");
   } finally {
     closeDatabase(db);
     cleanup(dir);

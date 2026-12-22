@@ -48,6 +48,21 @@ function SearchWorkspace({ member }: { member: Membership }) {
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [askRes, setAskRes] = useState<ActionRes<"asset/ask"> | null>(null);
+  const [citeFb, setCiteFb] = useState<Record<string, "helpful" | "outdated" | "busy">>({});
+
+  async function sendCiteFeedback(assetId: string, outcome: "helpful" | "outdated") {
+    setCiteFb((prev) => ({ ...prev, [assetId]: "busy" }));
+    try {
+      await call("asset/feedback", { asset_id: assetId, outcome, note: "from-search-ask" });
+      setCiteFb((prev) => ({ ...prev, [assetId]: outcome }));
+    } catch {
+      setCiteFb((prev) => {
+        const next = { ...prev };
+        delete next[assetId];
+        return next;
+      });
+    }
+  }
 
   function change(patch: Partial<SearchFields>) {
     setFields({ ...fields, ...patch });
@@ -144,15 +159,45 @@ function SearchWorkspace({ member }: { member: Membership }) {
               <div className="ck-ask-answer">{askRes.answer}</div>
               {askRes.citations.length > 0 && (
                 <div className="ck-ask-cites">
-                  {askRes.citations.map((c) => (
-                    <a
-                      key={c.asset_id}
-                      className="ck-ask-cite"
-                      href={buildPath({ name: "assets", query: { team: member.team, id: c.asset_id } })}
-                    >
-                      <b>[{c.index}]</b> {c.title}
-                    </a>
-                  ))}
+                  {askRes.citations.map((c) => {
+                    const fb = citeFb[c.asset_id];
+                    return (
+                      <div key={c.asset_id} className="ck-ask-cite-wrap">
+                        <a
+                          className="ck-ask-cite"
+                          href={buildPath({ name: "assets", query: { team: member.team, id: c.asset_id } })}
+                        >
+                          <b>[{c.index}]</b> {c.title}
+                        </a>
+                        {c.superseded_by && (
+                          <span className="ck-cite-warn" title={`已被《${c.superseded_by.title}》替代`}>已有新版</span>
+                        )}
+                        {c.contradicts_count ? (
+                          <span className="ck-cite-warn" title={`存在 ${c.contradicts_count} 条冲突关联`}>存在冲突</span>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="ck-cite-fb"
+                          data-active={fb === "helpful"}
+                          disabled={fb === "busy"}
+                          title="标记此记忆有用（提升自进化权重）"
+                          onClick={() => void sendCiteFeedback(c.asset_id, "helpful")}
+                        >
+                          {fb === "helpful" ? "已赞" : "有用"}
+                        </button>
+                        <button
+                          type="button"
+                          className="ck-cite-fb"
+                          data-active={fb === "outdated"}
+                          disabled={fb === "busy"}
+                          title="标记此记忆已过时（降低权重）"
+                          onClick={() => void sendCiteFeedback(c.asset_id, "outdated")}
+                        >
+                          {fb === "outdated" ? "已标过时" : "过时"}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </>
@@ -220,6 +265,16 @@ function ResultRow({ hit, team }: { hit: AssetHit; team: string }) {
           <span>{assetTypeLabel(hit.type)} · v{hit.version}</span>
           <VisibilityTag visibility={hit.visibility} />
           {hit.deprecated && <AssetStatusTag status="deprecated" />}
+          {hit.superseded_by && (
+            <span className="ck-cite-warn" title={`已被更新记忆《${hit.superseded_by.title}》替代`}>
+              已被《{hit.superseded_by.title}》替代
+            </span>
+          )}
+          {hit.contradicts_count ? (
+            <span className="ck-cite-warn" title="知识图谱中存在冲突边，请核对内容">
+              存在 {hit.contradicts_count} 条冲突关联
+            </span>
+          ) : null}
           <span>所有者 {hit.owner.name}</span>
           <span>更新于 {formatTime(hit.updated_at)}</span>
           <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>

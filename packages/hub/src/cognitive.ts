@@ -1339,6 +1339,7 @@ export async function askKnowledge(
   const searchBody: Record<string, unknown> = {
     query: question.slice(0, 180),
     limit,
+    soft_or: true,
     ...(body["team_id"] !== undefined ? { team_id: body["team_id"] } : {}),
     ...(body["team"] !== undefined ? { team: body["team"] } : {}),
     ...(body["types"] !== undefined ? { types: body["types"] } : {}),
@@ -1364,12 +1365,18 @@ export async function askKnowledge(
       visibility: h.visibility,
       score: h.score,
       snippet: h.snippet || h.summary,
+      ...(h.superseded_by ? { superseded_by: h.superseded_by } : {}),
+      ...(h.contradicts_count ? { contradicts_count: h.contradicts_count } : {}),
     });
     const contentRow = db
       .prepare("SELECT content FROM asset_version WHERE asset_id = ? AND version = ?")
       .get(h.asset_id, h.version) as { content?: string } | undefined;
     const excerpt = (contentRow?.content ?? h.snippet ?? h.summary).slice(0, 1600);
-    contextBlocks.push(`[${idx + 1}] 《${h.title}》（${h.type} v${h.version}，${h.visibility}）\n${excerpt}`);
+    const notes: string[] = [];
+    if (h.superseded_by) notes.push(`[注意：此记忆已被更新条目《${h.superseded_by.title}》替代，优先以新版为准]`);
+    if (h.contradicts_count) notes.push(`[注意：此记忆存在 ${h.contradicts_count} 条冲突关联，请提醒核对]`);
+    const noteBlock = notes.length > 0 ? `${notes.join("\n")}\n` : "";
+    contextBlocks.push(`[${idx + 1}] 《${h.title}》（${h.type} v${h.version}，${h.visibility}）\n${noteBlock}${excerpt}`);
 
     if (idx < 3) {
       try {

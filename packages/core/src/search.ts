@@ -7,8 +7,9 @@ import type { Principal } from "./access.js";
 import { invalid } from "./errors.js";
 import { feedbackScoresByAsset } from "./feedback.js";
 import { nowIso } from "./ids.js";
+import { graphSignalMaps } from "./link.js";
 import { resolveTeam } from "./meta.js";
-import { optInt, optTags, Validator } from "./validate.js";
+import { optBool, optInt, optTags, Validator } from "./validate.js";
 
 /**
  * 运行视角检索（api.md §3 `asset/search`）。
@@ -178,6 +179,7 @@ export function searchAssets(
   }
   const tags = optTags(v, body);
   const limit = optInt(v, body, "limit", 1, LIMIT_MAX) ?? LIMIT_DEFAULT;
+  const softOr = optBool(v, body, "soft_or") ?? false;
   // O-9 向量路（可选）：传 query_embedding 才启用。调用方（ck / worker）先用同一模型
   // 把查询文本转向量再送来——hub 自身零 LLM。没传时行为与历史完全一致（纯 FTS）。
   const rawVec = body["query_embedding"];
@@ -223,16 +225,16 @@ export function searchAssets(
     baseParams[`tag${i}`] = `%${escapeLike(JSON.stringify(tags![i]!).slice(1, -1))}%`;
   }
   // 词条件只属于 FTS 路（语义路不能被词法命中卡死）
-  const where = [...baseWhere];
+  const termClauses: string[] = [];
   const params: Record<string, string | number | null> = { ...baseParams };
-  // 每个词一个条件，词之间是 AND；≥3 字符走 FTS，短词走 LIKE 兜底
+  // 每个词一个条件，默认词之间是 AND；≥3 字符走 FTS，短词走 LIKE 兜底
   terms.forEach((term, i) => {
     if ([...term].length >= TRIGRAM_MIN) {
-      where.push(`a.seq IN (SELECT rowid FROM asset_fts WHERE asset_fts MATCH :match${i})`);
+      termClauses.push(`a.seq IN (SELECT rowid FROM asset_fts WHERE asset_fts MATCH :match${i})`);
       params[`match${i}`] = ftsPhrase(term);
     } else {
       const p = `%${escapeLike(term)}%`;
-      where.push(
+      termClauses.push(
         `EXISTS (SELECT 1 FROM asset_fts f WHERE f.rowid = a.seq AND
            (f.title LIKE :like${i} ESCAPE '\\' OR f.summary LIKE :like${i} ESCAPE '\\'
             OR f.tags LIKE :like${i} ESCAPE '\\' OR f.body LIKE :like${i} ESCAPE '\\'))`,
@@ -242,17 +244,20 @@ export function searchAssets(
   });
   params["cap"] = CANDIDATE_CAP;
 
-  const rows = db
-    .prepare(
-      `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
-              a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name, a.source,
-              (SELECT f.body FROM asset_fts f WHERE f.rowid = a.seq) AS body
-         FROM asset a JOIN user u ON u.id = a.owner_user_id
-        WHERE ${where.join(" AND ")}
-        ORDER BY (a.status = 'deprecated') ASC, a.updated_at DESC, a.id ASC
-        LIMIT :cap`,
-    )
-    .all(params) as unknown as HitRow[];
+  const queryFts = (clauses: string[]): HitRow[] =>
+    db
+      .prepare(
+        `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
+                a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name, a.source,
+                (SELECT f.body FROM asset_fts f WHERE f.rowid = a.seq) AS body
+           FROM asset a JOIN user u ON u.id = a.owner_user_id
+          WHERE ${clauses.join(" AND ")}
+          ORDER BY (a.status = 'deprecated') ASC, a.updated_at DESC, a.id ASC
+          LIMIT :cap`,
+      )
+      .all(params) as unknown as HitRow[];
+
+  let rows = queryFts([...baseWhere, ...termClauses]);
 
   // ---- 向量路（O-9）：KNN overfetch 后在同一 SQL 里过权限/状态/过期/团队/类型/标签 ----
   if (queryVector !== undefined && (!vecAvailable(db) || !vecTableExists(db))) {
@@ -288,18 +293,30 @@ export function searchAssets(
     }
   }
 
-  // 批量加载候选集的 30 天打开热度与 90 天效用反馈，驱动排序质量加权
+  // 当严格 AND 与语义向量路均无命中时（如纯 FTS 降级且自然语言多词查询），再启用折权 OR 回退，不污染已有向量排序
+  let usedSoftOr = false;
+  if (softOr && rows.length === 0 && vecRows.length === 0 && termClauses.length >= 2) {
+    rows = queryFts([...baseWhere, `(${termClauses.join(" OR ")})`]);
+    usedSoftOr = rows.length > 0;
+  }
+
+  // 批量加载候选集的 30 天打开热度、90 天效用反馈与知识图谱替代/冲突信号，驱动排序质量加权
   const candidateIds = [...new Set([...rows.map((r) => r.id), ...vecRows.map((r) => r.id)])];
   const now = new Date();
   const openedMap = opened30dMap(db, candidateIds, now);
   const fbMap = candidateIds.length > 0 ? feedbackScoresByAsset(db, 90, now) : new Map();
-  const multOf = (row: HitRow): number =>
-    qualityMultiplier(parseProofCount(row.source), openedMap.get(row.id) ?? 0, fbMap.get(row.id));
+  const graphSignals = graphSignalMaps(db, candidateIds, now.toISOString());
+  const multOf = (row: HitRow): number => {
+    const baseMult = qualityMultiplier(parseProofCount(row.source), openedMap.get(row.id) ?? 0, fbMap.get(row.id));
+    const supMult = graphSignals.supersededBy.has(row.id) ? 0.55 : 1;
+    return baseMult * supMult;
+  };
+  const softOrDiscount = usedSoftOr ? 0.65 : 1;
 
   const ranked = rows
     .map((row) => ({
       row,
-      score: Math.round(scoreRow(row, terms) * multOf(row) * 100) / 100,
+      score: Math.round(scoreRow(row, terms) * multOf(row) * softOrDiscount * 100) / 100,
     }))
     .sort(
       (x, y) =>
@@ -344,19 +361,25 @@ export function searchAssets(
     final = ranked.slice(0, limit);
   }
 
-  const hits: AssetHit[] = final.map(({ row, score }) => ({
-    asset_id: row.id,
-    type: row.type as AssetType,
-    title: row.title,
-    summary: row.summary,
-    snippet: snippetOf(row, terms),
-    score,
-    version: row.current_version,
-    visibility: row.visibility as Visibility,
-    owner: { id: row.owner_user_id, name: row.owner_name },
-    team_id: row.team_id,
-    deprecated: row.status === "deprecated",
-    updated_at: row.updated_at,
-  }));
+  const hits: AssetHit[] = final.map(({ row, score }) => {
+    const sup = graphSignals.supersededBy.get(row.id);
+    const con = graphSignals.contradictsCount.get(row.id) ?? 0;
+    return {
+      asset_id: row.id,
+      type: row.type as AssetType,
+      title: row.title,
+      summary: row.summary,
+      snippet: snippetOf(row, terms),
+      score,
+      version: row.current_version,
+      visibility: row.visibility as Visibility,
+      owner: { id: row.owner_user_id, name: row.owner_name },
+      team_id: row.team_id,
+      deprecated: row.status === "deprecated",
+      updated_at: row.updated_at,
+      ...(sup ? { superseded_by: sup } : {}),
+      ...(con > 0 ? { contradicts_count: con } : {}),
+    };
+  });
   return { hits };
 }

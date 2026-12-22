@@ -218,6 +218,10 @@ export interface AssetHit {
   team_id: Id;
   deprecated: boolean;
   updated_at: string;
+  /** 若存在更新的活跃资产通过 supersedes 边替代本条，则标注替代项并降权 */
+  superseded_by?: { asset_id: Id; title: string };
+  /** 与其他活跃资产之间存在的 contradicts 冲突边条数 */
+  contradicts_count?: number;
 }
 
 export interface ResolveItem {
@@ -228,6 +232,8 @@ export interface ResolveItem {
   mode: InjectionMode;
   chars: number;
   downgraded: boolean;
+  /** 启用分层压缩（compact=true）且全文超预算时，自动以精炼摘要块注入核心段 */
+  compacted?: boolean;
 }
 
 export interface ResolveSkill {
@@ -254,6 +260,8 @@ export interface ResolveResult {
   skills: ResolveSkill[];
   skipped: ResolveSkipped[];
   downgraded: number;
+  /** compact=true 时经分层摘要压缩注入核心段的条目数 */
+  compacted?: number;
   generated_at: string;
 }
 
@@ -434,6 +442,8 @@ export interface AskCitation {
   visibility: Visibility;
   score: number;
   snippet: string;
+  superseded_by?: { asset_id: Id; title: string };
+  contradicts_count?: number;
 }
 
 export interface ExtractedCandidate {

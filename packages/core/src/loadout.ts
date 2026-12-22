@@ -18,7 +18,7 @@ import { alreadyExists, DomainError, forbidden, invalid, notFound } from "./erro
 import { nowIso, sha256Hex } from "./ids.js";
 import { getAgent, getTeamById, requireTeamRole, teamRole } from "./meta.js";
 import { withTx } from "./tx.js";
-import { optInt, optOneOf, reqOneOf, Validator } from "./validate.js";
+import { optBool, optInt, optOneOf, reqOneOf, Validator } from "./validate.js";
 
 /**
  * 配装：固定绑定 + ACL（loadout.md §2）。
@@ -404,6 +404,36 @@ function coreBlock(asset: Asset, version: AssetVersion): string {
   return `## ${escapeTags(asset.title)}  (${asset.id}  v${version.version})\n${escapeTags(version.content)}`;
 }
 
+/**
+ * 分层摘要块（compact=true 时在全文超预算后启用）：
+ * 优先抽取 summary + 结构化要点行（标题/列表/首段）控制在 ~320 字内，并附 knowledge_open 按需取全文提示。
+ * 显著提高有限预算内的工作记忆承载密度（2-3×），同时绝不静默篡改原文语义。
+ */
+function digestCoreBlock(asset: Asset, version: AssetVersion): string {
+  const MAX_EXCERPT = 320;
+  const rawLines = version.content
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "" && !l.startsWith("```"));
+  const keyLines = rawLines.filter((l) => /^([-*•]|\d+[.)]|#{1,4}\s)/.test(l));
+  const pool = keyLines.length >= 2 ? keyLines : rawLines;
+  const picked: string[] = [];
+  let used = 0;
+  for (const line of pool) {
+    const clean = line.length > 140 ? `${line.slice(0, 140)}…` : line;
+    if (used + clean.length + 1 > MAX_EXCERPT) {
+      if (picked.length === 0) picked.push(`${clean.slice(0, MAX_EXCERPT)}…`);
+      break;
+    }
+    picked.push(clean);
+    used += clean.length + 1;
+    if (picked.length >= 5) break;
+  }
+  const summaryPart = asset.summary.trim() ? `摘要：${escapeTags(clip(asset.summary.trim(), 120))}\n` : "";
+  const bodyPart = picked.length > 0 ? `${escapeTags(picked.join("\n"))}\n` : "";
+  return `## ${escapeTags(asset.title)}  (${asset.id}  v${version.version} · 摘要压缩)\n${summaryPart}${bodyPart}> （已分层压缩以节省上下文；需要完整正文请调用 knowledge_open 读取 ${asset.id}）`;
+}
+
 function skillLine(asset: Asset): string {
   const summary = asset.summary === "" ? "" : ` —— ${escapeTags(asset.summary)}`;
   return `- ${String(asset.name)}${summary}`;
@@ -491,6 +521,7 @@ function resolveBindings(
   const budget_chars = optInt(v, body, "budget_chars", 1000, 200000) ?? DEFAULTS.budget_chars;
   const max_bytes = optInt(v, body, "max_bytes", 1000, 2000000);
   const max_items = optInt(v, body, "max_items", 1, 200) ?? DEFAULTS.max_items;
+  const compact = optBool(v, body, "compact") ?? false;
   const if_digest =
     source === "saved" && typeof body["if_digest"] === "string" ? body["if_digest"] : undefined;
   v.done();
@@ -546,6 +577,7 @@ function resolveBindings(
   const frame: Frame = { teamName: team.name, agentName: agent.name, core: [], skills: [], catalog: [] };
   const items: ResolveItem[] = [];
   let downgraded = 0;
+  let compacted = 0;
   let injected = 0;
 
   // 上限管的是最终发出去的文本，头行里的 digest（定长 64 位十六进制）也占预算：用等长占位符量。
@@ -596,6 +628,25 @@ function resolveBindings(
       });
       continue;
     }
+    // 启用 compact 且非 skill 时：先尝试以分层摘要块进入 <core>，放不下再降为 80 字目录行
+    if (compact && !isSkill && injected < max_items) {
+      const digestLine = digestCoreBlock(cand.asset, cand.version);
+      if (countChars(digestLine) < countChars(line) && tryPush(target, digestLine)) {
+        injected++;
+        compacted++;
+        items.push({
+          asset_id: cand.asset.id,
+          type: cand.asset.type,
+          title: cand.asset.title,
+          version: cand.version.version,
+          mode: "inject",
+          chars: countChars(digestLine),
+          downgraded: false,
+          compacted: true,
+        });
+        continue;
+      }
+    }
     // 放不下或已到 max_items → 降级为目录行
     if (pushCatalog(cand, "inject", true)) {
       downgraded++;
@@ -626,6 +677,7 @@ function resolveBindings(
       skills,
       skipped,
       downgraded,
+      ...(compact ? { compacted } : {}),
       generated_at: now,
     };
   }
@@ -640,6 +692,7 @@ function resolveBindings(
     skills,
     skipped,
     downgraded,
+    ...(compact ? { compacted } : {}),
     generated_at: now,
   };
 }

@@ -670,3 +670,45 @@ test("loadout: sync-template add-missing only fills gaps, replace rewrites templ
     cleanup(dir);
   }
 });
+
+test("loadout: compact=true injects tiered digest block into <core> when full body overflows budget", () => {
+  const dir = tempDir();
+  try {
+    const { db, alice, team, agent } = fixture(dir);
+    const bigBody = [
+      "## 核心发版约束",
+      "- 发布前必须跑通全量 e2e 与单测",
+      "- 线上 165 禁止执行 firewall-cmd --reload",
+      "- 数据库迁移前必须执行 VACUUM INTO 热备份",
+      "",
+      "详细说明：".repeat(450),
+    ].join("\n");
+    const big = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "超长发版规范",
+      summary: "发版前必检三条红线与回滚步骤",
+      content: bigBody,
+    }).asset;
+    bindAsset(db, as(alice), { agent_id: agent.id, asset_id: big.id, priority: 1, injection_mode: "inject" });
+
+    // 默认非压缩模式保持整条进/整条降级契约
+    const strict = resolveLoadout(db, as(alice), { agent_id: agent.id, budget_chars: 1800 });
+    assert.equal(strict.downgraded, 1);
+    assert.equal(strict.compacted, undefined);
+    assert.equal(strict.items[0]!.downgraded, true);
+
+    // 启用 compact=true 后以分层摘要块注入 <core>
+    const compacted = resolveLoadout(db, as(alice), { agent_id: agent.id, budget_chars: 1800, compact: true });
+    assert.ok(compacted.chars <= 1800, `chars ${compacted.chars} exceeded 1800`);
+    assert.equal(compacted.downgraded, 0);
+    assert.equal(compacted.compacted, 1);
+    assert.equal(compacted.items[0]!.downgraded, false);
+    assert.equal(compacted.items[0]!.compacted, true);
+    assert.ok(compacted.text.includes("摘要压缩"));
+    assert.ok(compacted.text.includes("knowledge_open"));
+    assert.ok(compacted.text.includes("禁止执行 firewall-cmd --reload"));
+    closeDatabase(db);
+  } finally {
+    cleanup(dir);
+  }
+});
