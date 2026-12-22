@@ -12,39 +12,28 @@ import "./binary-orbits.css";
 
 export type BinaryOrbitsMode = "auto" | "glow" | "ink";
 
-/** 嵌入三维旋涡星云中的单条记忆星粒（坐标在星系三维盘面坐标系中，与 5.6 万颗背景星尘完全同空间投影）。 */
+/** 嵌入三维旋涡星臂中的单条记忆恒星（与 5.6 万颗星尘共享同一对数旋臂密度波轨道方程与引力涟漪）。 */
 export interface GalaxyMemoryNode {
   id: string;
-  /** 三维星盘坐标：半径 r = hypot(x, y) ∈ [0.10, 0.96]，z 为星盘厚度 ∈ [-0.14, 0.14] */
-  x: number;
-  y: number;
+  /** 旋涡轨道半长径 a ∈ [0.14, 0.82] */
+  a: number;
+  /** 初始旋臂方位角 psi（弧度，贴合 3 条对数旋臂亮脊），随 uPattern * uTime 与旋臂同步公转 */
+  psi: number;
+  /** 星盘厚度 z ∈ [-0.06, 0.06] */
   z: number;
-  /** 线性或 sRGB [0..1] 光谱色 */
+  /** 天文恒星微光谱色 [0..1]（柔和融入星系紫白/蓝白/暖白星光） */
   color: readonly [number, number, number];
-  /** 视觉光度 / 体积权重 [0.55..1.55] */
+  /** 视觉光度 / 星等权重 [0.55..1.45] */
   size: number;
-  /** 0 = 检索池, 1 = 目录按需, 2 = 核心全文注入（4 芒衍射星辉）, 3 = 过期/弃用警示 */
+  /** 0 = 检索池, 1 = 目录按需, 2 = 核心全文注入（细锐四芒星芒）, 3 = 过期/弃用警示 */
   tier: number;
-  /** 0 = 常态, 1 = 关联邻居高亮, 2 = 悬停, 3 = 选中 */
+  /** 0 = 常态, 1 = 关联邻居/主题高亮, 2 = 悬停, 3 = 选中 */
   emphasis: number;
   /** 独立闪烁相位种子 [0..1] */
   seed: number;
 }
 
-/** 嵌入三维星云臂中的主题星团核心（渲染柔和局部星云辉光，并同步投影极简标签坐标）。 */
-export interface GalaxyTopicAnchor {
-  topic: string;
-  x: number;
-  y: number;
-  z: number;
-  color: readonly [number, number, number];
-  mass: number;
-  emphasized?: boolean;
-  /** 主题标签预估 CSS 像素宽度，用于 100% 精准零重叠避让 */
-  labelWidth?: number;
-}
-
-/** 仅在悬停/选中某颗记忆星粒时点亮的 3D 显式知识图谱弧线（零常态蜘蛛网）。 */
+/** 仅在悬停/选中某颗记忆恒星时点亮的 3D 显式知识图谱弧线（零常态蜘蛛网）。 */
 export interface GalaxyGraphEdge {
   fromId: string;
   toId: string;
@@ -59,18 +48,10 @@ export interface ProjectedNode {
   scale: number;
 }
 
-export interface ProjectedTopic {
-  topic: string;
-  x: number;
-  y: number;
-  depth: number;
-  scale: number;
-}
-
 export interface BinaryOrbitsHandle {
   ripple: () => void;
   rippleAt: (clientX: number, clientY: number) => void;
-  rippleAtDisk: (x: number, y: number) => void;
+  rippleAtNode: (id: string) => void;
 }
 
 export interface BinaryOrbitsProps {
@@ -95,8 +76,10 @@ export interface BinaryOrbitsProps {
   scale?: number;
   /** 3D 摄像机飞入缩放倍率（滚轮控制，内部弹性阻尼平滑插值） */
   cameraZoom?: number;
-  /** 选中记忆星粒的星盘坐标，驱动摄像机平滑微聚焦 */
-  focusDisk?: { x: number; y: number } | null;
+  /** 选中记忆恒星 ID，驱动摄像机平滑跟踪微聚焦 */
+  focusNodeId?: string | null;
+  /** 悬停星粒时温柔放慢整座星系公转速度，方便阅读与点击 */
+  orbitSlowdown?: boolean;
   centerX?: number;
   centerY?: number;
   speed?: number;
@@ -112,14 +95,12 @@ export interface BinaryOrbitsProps {
   hoverBoost?: number;
   paused?: boolean;
   quality?: number;
-  /** 嵌入三维星云里的记忆星粒 */
+  /** 嵌入三维旋臂里的记忆恒星 */
   memoryNodes?: GalaxyMemoryNode[];
-  /** 嵌入三维星云里的主题星团云核 */
-  topicAnchors?: GalaxyTopicAnchor[];
   /** 悬停/选中时临时点亮的 3D 图谱关联光弧 */
   activeEdges?: GalaxyGraphEdge[];
-  /** 每帧三维投影完成回调（用于 60 FPS 零重渲染同步透明星粒命中层与极简标签） */
-  onProject?: (nodes: ProjectedNode[], topics: ProjectedTopic[]) => void;
+  /** 每帧三维投影完成回调（用于 GPU 合成层 translate3d 同步透明恒星命中区） */
+  onProject?: (nodes: ProjectedNode[]) => void;
   className?: string;
   style?: CSSProperties;
   onFallback?: () => void;
@@ -146,7 +127,8 @@ interface Settings {
   roll: number;
   scale: number;
   cameraZoom: number;
-  focusDisk: { x: number; y: number } | null;
+  focusNodeId: string | null;
+  orbitSlowdown: boolean;
   centerX: number;
   centerY: number;
   speed: number;
@@ -164,9 +146,8 @@ interface Settings {
   quality: number;
   reduced: boolean;
   memoryNodes: GalaxyMemoryNode[];
-  topicAnchors: GalaxyTopicAnchor[];
   activeEdges: GalaxyGraphEdge[];
-  onProject?: (nodes: ProjectedNode[], topics: ProjectedTopic[]) => void;
+  onProject?: (nodes: ProjectedNode[]) => void;
 }
 
 interface Controller {
@@ -174,7 +155,7 @@ interface Controller {
   destroy: () => void;
   ripple: () => void;
   rippleAt: (clientX: number, clientY: number) => void;
-  rippleAtDisk: (x: number, y: number) => void;
+  rippleAtNode: (id: string) => void;
 }
 
 const STRIDE = 512;
@@ -185,7 +166,6 @@ const RING_LIFE = 7;
 const WAKE_WIDTH = 0.09;
 const TAU = Math.PI * 2;
 const MAX_MEMORY_NODES = 128;
-const MAX_TOPIC_ANCHORS = 64;
 const MAX_EDGE_VERTS = 1024;
 
 const subscribeToMotion = (notify: () => void) => {
@@ -459,12 +439,12 @@ void main() {
   float pulse = 0.93 + 0.07 * sin(uRealTime * (0.9 + aMeta.z * 0.9) + aMeta.z * 43.0);
   vTwinkle = pulse;
 
-  float basePx = (11.5 + aColor.a * 7.5);
-  if (vTier > 1.5 && vTier < 2.5) basePx *= 1.38; // core/direct 核心星辉更具四芒星存在感
-  if (vEmphasis > 1.5) basePx *= 1.52;            // 悬停/选中时璀璨绽放
-  else if (vEmphasis > 0.5) basePx *= 1.24;       // 图谱邻居高亮
+  float basePx = (7.2 + aColor.a * 4.4);
+  if (vTier > 1.5 && vTier < 2.5) basePx *= 1.32; // core/direct 一等主恒星：细锐四芒星芒
+  if (vEmphasis > 1.5) basePx *= 1.72;            // 悬停/选中时璀璨绽放
+  else if (vEmphasis > 0.5) basePx *= 1.32;       // 同主题或图谱邻居高亮
 
-  gl_PointSize = clamp(basePx * aScreen.z * uPixelRatio, 8.0 * uPixelRatio, 72.0 * uPixelRatio);
+  gl_PointSize = clamp(basePx * aScreen.z * uPixelRatio, 6.5 * uPixelRatio, 56.0 * uPixelRatio);
   vec2 ndc = (aScreen.xy / uResolution) * 2.0 - 1.0;
   gl_Position = vec4(ndc, 0.0, 1.0);
 }
@@ -484,78 +464,37 @@ void main() {
   float r2 = dot(q, q);
   if (r2 > 1.0) discard;
 
-  // 哈勃级锐利恒星针尖内核 + 紧凑光谱星冕（绝不发虚过曝，完美融入旋涡星尘）
-  float core = exp(-r2 * 64.0);
-  float halo = exp(-r2 * 13.5);
-  float mist = exp(-r2 * 4.2) * 0.16;
+  // 哈勃级锐利针尖星核 + 细腻星冕：看起来就是旋涡臂内土生土长的明亮一等恒星
+  float core = exp(-r2 * 82.0);
+  float halo = exp(-r2 * 18.0);
+  float mist = exp(-r2 * 5.2) * 0.11;
 
-  // 锐利四芒光学衍射尖峰（core/direct 记忆与悬停/选中星粒呈现精致星芒）
-  float ax = exp(-abs(q.y) * 32.0) * exp(-abs(q.x) * 4.2);
-  float ay = exp(-abs(q.x) * 32.0) * exp(-abs(q.y) * 4.2);
-  float diag = (exp(-abs(q.x - q.y) * 34.0) + exp(-abs(q.x + q.y) * 34.0)) * exp(-r2 * 10.0) * 0.18;
-  float flareAmp = 0.16;
-  if (vTier > 1.5 && vTier < 2.5) flareAmp = 0.85;
-  else if (vTier > 0.5 && vTier < 1.5) flareAmp = 0.36;
+  // 极细四芒光学衍射星芒（core 核心记忆与悬停/选中星粒优雅绽放）
+  float ax = exp(-abs(q.y) * 38.0) * exp(-abs(q.x) * 4.8);
+  float ay = exp(-abs(q.x) * 38.0) * exp(-abs(q.y) * 4.8);
+  float diag = (exp(-abs(q.x - q.y) * 40.0) + exp(-abs(q.x + q.y) * 40.0)) * exp(-r2 * 12.0) * 0.14;
+  float flareAmp = 0.08;
+  if (vTier > 1.5 && vTier < 2.5) flareAmp = 0.74;
+  else if (vTier > 0.5 && vTier < 1.5) flareAmp = 0.26;
   if (vEmphasis > 1.5) flareAmp = 1.25;
-  else if (vEmphasis > 0.5) flareAmp = max(flareAmp, 0.72);
+  else if (vEmphasis > 0.5) flareAmp = max(flareAmp, 0.64);
   float flare = (ax + ay + diag) * flareAmp;
 
-  // 选中/悬停时点亮精致星环
+  // 仅悬停/选中时浮现细腻星环，平常完全融入星尘零框感
   float r = sqrt(r2);
   float ring = 0.0;
   if (vEmphasis > 1.5) {
-    float dr = (r - 0.62) / 0.04;
-    ring = exp(-dr * dr) * 0.65;
-  } else if (vTier > 0.5 && vTier < 1.5) {
-    float dr = (r - 0.42) / 0.036;
-    ring = exp(-dr * dr) * 0.16;
+    float dr = (r - 0.64) / 0.038;
+    ring = exp(-dr * dr) * 0.62;
   }
 
-  float energy = (core * 1.65 + halo * 0.52 + mist + flare * 0.72 + ring) * vTwinkle * vDepthGain;
-  if (vEmphasis > 1.5) energy *= 1.52;
-  else if (vEmphasis > 0.5) energy *= 1.22;
+  float energy = (core * 1.85 + halo * 0.42 + mist + flare * 0.68 + ring) * vTwinkle * vDepthGain;
+  if (vEmphasis > 1.5) energy *= 1.55;
+  else if (vEmphasis > 0.5) energy *= 1.24;
 
-  // 中心冷白星核，外晕保持饱和的主题光谱色
-  vec3 tint = mix(vColor, vec3(1.0, 0.99, 1.0), clamp(core * 0.86 + flare * 0.3, 0.0, 0.92));
+  // 高纯度白炽恒星核心 + 外缘极细腻的星光光谱色，绝不显突兀彩球感
+  vec3 tint = mix(vColor, vec3(1.0, 0.99, 1.0), clamp(core * 0.9 + halo * 0.25 + flare * 0.35, 0.0, 0.95));
   fragColor = vec4(tint * energy, energy);
-}
-`;
-
-/** 主题星团柔和星云云核（让每个主题在旋涡臂上形成真实的彩色星云气体团）。 */
-const nebulaPuffVertex = `
-in vec4 aScreen; // xy = px, z = scale, w = mass
-in vec4 aColor;  // rgb = linear color, a = emphasis
-uniform vec2 uResolution;
-uniform float uPixelRatio;
-out vec3 vColor;
-out float vAmp;
-
-void main() {
-  if (aScreen.w <= 0.0) {
-    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
-    gl_PointSize = 0.0;
-    return;
-  }
-  vColor = aColor.rgb;
-  vAmp = (0.065 + aColor.a * 0.11) * clamp(aScreen.z, 0.6, 1.35);
-  gl_PointSize = clamp((64.0 + aScreen.w * 48.0) * aScreen.z * uPixelRatio, 32.0 * uPixelRatio, 180.0 * uPixelRatio);
-  vec2 ndc = (aScreen.xy / uResolution) * 2.0 - 1.0;
-  gl_Position = vec4(ndc, 0.0, 1.0);
-}
-`;
-
-const nebulaPuffFragment = `
-precision highp float;
-in vec3 vColor;
-in float vAmp;
-out vec4 fragColor;
-
-void main() {
-  vec2 q = gl_PointCoord * 2.0 - 1.0;
-  float r2 = dot(q, q);
-  if (r2 > 1.0) discard;
-  float e = exp(-r2 * 3.4) * vAmp;
-  fragColor = vec4(vColor * e, e * 0.4);
 }
 `;
 
@@ -867,34 +806,6 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   const memPoints = new THREE.Points(memGeo, memMaterial);
   memPoints.frustumCulled = false;
 
-  // --- 主题星团柔和云核 GPU 几何体 ---
-  const puffScreenBuf = new Float32Array(MAX_TOPIC_ANCHORS * 4);
-  const puffColorBuf = new Float32Array(MAX_TOPIC_ANCHORS * 4);
-  const puffPosDummy = new Float32Array(MAX_TOPIC_ANCHORS * 3);
-  const puffGeo = new THREE.BufferGeometry();
-  const puffScreenAttr = new THREE.BufferAttribute(puffScreenBuf, 4);
-  const puffColorAttr = new THREE.BufferAttribute(puffColorBuf, 4);
-  puffGeo.setAttribute("position", new THREE.BufferAttribute(puffPosDummy, 3));
-  puffGeo.setAttribute("aScreen", puffScreenAttr);
-  puffGeo.setAttribute("aColor", puffColorAttr);
-  puffGeo.setDrawRange(0, 0);
-  const puffUniforms = {
-    uResolution: { value: new THREE.Vector2(1, 1) },
-    uPixelRatio: { value: 1 },
-  };
-  const puffMaterial = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    vertexShader: nebulaPuffVertex,
-    fragmentShader: nebulaPuffFragment,
-    uniforms: puffUniforms,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const puffPoints = new THREE.Points(puffGeo, puffMaterial);
-  puffPoints.frustumCulled = false;
-
   // --- 悬停/选中时临时点亮的 3D 图谱关联弧线 ---
   const edgeScreenBuf = new Float32Array(MAX_EDGE_VERTS * 2);
   const edgeColorBuf = new Float32Array(MAX_EDGE_VERTS * 4);
@@ -954,8 +865,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   const starPoints = new THREE.Points(new THREE.BufferGeometry(), starMaterial);
   starPoints.frustumCulled = false;
   const starScene = new THREE.Scene();
-  // 同场景叠加顺序：先主题星云气体云核 -> 5.6万旋涡星尘 -> 悬停图谱微光弧 -> 记忆星粒（同进 Dual-Kawase HDR Bloom!）
-  starScene.add(puffPoints);
+  // 同场景叠加顺序：5.6万旋涡星尘 -> 悬停图谱微光弧 -> 旋臂记忆恒星（共用 Dual-Kawase HDR Bloom）
   starScene.add(starPoints);
   starScene.add(edgeLines);
   starScene.add(memPoints);
@@ -992,13 +902,14 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   let clock = 40;
   let realClock = 0;
   let energy = 0;
+  let orbitRate = 1;
   let smoothCamZoom = clamp(settingsRef.current.cameraZoom, 0.68, 2.6);
   let smoothFocusX = 0;
   let smoothFocusY = 0;
   let lastLayoutSig = "";
   let lastNodesRef: GalaxyMemoryNode[] | null = null;
-  let lastTopicsRef: GalaxyTopicAnchor[] | null = null;
   let lastEdgesRef: GalaxyGraphEdge[] | null = null;
+  const liveDiskPos = new Map<string, { x: number; y: number; z: number }>();
   let width = 1;
   let height = 1;
   let pixelRatio = 1;
@@ -1065,10 +976,25 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     starUniforms.uState.value = stateTargets[0]!.texture;
   };
 
+  /** 依据当前旋臂密度波角速度计算某颗记忆恒星在星盘中的实时三维坐标。 */
+  const nodeOrbitPos = (n: GalaxyMemoryNode) => {
+    const patternRate = orbitUniforms.uPattern.value;
+    const arms = orbitUniforms.uArms.value;
+    const twist = orbitUniforms.uTwist.value;
+    const eps = orbitUniforms.uEps.value;
+    const th = n.psi + patternRate * clock;
+    const phase = arms * (th + twist * Math.log(Math.max(n.a, 1e-3)) - patternRate * clock);
+    const r = n.a * (1 - eps * Math.cos(phase));
+    return { x: r * Math.cos(th), y: r * Math.sin(th), z: n.z };
+  };
+
   const focusGoal = (): [number, number] => {
     const s = settingsRef.current;
-    const fd = s.focusDisk;
-    if (!fd) return [0, 0];
+    const fid = s.focusNodeId;
+    if (!fid) return [0, 0];
+    const target = s.memoryNodes.find((m) => m.id === fid);
+    if (!target) return [0, 0];
+    const fd = nodeOrbitPos(target);
     const cy = Math.cos(s.yaw);
     const sy = Math.sin(s.yaw);
     const x1 = cy * fd.x - sy * fd.y;
@@ -1182,41 +1108,70 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   const disturbed = () => ripples.some((item) => item.w > 0 && realClock - item.z < RING_LIFE);
 
   /**
-   * 仅当摄像机姿态 / 视口尺寸 / 节点或边集合实际变化时才重新投影并同步 GPU 缓冲与 DOM 命中层：
-   * - 静止态 0 碰撞计算、0 缓冲上传、0 DOM 写入（消灭 60 FPS 重排与坐标抖动）；
-   * - 去掉坐标正弦抖动与硬跳变避让，星粒与主题标签 100% 稳如磐石。
+   * 同步旋臂共转记忆恒星：
+   * - 与 5.6 万颗星尘共用同一密度波旋臂角速度 `uPattern * clock` 与点击引力涟漪 `uRipples`；
+   * - 暂停态自动走脏检查缓存，零多余计算；
+   * - 旋转态纯解析平滑公转，无任何硬跳变防重叠翻转；仅在极窄屏 (<440px) 做连续微间距保护确保 100% 可点。
    */
   const syncEmbeddedNodes = (lens: ReturnType<typeof view>) => {
     memUniforms.uRealTime.value = realClock;
     const settings = settingsRef.current;
     const nodes = settings.memoryNodes;
-    const topics = settings.topicAnchors;
     const edges = settings.activeEdges;
+    const activeRipples = disturbed();
 
-    const layoutSig = `${lens.yaw.toFixed(4)}|${lens.incline.toFixed(4)}|${lens.roll.toFixed(4)}|${lens.distance.toFixed(4)}|${lens.focal.toFixed(2)}|${lens.center[0].toFixed(2)}|${lens.center[1].toFixed(2)}|${width}|${height}|${pixelRatio.toFixed(3)}`;
-    if (
-      layoutSig === lastLayoutSig &&
-      nodes === lastNodesRef &&
-      topics === lastTopicsRef &&
-      edges === lastEdgesRef
-    ) {
+    const layoutSig = `${clock.toFixed(4)}|${activeRipples ? realClock.toFixed(3) : "0"}|${lens.yaw.toFixed(4)}|${lens.incline.toFixed(4)}|${lens.roll.toFixed(4)}|${lens.distance.toFixed(4)}|${lens.focal.toFixed(2)}|${lens.center[0].toFixed(2)}|${lens.center[1].toFixed(2)}|${width}|${height}|${pixelRatio.toFixed(3)}`;
+    if (layoutSig === lastLayoutSig && nodes === lastNodesRef && edges === lastEdgesRef) {
       return;
     }
     lastLayoutSig = layoutSig;
     lastNodesRef = nodes;
-    lastTopicsRef = topics;
     lastEdgesRef = edges;
 
-    const padX = width < 420 ? 16 : 22;
-    const padY = width < 420 ? 18 : 22;
-    const minDist = width < 440 ? 20 : 24;
+    const padX = width < 420 ? 12 : 18;
+    const padY = width < 420 ? 14 : 18;
+    const minDist = width < 440 ? 13 : 16;
 
-    // 1) 确定性投影全部三维记忆星粒（坐标零抖动，星光闪烁由片元着色器独立驱动）
+    // 1) 计算每颗记忆恒星在旋臂密度波中的实时 3D 位置（含点击引力涟漪响应）
     const projNodes: ProjectedNode[] = [];
+    const ringBoosts: number[] = [];
+    liveDiskPos.clear();
     const count = Math.min(nodes.length, MAX_MEMORY_NODES);
     for (let i = 0; i < count; i++) {
       const n = nodes[i]!;
-      const p = projectPoint(n.x, n.y, n.z, lens);
+      const base = nodeOrbitPos(n);
+      let px = base.x;
+      let py = base.y;
+      let pz = base.z;
+      let ringBoost = 0;
+      if (activeRipples) {
+        for (let k = 0; k < RIPPLES; k++) {
+          const wave = ripples[k]!;
+          if (wave.w <= 0) continue;
+          const age = realClock - wave.z;
+          if (age < 0 || age > RING_LIFE) continue;
+          const rx = px - wave.x;
+          const ry = py - wave.y;
+          const rr = Math.hypot(rx, ry);
+          const front = 0.05 + 0.32 * age;
+          const wBand = 0.07 + 0.03 * age;
+          const g = (rr - front) / wBand;
+          const band = Math.exp(-g * g);
+          const s1 = clamp(age / 0.7, 0, 1);
+          const sm1 = s1 * s1 * (3 - 2 * s1);
+          const s2 = clamp((front + Math.hypot(wave.x, wave.y) - 0.03) / 0.17, 0, 1);
+          const sm2 = s2 * s2 * (3 - 2 * s2);
+          const env = wave.w * sm1 * Math.exp(-age / 2.2) * sm2;
+          const factor = ((rr - front) * 0.55 * env * band) / Math.max(rr, 1e-4);
+          px -= rx * factor;
+          py -= ry * factor;
+          pz += 0.03 * env * band;
+          ringBoost += env * band;
+        }
+      }
+      liveDiskPos.set(n.id, { x: px, y: py, z: pz });
+      ringBoosts.push(ringBoost);
+      const p = projectPoint(px, py, pz, lens);
       projNodes.push({
         id: n.id,
         x: clamp(p.cssX, padX, Math.max(padX, width - padX)),
@@ -1226,8 +1181,8 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       });
     }
 
-    // 轻量级屏幕空间防重叠微调（仅在窄屏或侧视压扁时生效），保证 320..1920px 每颗星粒都可精确点中
-    for (let iter = 0; iter < 12; iter++) {
+    // 仅在极窄屏或透视压扁导致两星中心过近（<13~16px）时做连续轻推，桌面端零干预
+    for (let iter = 0; iter < 6; iter++) {
       let moved = false;
       for (let i = 0; i < projNodes.length; i++) {
         for (let j = i + 1; j < projNodes.length; j++) {
@@ -1245,7 +1200,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
               dx /= d;
               dy /= d;
             }
-            const push = (minDist - d) * 0.52;
+            const push = (minDist - d) * 0.5;
             a.x = clamp(a.x - dx * push, padX, Math.max(padX, width - padX));
             a.y = clamp(a.y - dy * push, padY, Math.max(padY, height - padY));
             b.x = clamp(b.x + dx * push, padX, Math.max(padX, width - padX));
@@ -1257,7 +1212,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       if (!moved) break;
     }
 
-    // 写入 GPU 记忆星粒缓冲
+    // 写入 GPU 记忆恒星缓冲
     const nodePosMap = new Map<string, ProjectedNode>();
     for (let i = 0; i < count; i++) {
       const n = nodes[i]!;
@@ -1265,7 +1220,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       nodePosMap.set(n.id, pn);
       const glX = pn.x * pixelRatio;
       const glY = (height - pn.y) * pixelRatio;
-      const depthGain = clamp(0.62 + 0.48 * pn.scale, 0.58, 1.25);
+      const depthGain = clamp(0.66 + 0.44 * pn.scale, 0.6, 1.24) * (1 + Math.min(ringBoosts[i] ?? 0, 1) * 0.45);
       const i4 = i * 4;
       memScreenBuf[i4] = glX;
       memScreenBuf[i4 + 1] = glY;
@@ -1288,85 +1243,8 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     memGeo.setDrawRange(0, count);
     memUniforms.uResolution.value.set(lens.w, lens.h);
     memUniforms.uPixelRatio.value = pixelRatio;
-    memUniforms.uRealTime.value = realClock;
 
-    // 2) 投影三维主题云核（并按每个标签实际像素宽做精准零重叠避让）
-    const projTopics: ProjectedTopic[] = [];
-    const topicHalfW: number[] = [];
-    const tCount = Math.min(topics.length, MAX_TOPIC_ANCHORS);
-    const tPadY = 20;
-    const clampTopicX = (x: number, hw: number) => {
-      const minX = Math.min(width * 0.45, hw + 8);
-      const maxX = Math.max(minX, width - hw - 8);
-      return clamp(x, minX, maxX);
-    };
-    for (let i = 0; i < tCount; i++) {
-      const tp = topics[i]!;
-      const p = projectPoint(tp.x, tp.y, tp.z, lens);
-      const i4 = i * 4;
-      puffScreenBuf[i4] = p.cssX * pixelRatio;
-      puffScreenBuf[i4 + 1] = (height - p.cssY) * pixelRatio;
-      puffScreenBuf[i4 + 2] = p.scale;
-      puffScreenBuf[i4 + 3] = tp.mass;
-      puffColorBuf[i4] = toLinear(tp.color[0]);
-      puffColorBuf[i4 + 1] = toLinear(tp.color[1]);
-      puffColorBuf[i4 + 2] = toLinear(tp.color[2]);
-      puffColorBuf[i4 + 3] = tp.emphasized ? 1 : 0;
-
-      const hw = Math.min(width * 0.34, (tp.labelWidth ?? (width < 440 ? 88 : 116)) * 0.5);
-      topicHalfW.push(hw);
-      projTopics.push({
-        topic: tp.topic,
-        x: clampTopicX(p.cssX, hw),
-        y: clamp(p.cssY - 14, tPadY, Math.max(tPadY, height - tPadY)),
-        depth: p.depth,
-        scale: p.scale,
-      });
-    }
-    // 确定性 32 轮按每条标签实际像素宽度的精确 AABB 分离（无硬跳变翻转，19+ 主题零重叠且拖动不瞬移）
-    const labelH = width < 440 ? 22 : 26;
-    const maxY = Math.max(tPadY, height - tPadY);
-    for (let iter = 0; iter < 32; iter++) {
-      let moved = false;
-      for (let i = 0; i < projTopics.length; i++) {
-        for (let j = i + 1; j < projTopics.length; j++) {
-          const a = projTopics[i]!;
-          const b = projTopics[j]!;
-          const needX = topicHalfW[i]! + topicHalfW[j]! + 10;
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const ox = needX - Math.abs(dx);
-          const oy = labelH - Math.abs(dy);
-          if (ox > 0 && oy > 0) {
-            moved = true;
-            const sy = Math.abs(dy) < 0.25 ? (i < j ? 1 : -1) : dy > 0 ? 1 : -1;
-            const sx = Math.abs(dx) < 0.25 ? (i < j ? 1 : -1) : dx > 0 ? 1 : -1;
-            const stuckY = (a.y <= tPadY + 1 && b.y <= tPadY + 1) || (a.y >= maxY - 1 && b.y >= maxY - 1);
-            if (!stuckY && oy <= ox * 0.65) {
-              const pushY = oy * 0.56 + 0.5;
-              a.y = clamp(a.y - sy * pushY, tPadY, maxY);
-              b.y = clamp(b.y + sy * pushY, tPadY, maxY);
-            } else {
-              const pushX = ox * 0.52 + 0.5;
-              a.x = clampTopicX(a.x - sx * pushX, topicHalfW[i]!);
-              b.x = clampTopicX(b.x + sx * pushX, topicHalfW[j]!);
-              if (stuckY) {
-                const kick = a.y <= tPadY + 1 ? 1 : -1;
-                b.y = clamp(b.y + kick * (labelH * 0.45), tPadY, maxY);
-              }
-            }
-          }
-        }
-      }
-      if (!moved) break;
-    }
-    puffScreenAttr.needsUpdate = true;
-    puffColorAttr.needsUpdate = true;
-    puffGeo.setDrawRange(0, tCount);
-    puffUniforms.uResolution.value.set(lens.w, lens.h);
-    puffUniforms.uPixelRatio.value = pixelRatio;
-
-    // 3) 仅在悬停/选中存在显式图谱关联时绘制柔和光弧（平常 0 条）
+    // 2) 仅在悬停/选中存在显式图谱关联时绘制柔和光弧（平常 0 条）
     let vertCursor = 0;
     const SEGMENTS = 16;
     const cxGl = lens.center[0];
@@ -1419,7 +1297,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     edgeGeo.setDrawRange(0, vertCursor);
     edgeUniforms.uResolution.value.set(lens.w, lens.h);
 
-    settings.onProject?.(projNodes, projTopics);
+    settings.onProject?.(projNodes);
   };
 
   const advance = (dt: number) => {
@@ -1547,6 +1425,8 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   const step = (dt: number) => {
     const settings = settingsRef.current;
     energy += (hoverGoal() - energy) * (1 - Math.exp(-dt / 0.5));
+    const goalOrbit = settings.orbitSlowdown ? 0.06 : 1;
+    orbitRate += (goalOrbit - orbitRate) * (1 - Math.exp(-dt * 7.5));
     const camEase = settings.reduced ? 1 : 1 - Math.exp(-dt * 8.5);
     const targetZoom = clamp(settings.cameraZoom, 0.68, 2.6);
     smoothCamZoom += (targetZoom - smoothCamZoom) * camEase;
@@ -1555,7 +1435,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     smoothFocusY += (gy - smoothFocusY) * camEase;
     if (settings.paused || settings.reduced) return;
     realClock += dt;
-    clock += dt * clamp(settings.speed, -4, 4) * (1 + energy * 0.25);
+    clock += dt * clamp(settings.speed, -4, 4) * orbitRate * (1 + energy * 0.2);
     grain = (grain + 0.618034) % 1;
   };
 
@@ -1682,7 +1562,6 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       release();
       starPoints.geometry.dispose();
       memGeo.dispose();
-      puffGeo.dispose();
       edgeGeo.dispose();
       staticTexture?.dispose();
       stateTargets.forEach((item) => item.dispose());
@@ -1690,7 +1569,6 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       [
         starMaterial,
         memMaterial,
-        puffMaterial,
         edgeMaterial,
         stateMaterial,
         downMaterial,
@@ -1707,12 +1585,15 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       const inside = point && Math.hypot(point.x, point.y) < 1.25;
       ripple(inside ? point.x : 0, inside ? point.y : 0);
     },
-    rippleAtDisk: (x: number, y: number) => ripple(x, y),
+    rippleAtNode: (id: string) => {
+      const pos = liveDiskPos.get(id);
+      if (pos) ripple(pos.x, pos.y);
+      else ripple(0, 0);
+    },
   };
 };
 
 const EMPTY_NODES: GalaxyMemoryNode[] = [];
-const EMPTY_TOPICS: GalaxyTopicAnchor[] = [];
 const EMPTY_EDGES: GalaxyGraphEdge[] = [];
 
 const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function BinaryOrbits(
@@ -1736,7 +1617,8 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     roll = -6,
     scale = 1.05,
     cameraZoom = 1,
-    focusDisk = null,
+    focusNodeId = null,
+    orbitSlowdown = false,
     centerX = 0.5,
     centerY = 0.5,
     speed = 0.82,
@@ -1753,7 +1635,6 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     paused = false,
     quality = 1,
     memoryNodes = EMPTY_NODES,
-    topicAnchors = EMPTY_TOPICS,
     activeEdges = EMPTY_EDGES,
     onProject,
     className,
@@ -1786,7 +1667,8 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     roll,
     scale,
     cameraZoom,
-    focusDisk,
+    focusNodeId,
+    orbitSlowdown,
     centerX,
     centerY,
     speed,
@@ -1804,7 +1686,6 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     quality,
     reduced,
     memoryNodes,
-    topicAnchors,
     activeEdges,
     onProject,
   });
@@ -1830,7 +1711,8 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
       roll,
       scale,
       cameraZoom,
-      focusDisk,
+      focusNodeId,
+      orbitSlowdown,
       centerX,
       centerY,
       speed,
@@ -1848,7 +1730,6 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
       quality,
       reduced,
       memoryNodes,
-      topicAnchors,
       activeEdges,
       onProject,
     };
@@ -1872,7 +1753,7 @@ const BinaryOrbits = forwardRef<BinaryOrbitsHandle, BinaryOrbitsProps>(function 
     () => ({
       ripple: () => controllerRef.current?.ripple(),
       rippleAt: (clientX: number, clientY: number) => controllerRef.current?.rippleAt(clientX, clientY),
-      rippleAtDisk: (x: number, y: number) => controllerRef.current?.rippleAtDisk(x, y),
+      rippleAtNode: (id: string) => controllerRef.current?.rippleAtNode(id),
     }),
     [],
   );

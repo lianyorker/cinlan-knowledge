@@ -5,9 +5,7 @@ import BinaryOrbits, {
   type BinaryOrbitsHandle,
   type GalaxyGraphEdge,
   type GalaxyMemoryNode,
-  type GalaxyTopicAnchor,
   type ProjectedNode,
-  type ProjectedTopic,
 } from "../components/cosmos/BinaryOrbits.js";
 import { assetTypeLabel } from "../lib/format.js";
 import { deliveryStatus, MAX_STARS, primaryTopic, topicName, total, type Receipt, type Topic } from "../lib/space.js";
@@ -49,7 +47,7 @@ function tierOf(asset: Asset, receipt: Receipt | null | undefined): { tier: Cogn
   return { tier: "pool", tierNum: 0, label: "检索池" };
 }
 
-/** 确定性字符串哈希 -> [0, 1)，确保同一记忆在星系中的三维坐标稳定可复现。 */
+/** 确定性字符串哈希 -> [0, 1)，确保同一记忆在旋臂里的轨道要素稳定可复现。 */
 function hashStr(s: string, salt = 0): number {
   let h = (2166136261 ^ salt) >>> 0;
   for (let i = 0; i < s.length; i++) {
@@ -62,28 +60,33 @@ function hashStr(s: string, salt = 0): number {
 const TAU = Math.PI * 2;
 const DEFAULT_TILT = 56;
 const DEFAULT_YAW = 0;
+const SPIRAL_ARMS = 3;
+const SPIRAL_TWIST = 3.45;
 
-/** 估算极简主题微标实际 CSS 像素宽度（含圆点、间距与计数），供 3D 投影防重叠精确避让。 */
-function estimateTopicLabelWidth(name: string, count: number): number {
-  let w = 28;
-  for (const ch of name) w += ch.charCodeAt(0) > 127 ? 11.5 : 7.0;
-  w += String(count).length * 6.8;
-  return Math.min(168, Math.max(68, Math.ceil(w)));
+/** 把主题色柔和混合进星系自身的白炽/淡紫恒星光谱，消除外贴彩色贴纸感。 */
+function starlightTint(rgb01: readonly [number, number, number], tier: CognitiveTier): [number, number, number] {
+  if (tier === "warn") return [1.0, 0.78, 0.48];
+  const base: readonly [number, number, number] =
+    tier === "direct" ? [0.98, 0.95, 1.0] : [0.92, 0.88, 1.0];
+  const mix = tier === "direct" ? 0.28 : 0.4;
+  return [
+    base[0] * (1 - mix) + rgb01[0] * mix,
+    base[1] * (1 - mix) + rgb01[1] * mix,
+    base[2] * (1 - mix) + rgb01[2] * mix,
+  ];
 }
 
 interface GalaxyBuildResult {
   memoryNodes: GalaxyMemoryNode[];
-  topicAnchors: GalaxyTopicAnchor[];
-  nodeDiskPos: Map<string, { x: number; y: number; z: number }>;
   assetById: Map<string, Asset>;
   topicColorHex: Map<string, string>;
 }
 
 /**
- * 把全部主题与记忆粒子直接编织进三维对数旋涡星系臂中（与 6.2 万颗星尘同空间共存）：
- * - 多主题：每个主题占据旋涡星系一条旋臂区段的真实 3D 星云簇；
- * - 单主题钻取：该主题记忆沿三条主旋臂舒展成专属光谱星系；
- * - 核心全文注入（direct）靠旋臂亮脊与星核，目录（catalog）居中臂，检索池（pool）散落外臂星雾。
+ * 把全部记忆直接编织进旋涡星系的三条对数旋臂亮脊中（与 5.6 万颗星尘同轨道方程共转）：
+ * - 不再把主题排成外圈圆环，每条记忆直接生在 3 条明亮旋臂内部（a ∈ [0.16, 0.78]）；
+ * - 核心全文注入（direct）靠内中段亮脊，目录（catalog）居中臂，检索池（pool）顺旋臂舒展；
+ * - 一次性盘面反拥挤微调保证两星盘面间距 ≥ 0.145，共转全程彼此间距恒定不挤叠。
  */
 function buildGalaxyEmbedding(input: {
   shown: Topic[];
@@ -110,162 +113,152 @@ function buildGalaxyEmbedding(input: {
     linkedNeighbors,
   } = input;
 
-  const single = shown.length === 1;
-  const maxCount = Math.max(1, ...shown.map((t) => t.count));
-  const memoryNodes: GalaxyMemoryNode[] = [];
-  const topicAnchors: GalaxyTopicAnchor[] = [];
-  const nodeDiskPos = new Map<string, { x: number; y: number; z: number }>();
   const assetById = new Map<string, Asset>();
   const topicColorHex = new Map<string, string>();
-  const arms = 3;
-  const twist = 2.65;
+  const rawItems: {
+    asset: Asset;
+    topic: string;
+    arm: number;
+    rgb01: readonly [number, number, number];
+    tier: CognitiveTier;
+    tierNum: number;
+    heat: number;
+    a: number;
+    psi: number;
+    z: number;
+  }[] = [];
 
-  shown.forEach((tp, ti) => {
+  // 先为所有主题登记主题微色相
+  for (const tp of shown) {
     const colorIdx = Math.max(0, allTopics.findIndex((x) => x.topic === tp.topic));
-    const spec = spectralColor(colorIdx);
-    const rgb01: [number, number, number] = [spec.rgb[0] / 255, spec.rgb[1] / 255, spec.rgb[2] / 255];
-    topicColorHex.set(tp.topic, spec.hex);
+    topicColorHex.set(tp.topic, spectralColor(colorIdx).hex);
+  }
 
-    const mass = 0.25 + 0.75 * Math.sqrt(tp.count / maxCount);
-    const entries = grouped ? [] : (groupedRows.get(tp.topic) ?? []).slice(0, perTopic);
-
-    if (single) {
-      // 单主题钻取：主题微标锚于上方星晕，全部记忆沿 3 条大旋臂立体铺开
-      topicAnchors.push({
-        topic: tp.topic,
-        x: 0,
-        y: -0.06,
-        z: 0.08,
-        color: rgb01,
-        mass: 1,
-        emphasized: hoveredTopic === tp.topic,
-        labelWidth: estimateTopicLabelWidth(topicName(tp.topic), tp.count),
-      });
-
+  if (!grouped) {
+    // 把各主题的记忆按所属旋臂分组，沿旋臂亮脊均匀延展（大主题靠核心亮臂，小主题自然穿插在中外臂）
+    const armBuckets: { asset: Asset; topic: string; rgb01: readonly [number, number, number] }[][] = [[], [], []];
+    const single = shown.length === 1;
+    shown.forEach((tp, ti) => {
+      const colorIdx = Math.max(0, allTopics.findIndex((x) => x.topic === tp.topic));
+      const spec = spectralColor(colorIdx);
+      const rgb01: [number, number, number] = [spec.rgb[0] / 255, spec.rgb[1] / 255, spec.rgb[2] / 255];
+      const entries = (groupedRows.get(tp.topic) ?? []).slice(0, perTopic);
       entries.forEach((asset, idx) => {
-        assetById.set(asset.id, asset);
-        const tMeta = tierOf(asset, receipt);
-        const heat = computeStarHeat({
-          layer: asset.layer,
-          type: asset.type,
-          tier: tMeta.tier,
-          usageCount: asset.usage_count,
-          proofCount: asset.source.proof_count ?? asset.source.session_ids?.length ?? 1,
-          updatedAt: asset.updated_at,
-        });
-        const frac = (idx + 0.5) / Math.max(1, entries.length);
-        const arm = idx % arms;
-        const rBase = tMeta.tier === "direct" ? 0.20 + frac * 0.44 : 0.24 + frac * 0.62;
-        const r = Math.min(0.92, Math.max(0.16, rBase + (hashStr(asset.id, 1) - 0.5) * 0.08));
-        const theta = (arm * TAU) / arms - twist * Math.log(Math.max(r, 0.14)) + (hashStr(asset.id, 2) - 0.5) * 0.34;
-        const x = r * Math.cos(theta);
-        const y = r * Math.sin(theta);
-        const z = (hashStr(asset.id, 3) - 0.5) * (0.18 - r * 0.06);
+        const arm = single ? idx % SPIRAL_ARMS : ti % SPIRAL_ARMS;
+        armBuckets[arm]!.push({ asset, topic: tp.topic, rgb01 });
+      });
+    });
 
-        const emphasis =
-          asset.id === selectedId ? 3 : asset.id === hoveredId ? 2 : linkedNeighbors.has(asset.id) ? 1 : 0;
-        const nodeColor: [number, number, number] =
-          tMeta.tier === "warn" ? [1.0, 0.65, 0.28] : tMeta.tier === "direct" ? [Math.min(1, rgb01[0] * 0.55 + 0.45), Math.min(1, rgb01[1] * 0.55 + 0.45), Math.min(1, rgb01[2] * 0.55 + 0.45)] : rgb01;
+    armBuckets.forEach((bucket, arm) => {
+      // 同条旋臂内：core/direct 靠内臂亮核，catalog 居中，pool 顺旋臂向外舒展
+      const sorted = bucket
+        .map((entry) => {
+          const tMeta = tierOf(entry.asset, receipt);
+          const heat = computeStarHeat({
+            layer: entry.asset.layer,
+            type: entry.asset.type,
+            tier: tMeta.tier,
+            usageCount: entry.asset.usage_count,
+            proofCount: entry.asset.source.proof_count ?? entry.asset.source.session_ids?.length ?? 1,
+            updatedAt: entry.asset.updated_at,
+          });
+          return { ...entry, tMeta, heat };
+        })
+        .sort((a, b) => b.tMeta.tierNum - a.tMeta.tierNum || b.heat - a.heat || a.asset.id.localeCompare(b.asset.id));
 
-        nodeDiskPos.set(asset.id, { x, y, z });
-        memoryNodes.push({
-          id: asset.id,
-          x,
-          y,
+      const n = Math.max(1, sorted.length);
+      sorted.forEach((entry, idx) => {
+        assetById.set(entry.asset.id, entry.asset);
+        const frac = (idx + 0.5) / n;
+        // 沿星系径向指数密度落点：核心亮臂饱满，绝不挤在最外黑边
+        const aBase = 0.16 + Math.pow(frac, 0.84) * 0.62;
+        const a = Math.min(0.8, Math.max(0.14, aBase + (hashStr(entry.asset.id, 1) - 0.5) * 0.04));
+        // 精确贴合 BinaryOrbits 的对数旋臂方程：th + uTwist * ln(a) = 2π * arm / 3
+        const armCrest = (arm * TAU) / SPIRAL_ARMS - SPIRAL_TWIST * Math.log(Math.max(a, 1e-3));
+        // 轻微横臂弥散，让星粒自然嵌在旋臂星带内部而非死板排成一线
+        const crossSpread = (hashStr(entry.asset.id, 2) - 0.5) * (0.16 + a * 0.14);
+        const psi = armCrest + crossSpread;
+        const z = (hashStr(entry.asset.id, 3) - 0.5) * (0.065 * (0.45 + 0.55 * Math.exp(-a / 0.35)));
+
+        rawItems.push({
+          asset: entry.asset,
+          topic: entry.topic,
+          arm,
+          rgb01: entry.rgb01,
+          tier: entry.tMeta.tier,
+          tierNum: entry.tMeta.tierNum,
+          heat: entry.heat,
+          a,
+          psi,
           z,
-          color: nodeColor,
-          size: 0.65 + heat * 0.85,
-          tier: tMeta.tierNum,
-          emphasis,
-          seed: hashStr(asset.id, 7),
         });
       });
-      return;
-    }
-
-    // 多主题星系：各主题沿 360° 旋涡星盘均衡错落分布成独立星云簇，星系核自然透气
-    const fracT = (ti + 0.5) / Math.max(1, shown.length);
-    const rTopic = shown.length <= 6
-      ? 0.42 + (ti % 2) * 0.24 + (hashStr(tp.topic || "untagged", 19) - 0.5) * 0.08
-      : 0.28 + Math.sqrt(fracT) * 0.54;
-    const armAngle = (ti / Math.max(1, shown.length)) * TAU + 0.42 - 1.1 * Math.log(Math.max(rTopic, 0.2));
-    const tx = rTopic * Math.cos(armAngle);
-    const ty = rTopic * Math.sin(armAngle);
-    const tz = (hashStr(tp.topic || "untagged", 11) - 0.5) * 0.15;
-
-    topicAnchors.push({
-      topic: tp.topic,
-      x: tx,
-      y: ty,
-      z: tz,
-      color: rgb01,
-      mass,
-      emphasized: hoveredTopic === tp.topic,
-      labelWidth: estimateTopicLabelWidth(topicName(tp.topic), tp.count),
     });
 
-    // 把该主题的每条记忆粒子嵌在该星团的 3D 旋臂星雾中
-    const nStars = entries.length;
-    const clusterSpread = nStars <= 2 ? 0.11 : Math.min(0.22, 0.11 + Math.sqrt(nStars) * 0.042);
-    entries.forEach((asset, idx) => {
-      assetById.set(asset.id, asset);
-      const tMeta = tierOf(asset, receipt);
-      const heat = computeStarHeat({
-        layer: asset.layer,
-        type: asset.type,
-        tier: tMeta.tier,
-        usageCount: asset.usage_count,
-        proofCount: asset.source.proof_count ?? asset.source.session_ids?.length ?? 1,
-        updatedAt: asset.updated_at,
-      });
-
-      const localAngle = armAngle + (idx / Math.max(1, nStars)) * TAU + hashStr(asset.id, 5) * 0.7;
-      const radialScale = tMeta.tier === "direct" ? 0.52 : tMeta.tier === "catalog" ? 0.78 : 1.0;
-      const localR = clusterSpread * (0.38 + 0.62 * Math.sqrt((idx + 0.4) / Math.max(1, nStars))) * radialScale;
-      // 略微沿旋臂切线方向拉伸，让记忆星粒顺着旋涡流势分布
-      const tangentX = -Math.sin(armAngle);
-      const tangentY = Math.cos(armAngle);
-      const radX = Math.cos(armAngle);
-      const radY = Math.sin(armAngle);
-      const along = Math.cos(localAngle) * localR * 1.22;
-      const across = Math.sin(localAngle) * localR * 0.78;
-
-      let x = tx + tangentX * along + radX * across;
-      let y = ty + tangentY * along + radY * across;
-      const mag = Math.hypot(x, y);
-      if (mag > 0.94) {
-        x = (x / mag) * 0.94;
-        y = (y / mag) * 0.94;
+    // 一次性盘面防拥挤微调（运行于静态轨道要素空间，共转全程间距恒定零跳动）
+    const pts = rawItems.map((item) => ({ x: item.a * Math.cos(item.psi), y: item.a * Math.sin(item.psi) }));
+    const minDisk = 0.14;
+    for (let iter = 0; iter < 16; iter++) {
+      let moved = false;
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          const p = pts[i]!;
+          const q = pts[j]!;
+          let dx = q.x - p.x;
+          let dy = q.y - p.y;
+          const d = Math.hypot(dx, dy);
+          if (d < minDisk) {
+            if (d < 1e-4) {
+              const ang = (i * 2.39996 + j) % TAU;
+              dx = Math.cos(ang);
+              dy = Math.sin(ang);
+            } else {
+              dx /= d;
+              dy /= d;
+            }
+            const push = (minDisk - d) * 0.52;
+            p.x -= dx * push;
+            p.y -= dy * push;
+            q.x += dx * push;
+            q.y += dy * push;
+            moved = true;
+          }
+        }
       }
-      const z = tz + (hashStr(asset.id, 9) - 0.5) * 0.13;
+      if (!moved) break;
+    }
+    for (let i = 0; i < rawItems.length; i++) {
+      const p = pts[i]!;
+      const r = Math.min(0.84, Math.max(0.13, Math.hypot(p.x, p.y)));
+      rawItems[i]!.a = r;
+      rawItems[i]!.psi = Math.atan2(p.y, p.x);
+    }
+  }
 
-      const emphasis =
-        asset.id === selectedId
-          ? 3
-          : asset.id === hoveredId
-            ? 2
-            : linkedNeighbors.has(asset.id) || hoveredTopic === tp.topic
-              ? 1
-              : 0;
-      const nodeColor: [number, number, number] =
-        tMeta.tier === "warn" ? [1.0, 0.65, 0.28] : rgb01;
+  const memoryNodes: GalaxyMemoryNode[] = rawItems.map((item) => {
+    const emphasis =
+      item.asset.id === selectedId
+        ? 3
+        : item.asset.id === hoveredId
+          ? 2
+          : linkedNeighbors.has(item.asset.id) || (hoveredTopic !== undefined && hoveredTopic === item.topic)
+            ? 1
+            : 0;
 
-      nodeDiskPos.set(asset.id, { x, y, z });
-      memoryNodes.push({
-        id: asset.id,
-        x,
-        y,
-        z,
-        color: nodeColor,
-        size: 0.62 + heat * 0.88,
-        tier: tMeta.tierNum,
-        emphasis,
-        seed: hashStr(asset.id, 13),
-      });
-    });
+    return {
+      id: item.asset.id,
+      a: item.a,
+      psi: item.psi,
+      z: item.z,
+      color: starlightTint(item.rgb01, item.tier),
+      size: 0.58 + item.heat * 0.78,
+      tier: item.tierNum,
+      emphasis,
+      seed: hashStr(item.asset.id, 7),
+    };
   });
 
-  return { memoryNodes, topicAnchors, nodeDiskPos, assetById, topicColorHex };
+  return { memoryNodes, assetById, topicColorHex };
 }
 
 interface StageViewportProps {
@@ -281,8 +274,8 @@ interface StageViewportProps {
   zoom: number;
   cameraZoom: number;
   onCameraZoomWheel(deltaY: number): void;
-  focusDisk: { x: number; y: number } | null;
-  onFocusDisk(pos: { x: number; y: number } | null): void;
+  focusNodeId: string | null;
+  onFocusNode(id: string | null): void;
   yaw: number;
   tilt: number;
   onOrbitDelta(dYaw: number, dTilt: number): void;
@@ -291,8 +284,8 @@ interface StageViewportProps {
   selected?: string;
   hover?: Asset;
   setHover(asset?: Asset): void;
+  hoveredTopic?: string;
   onSelect(asset: Asset): void;
-  onTopicClick(tag: string): void;
 }
 
 function GalaxyViewport({
@@ -308,8 +301,8 @@ function GalaxyViewport({
   zoom,
   cameraZoom,
   onCameraZoomWheel,
-  focusDisk,
-  onFocusDisk,
+  focusNodeId,
+  onFocusNode,
   yaw,
   tilt,
   onOrbitDelta,
@@ -318,14 +311,13 @@ function GalaxyViewport({
   selected,
   hover,
   setHover,
+  hoveredTopic,
   onSelect,
-  onTopicClick,
 }: StageViewportProps) {
   const skyRef = useRef<HTMLDivElement>(null);
   const fallbackCanvasRef = useRef<HTMLCanvasElement>(null);
   const orbitsRef = useRef<BinaryOrbitsHandle>(null);
   const starElRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const topicElRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const tooltipRef = useRef<HTMLDivElement>(null);
   const projPosRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const dragRef = useRef<{
@@ -341,10 +333,9 @@ function GalaxyViewport({
   const inertiaRaf = useRef(0);
   const inertiaVel = useRef({ yaw: 0, tilt: 0 });
   const [box, setBox] = useState<{ w: number; h: number }>({ w: 720, h: 440 });
-  const [hoveredTopic, setHoveredTopic] = useState<string>();
   const [webglFailed, setWebglFailed] = useState(false);
 
-  // 触发中心星波（复位/脉冲按钮）
+  // 触发中心星波（复位/旋转按钮）
   useEffect(() => {
     if (pulseSeq > 0) orbitsRef.current?.ripple();
   }, [pulseSeq]);
@@ -390,11 +381,11 @@ function GalaxyViewport({
     const edges: GalaxyGraphEdge[] = [];
     if (!activeFocusId || links.length === 0) return { linkedNeighbors: neighbors, activeEdges: edges };
     const relColor = (rel: string): [number, number, number] => {
-      if (rel === "derived_from") return [1.0, 0.82, 0.36];
-      if (rel === "supersedes") return [1.0, 0.54, 0.38];
-      if (rel === "contradicts") return [1.0, 0.34, 0.46];
-      if (rel === "depends_on") return [0.32, 0.92, 0.76];
-      return [0.46, 0.86, 1.0];
+      if (rel === "derived_from") return [1.0, 0.85, 0.48];
+      if (rel === "supersedes") return [1.0, 0.62, 0.46];
+      if (rel === "contradicts") return [1.0, 0.42, 0.54];
+      if (rel === "depends_on") return [0.46, 0.94, 0.84];
+      return [0.64, 0.88, 1.0];
     };
     for (const l of links) {
       if (l.from_asset_id === activeFocusId) {
@@ -425,7 +416,7 @@ function GalaxyViewport({
     [shown, topics, groupedRows, receipt, grouped, perTopic, selected, hover?.id, hoveredTopic, linkedNeighbors],
   );
 
-  // 单主题钻取时把整座星系切入该主题光谱色；全览用经典的深紫/粉白旋涡配色
+  // 单主题钻取时把整座星系切入该主题星光光谱；全览用深紫/粉白星系原色
   const palette: [string, string] = useMemo(() => {
     if (shown.length === 1 && shown[0]) {
       const idx = Math.max(0, topics.findIndex((x) => x.topic === shown[0]!.topic));
@@ -434,40 +425,27 @@ function GalaxyViewport({
     return ["#7B4DFF", "#FFC2EE"];
   }, [shown, topics]);
 
-  // 60 FPS 零重渲染同步：直接把每帧 3D 投影坐标写入透明星粒命中区与极简主题标签的 DOM transform
-  const handleProject = useCallback((nodes: ProjectedNode[], projTopics: ProjectedTopic[]) => {
+  // 纯 GPU 合成层同步（transform: translate3d）：零浏览器 Layout 重排，桌面/手机 60 FPS 丝滑共转
+  const handleProject = useCallback((nodes: ProjectedNode[]) => {
     const posMap = projPosRef.current;
     posMap.clear();
     for (const n of nodes) {
       posMap.set(n.id, { x: n.x, y: n.y });
       const el = starElRefs.current.get(n.id);
       if (el) {
-        el.style.left = `${n.x.toFixed(1)}px`;
-        el.style.top = `${n.y.toFixed(1)}px`;
-        el.style.setProperty("--depth", n.scale.toFixed(3));
+        el.style.transform = `translate3d(${n.x.toFixed(1)}px, ${n.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
       }
     }
-    for (const t of projTopics) {
-      const el = topicElRefs.current.get(t.topic);
-      if (el) {
-        el.style.left = `${t.x.toFixed(1)}px`;
-        el.style.top = `${t.y.toFixed(1)}px`;
-        el.style.setProperty("--depth", Math.min(1.12, Math.max(0.8, t.scale)).toFixed(3));
-        el.style.setProperty("--fade", Math.min(1, Math.max(0.54, 0.35 + 0.65 * t.scale)).toFixed(3));
-      }
-    }
-    // 跟随悬停星粒定位轻量浮窗
     const tipEl = tooltipRef.current;
     if (tipEl && tipEl.dataset.starId) {
       const p = posMap.get(tipEl.dataset.starId);
       if (p) {
-        tipEl.style.left = `${p.x.toFixed(1)}px`;
-        tipEl.style.top = `${p.y.toFixed(1)}px`;
+        tipEl.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) translate(-50%, calc(-100% - 16px))`;
       }
     }
   }, []);
 
-  // WebGL2 不可用时的 Canvas 2D 回退（极少见的老旧环境）
+  // WebGL2 不可用时的 Canvas 2D 回退
   const fallbackLayout = useMemo(() => {
     if (!webglFailed) return null;
     const topicInputs: LayoutTopicInput[] = shown.map((tp) => {
@@ -517,12 +495,12 @@ function GalaxyViewport({
     });
     handleProject(
       fallbackLayout.stars.map((s) => ({ id: s.id, x: s.x, y: s.y, depth: 3.4, scale: s.depthScale })),
-      fallbackLayout.topics.map((t) => ({ topic: t.topic, x: t.x, y: t.y, depth: 3.4, scale: t.depthScale })),
     );
   }, [webglFailed, fallbackLayout, stageW, stageH, hover?.id, selected, hoveredTopic, handleProject]);
 
   const hoverMeta = hover ? tierOf(hover, receipt) : null;
   const hoverPos = hover ? projPosRef.current.get(hover.id) : undefined;
+  const hoverTopicLabel = hover ? topicName(primaryTopic(hover)) : "";
 
   const startInertia = () => {
     cancelAnimationFrame(inertiaRaf.current);
@@ -543,7 +521,7 @@ function GalaxyViewport({
       className="space-sky sp-cosmos-sky"
       tabIndex={0}
       role="region"
-      aria-label="3D 旋涡记忆星图，可拖动立体旋转或缩放后平移"
+      aria-label="3D 旋涡记忆星图，可拖动立体旋转、滚轮飞入或点击恒星查看记忆"
       data-zoomed={zoom > 1}
       onPointerDown={(event) => {
         if (event.button !== 0 || (event.target as Element).closest("button")) return;
@@ -623,8 +601,8 @@ function GalaxyViewport({
             quality={box.w < 640 ? 0.8 : 1}
             starSize={large ? 1.85 : 1.72}
             sparkle={0.56}
-            arms={3}
-            twist={3.45}
+            arms={SPIRAL_ARMS}
+            twist={SPIRAL_TWIST}
             armStrength={0.56}
             dust={0.52}
             core={1.08}
@@ -635,20 +613,20 @@ function GalaxyViewport({
             roll={-6}
             scale={large ? 1.08 : 1.04}
             cameraZoom={cameraZoom}
-            focusDisk={focusDisk}
+            focusNodeId={focusNodeId}
+            orbitSlowdown={Boolean(hover)}
             centerX={0.5}
             centerY={0.5}
-            speed={0.78}
-            twinkle={0.38}
+            speed={0.62}
+            twinkle={0.34}
             depth={0.46}
             glow={0.58}
             intensity={1.15}
             hoverWake
             clickRipple
-            hoverBoost={0.4}
+            hoverBoost={0.38}
             paused={!flowing}
             memoryNodes={galaxy.memoryNodes}
-            topicAnchors={galaxy.topicAnchors}
             activeEdges={activeEdges}
             onProject={handleProject}
             onFallback={() => setWebglFailed(true)}
@@ -657,43 +635,12 @@ function GalaxyViewport({
           <canvas ref={fallbackCanvasRef} className="sp-cosmos-canvas" aria-hidden="true" />
         )}
 
-        {/* 极简星云主题微标（无厚重边框，随 3D 旋臂同步投影与淡入淡出） */}
-        {shown.map((tp) => {
-          const hex = galaxy.topicColorHex.get(tp.topic) ?? "#8E7DFF";
-          return (
-            <button
-              key={tp.topic}
-              ref={(el) => {
-                if (el) topicElRefs.current.set(tp.topic, el);
-                else topicElRefs.current.delete(tp.topic);
-              }}
-              type="button"
-              className="sp-topic sp-cosmos-topic"
-              title={topicName(tp.topic)}
-              data-active={hoveredTopic === tp.topic || undefined}
-              style={{ "--cosmos": hex } as CSSProperties}
-              onMouseEnter={() => setHoveredTopic(tp.topic)}
-              onMouseLeave={() => setHoveredTopic(undefined)}
-              onFocus={() => setHoveredTopic(tp.topic)}
-              onBlur={() => setHoveredTopic(undefined)}
-              onClick={(e) => {
-                orbitsRef.current?.rippleAt(e.clientX, e.clientY);
-                onTopicClick(tp.topic);
-              }}
-            >
-              <i className="sp-topic-pin" aria-hidden="true" />
-              <span>{topicName(tp.topic)}</span>
-              <b>{tp.count}</b>
-            </button>
-          );
-        })}
-
-        {/* 透明星粒命中层（0px 对齐 GPU 三维 HDR 记忆星粒；常态隐形，悬停/选中点亮精巧星环） */}
+        {/* 透明恒星命中层：纯 GPU translate3d 与旋臂共转恒星 0px 对齐，平时完全隐形 */}
         {galaxy.memoryNodes.map((node) => {
           const asset = galaxy.assetById.get(node.id);
           if (!asset) return null;
           const tMeta = tierOf(asset, receipt);
-          const hex = galaxy.topicColorHex.get(primaryTopic(asset)) ?? "#9C7BFF";
+          const hex = galaxy.topicColorHex.get(primaryTopic(asset)) ?? "#B9A7FF";
           return (
             <button
               key={node.id}
@@ -710,13 +657,8 @@ function GalaxyViewport({
               aria-label={asset.title}
               aria-pressed={asset.id === selected}
               onClick={() => {
-                const dpos = galaxy.nodeDiskPos.get(node.id);
-                if (dpos) {
-                  orbitsRef.current?.rippleAtDisk(dpos.x, dpos.y);
-                  onFocusDisk({ x: dpos.x, y: dpos.y });
-                } else {
-                  orbitsRef.current?.ripple();
-                }
+                orbitsRef.current?.rippleAtNode(node.id);
+                onFocusNode(node.id);
                 onSelect(asset);
               }}
               onMouseEnter={() => setHover(asset)}
@@ -729,18 +671,22 @@ function GalaxyViewport({
           );
         })}
 
-        {/* 悬停记忆星粒的轻量玻璃浮标（紧贴星粒，零遮挡星海） */}
+        {/* 悬停记忆恒星时的轻量玻璃浮标（平时完全隐藏，不遮挡纯星海） */}
         {hover && hoverMeta && (
           <div
             ref={tooltipRef}
             data-star-id={hover.id}
             className="sp-star-tip"
             role="status"
-            style={hoverPos ? { left: `${hoverPos.x}px`, top: `${hoverPos.y}px` } : undefined}
+            style={
+              hoverPos
+                ? { transform: `translate3d(${hoverPos.x.toFixed(1)}px, ${hoverPos.y.toFixed(1)}px, 0) translate(-50%, calc(-100% - 16px))` }
+                : undefined
+            }
           >
             <div className="sp-star-tip-head">
               <span className="sp-cosmos-hud-tier" data-tier={hoverMeta.tier}>{hoverMeta.label}</span>
-              <small>{assetTypeLabel(hover.type)}{hover.layer ? ` · ${hover.layer}` : ""} · v{hover.current_version}</small>
+              <small>{hoverTopicLabel} · {assetTypeLabel(hover.type)}{hover.layer ? ` · ${hover.layer}` : ""} · v{hover.current_version}</small>
             </div>
             <strong>{hover.title}</strong>
             {hover.summary && <p>{hover.summary}</p>}
@@ -753,9 +699,10 @@ function GalaxyViewport({
 
 export function TopicMap({ topics, rows, links = [], receipt = null, topic, selected, select, filter, toList }: MapProps) {
   const [hover, setHover] = useState<Asset>();
+  const [hoveredTopic, setHoveredTopic] = useState<string>();
   const [zoom, setZoom] = useState(1);
   const [cameraZoom, setCameraZoom] = useState(1);
-  const [focusDisk, setFocusDisk] = useState<{ x: number; y: number } | null>(null);
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [yaw, setYaw] = useState(DEFAULT_YAW);
   const [tilt, setTilt] = useState(DEFAULT_TILT);
   const [flowing, setFlowing] = useState(true);
@@ -765,7 +712,7 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
   const mapRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!selected) setFocusDisk(null);
+    if (!selected) setFocusNodeId(null);
   }, [selected, topic]);
 
   const count = topic === undefined ? total(topics) : topics.find((t) => t.topic === topic)?.count ?? 0;
@@ -793,7 +740,7 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
   const resetView = () => {
     setZoom(1);
     setCameraZoom(1);
-    setFocusDisk(null);
+    setFocusNodeId(null);
     setYaw(DEFAULT_YAW);
     setTilt(DEFAULT_TILT);
     setPulseSeq((n) => n + 1);
@@ -822,7 +769,7 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
         <div className="sp-cosmos-tools">
           <button
             className="sp-icon sp-tool-rot"
-            title="重置 3D 视角并触发引力波"
+            title="旋转 3D 视角并触发引力波"
             aria-label="旋转星图视角"
             onClick={() => {
               setYaw((v) => v + Math.PI / 5);
@@ -833,7 +780,7 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
           </button>
           <button
             className="sp-icon"
-            title={flowing ? "暂停星云流转" : "开启星云流转"}
+            title={flowing ? "暂停旋涡公转" : "开启旋涡公转"}
             aria-label={flowing ? "暂停星云流光" : "开启星云流光"}
             onClick={() => setFlowing((v) => !v)}
           >
@@ -864,8 +811,8 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
         zoom={zoom}
         cameraZoom={cameraZoom}
         onCameraZoomWheel={onCameraZoomWheel}
-        focusDisk={focusDisk}
-        onFocusDisk={setFocusDisk}
+        focusNodeId={focusNodeId}
+        onFocusNode={setFocusNodeId}
         yaw={yaw}
         tilt={tilt}
         onOrbitDelta={onOrbitDelta}
@@ -874,24 +821,52 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
         selected={selected}
         hover={hover}
         setHover={setHover}
+        hoveredTopic={hoveredTopic}
         onSelect={onSelect}
-        onTopicClick={(tag) => {
-          if (large) dialog.current?.close();
-          if (topic === tag) toList(); else filter(tag);
-        }}
       />
+      {/* 极简主题滤镜星带（置于星海画布之外，不遮挡纯旋涡星云；悬停高亮对应恒星，点击钻取） */}
+      {shown.length > 0 && (
+        <div className="sp-topic-ribbon" role="list" aria-label="星图主题索引">
+          {shown.map((tp) => {
+            const colorIdx = Math.max(0, topics.findIndex((x) => x.topic === tp.topic));
+            const hex = spectralColor(colorIdx).hex;
+            return (
+              <button
+                key={tp.topic}
+                type="button"
+                className="sp-topic sp-ribbon-chip"
+                title={topicName(tp.topic)}
+                data-active={hoveredTopic === tp.topic || topic === tp.topic || undefined}
+                style={{ "--cosmos": hex } as CSSProperties}
+                onMouseEnter={() => setHoveredTopic(tp.topic)}
+                onMouseLeave={() => setHoveredTopic(undefined)}
+                onFocus={() => setHoveredTopic(tp.topic)}
+                onBlur={() => setHoveredTopic(undefined)}
+                onClick={() => {
+                  if (large) dialog.current?.close();
+                  if (topic === tp.topic) toList(); else filter(tp.topic);
+                }}
+              >
+                <i className="sp-topic-pin" aria-hidden="true" />
+                <span>{topicName(tp.topic)}</span>
+                <b>{tp.count}</b>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <footer>
         <div className="sp-map-caption">
           {hover ? (
             `${hover.title} · v${hover.current_version}`
           ) : grouped ? (
-            "知识量较多，已按星团聚合为旋涡星云 · 点击主题钻取全部记忆星粒"
+            "知识量较多，点击下方主题钻取对应旋臂星系"
           ) : (
             <span className="sp-cosmos-legend">
-              <span><i className="lg-direct" />核心星辉</span>
+              <span><i className="lg-direct" />核心恒星</span>
               <span><i className="lg-catalog" />目录星粒</span>
-              <span><i className="lg-pool" />检索星尘</span>
-              <span className="lg-meta">· 拖动 3D 旋转 · 滚轮飞入星云 · 点击星粒查看记忆 · {rows.length} 颗星粒</span>
+              <span><i className="lg-pool" />旋臂星尘</span>
+              <span className="lg-meta">· 拖动 3D 旋转 · 滚轮飞入 · 悬停定格读卡 · {rows.length} 颗记忆恒星</span>
             </span>
           )}
         </div>

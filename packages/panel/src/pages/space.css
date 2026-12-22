@@ -142,70 +142,77 @@ html[data-theme="dark"] .space-atlas { background:#04020b; border-color:#22203b;
 .sp-cosmos-legend .lg-catalog { background:#8e7dff; box-shadow:0 0 0 2px #090d1f, 0 0 0 3.2px rgb(142 125 255 / 72%); }
 .sp-cosmos-legend .lg-pool { background:#8aa2d8; opacity:.75; }
 
-/* 极简星云主题微标：零厚重色块与硬边框，融入三维星云流光 */
-.sp-cosmos-topic {
-  position:absolute;
-  transform:translate(-50%,-50%) scale(var(--depth, 1));
+/* 极简主题星带（置于星海画布外底部，零遮挡纯旋涡星云；悬停高亮该主题恒星，点击钻取） */
+.sp-topic-ribbon {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 14px;
+  min-width:0;
+  max-width:100%;
+  overflow-x:auto;
+  overflow-y:hidden;
+  scrollbar-width:none;
+  background:rgb(6 5 18 / 86%);
+  border-top:1px solid rgb(138 154 255 / 11%);
+}
+.sp-topic-ribbon::-webkit-scrollbar { display:none; }
+.sp-ribbon-chip {
+  flex:none;
   display:inline-flex;
   align-items:center;
   gap:5px;
-  max-width:136px;
-  padding:2px 6px;
+  padding:2px 8px;
   border-radius:999px;
-  background:rgb(6 4 18 / 26%);
-  color:rgb(238 242 255 / 88%);
+  background:rgb(255 255 255 / 4%);
+  color:rgb(218 226 250 / 78%);
   font-size:11.5px;
-  font-weight:520;
-  letter-spacing:.01em;
-  line-height:1.25;
-  border:none;
-  text-shadow:0 1px 10px rgb(3 2 12 / 96%), 0 0 14px color-mix(in srgb,var(--cosmos) 68%,transparent);
-  opacity:var(--fade, .82);
-  z-index:2;
-  transition:opacity .18s ease, color .18s ease, background-color .18s ease, text-shadow .18s ease;
+  font-weight:500;
+  line-height:1.35;
+  border:1px solid rgb(156 172 255 / 12%);
+  cursor:pointer;
+  transition:color .16s ease, background-color .16s ease, border-color .16s ease;
 }
-.sp-cosmos-topic span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sp-ribbon-chip span { white-space:nowrap; }
 .sp-topic-pin {
   width:5px;
   height:5px;
   border-radius:50%;
   flex:none;
   background:var(--cosmos);
-  box-shadow:0 0 8px var(--cosmos), 0 0 3px #ffffff;
+  box-shadow:0 0 6px var(--cosmos);
 }
-.sp-cosmos-topic b {
+.sp-ribbon-chip b {
   flex:none;
   font-size:10px;
   font-weight:600;
-  color:color-mix(in srgb,var(--cosmos) 55%,#ffffff);
-  opacity:.82;
+  color:rgb(198 208 242 / 70%);
 }
-.sp-cosmos-topic:is(:hover,:focus-visible,[data-active=true]) {
-  z-index:4;
-  opacity:1;
+.sp-ribbon-chip:is(:hover,:focus-visible,[data-active=true]) {
   color:#ffffff;
-  background:rgb(10 8 28 / 62%);
-  backdrop-filter:blur(6px);
-  text-shadow:0 0 12px var(--cosmos), 0 0 22px color-mix(in srgb,var(--cosmos) 75%,transparent);
+  background:color-mix(in srgb, var(--cosmos) 20%, rgb(16 14 38));
+  border-color:color-mix(in srgb, var(--cosmos) 55%, transparent);
 }
 
-/* 透明记忆星粒命中区：视觉由 WebGL2 三维 HDR 星粒着色器直接呈现，悬停/选中时浮现极细星环 */
+/* 透明记忆恒星命中区：纯 GPU translate3d 零重排跟随旋臂共转，常态完全隐形 */
 .sp-cosmos-star {
   position:absolute;
-  width:22px;
-  height:22px;
+  left:0;
+  top:0;
+  width:18px;
+  height:18px;
   border-radius:50%;
   display:grid;
   place-items:center;
-  transform:translate(-50%,-50%);
+  will-change:transform;
   background:transparent;
   border:none;
   padding:0;
   z-index:5;
 }
 .sp-cosmos-star span {
-  width:18px;
-  height:18px;
+  width:16px;
+  height:16px;
   border-radius:50%;
   background:transparent;
   border:1px solid transparent;
@@ -222,7 +229,7 @@ html[data-theme="dark"] .space-atlas { background:#04020b; border-color:#22203b;
 .sp-cosmos-star:is([aria-pressed=true],:hover,:focus-visible) { z-index:7; }
 .sp-cosmos-star:is([aria-pressed=true],:hover,:focus-visible) span {
   opacity:1;
-  transform:scale(1.12);
+  transform:scale(1.15);
   border-color:rgb(255 255 255 / 88%);
   box-shadow:
     0 0 10px rgb(255 255 255 / 65%),
@@ -230,11 +237,13 @@ html[data-theme="dark"] .space-atlas { background:#04020b; border-color:#22203b;
     inset 0 0 8px color-mix(in srgb,var(--cosmos) 50%,transparent);
 }
 
-/* 悬停星粒的轻量玻璃浮标（直接跟随星粒三维投影坐标） */
+/* 悬停恒星的轻量玻璃浮标（纯 GPU translate3d 跟随共转恒星） */
 .sp-star-tip {
   position:absolute;
+  left:0;
+  top:0;
   z-index:8;
-  transform:translate(-50%, calc(-100% - 16px));
+  will-change:transform;
   max-width:min(248px, 68vw);
   padding:8px 11px;
   border-radius:10px;
@@ -317,9 +326,10 @@ html[data-theme="dark"] .space-atlas { background:#04020b; border-color:#22203b;
   .ck-space [data-slot=tabs-trigger] { flex:1; padding-inline:3px; }
   .sp-cosmos-shell { min-height:420px; }
   .space-sky.sp-cosmos-sky { height:380px; min-height:340px; }
-  .sp-cosmos-topic { padding:1px 5px; font-size:10.5px; max-width:96px; gap:3px; }
-  .sp-cosmos-star { width:20px; height:20px; }
-  .sp-cosmos-star span { width:16px; height:16px; }
+  .sp-topic-ribbon { padding:6px 10px; gap:5px; }
+  .sp-ribbon-chip { padding:2px 7px; font-size:11px; }
+  .sp-cosmos-star { width:14px; height:14px; }
+  .sp-cosmos-star span { width:13px; height:13px; }
   .sp-cosmos-shell header { padding:9px 10px 8px; gap:4px; }
   .sp-cosmos-shell header small,.sp-tool-rot { display:none; }
   .sp-cosmos-tools { gap:2px; }
