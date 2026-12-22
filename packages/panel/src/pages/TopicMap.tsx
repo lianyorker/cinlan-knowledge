@@ -619,7 +619,8 @@ function GalaxyViewport({
             colors={palette}
             backgroundColor="#04020B"
             mode="glow"
-            stars={large ? 76000 : 58000}
+            stars={large ? 72000 : box.w < 640 ? 22000 : 54000}
+            quality={box.w < 640 ? 0.8 : 1}
             starSize={large ? 1.85 : 1.72}
             sparkle={0.56}
             arms={3}

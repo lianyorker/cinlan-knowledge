@@ -456,7 +456,7 @@ void main() {
   vTier = aMeta.x;
   vEmphasis = aMeta.y;
   vDepthGain = aScreen.w;
-  float pulse = 0.88 + 0.12 * sin(uRealTime * (1.4 + aMeta.z * 1.9) + aMeta.z * 43.0);
+  float pulse = 0.93 + 0.07 * sin(uRealTime * (0.9 + aMeta.z * 0.9) + aMeta.z * 43.0);
   vTwinkle = pulse;
 
   float basePx = (11.5 + aColor.a * 7.5);
@@ -995,6 +995,10 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
   let smoothCamZoom = clamp(settingsRef.current.cameraZoom, 0.68, 2.6);
   let smoothFocusX = 0;
   let smoothFocusY = 0;
+  let lastLayoutSig = "";
+  let lastNodesRef: GalaxyMemoryNode[] | null = null;
+  let lastTopicsRef: GalaxyTopicAnchor[] | null = null;
+  let lastEdgesRef: GalaxyGraphEdge[] | null = null;
   let width = 1;
   let height = 1;
   let pixelRatio = 1;
@@ -1177,24 +1181,42 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
 
   const disturbed = () => ripples.some((item) => item.w > 0 && realClock - item.z < RING_LIFE);
 
-  /** 每帧把三维记忆星粒、主题云核与悬停图谱弧同步投影并写入 GPU 顶点缓冲（GPU 星粒与透明命中区 0px 零误差重合）。 */
+  /**
+   * 仅当摄像机姿态 / 视口尺寸 / 节点或边集合实际变化时才重新投影并同步 GPU 缓冲与 DOM 命中层：
+   * - 静止态 0 碰撞计算、0 缓冲上传、0 DOM 写入（消灭 60 FPS 重排与坐标抖动）；
+   * - 去掉坐标正弦抖动与硬跳变避让，星粒与主题标签 100% 稳如磐石。
+   */
   const syncEmbeddedNodes = (lens: ReturnType<typeof view>) => {
+    memUniforms.uRealTime.value = realClock;
     const settings = settingsRef.current;
     const nodes = settings.memoryNodes;
     const topics = settings.topicAnchors;
     const edges = settings.activeEdges;
 
+    const layoutSig = `${lens.yaw.toFixed(4)}|${lens.incline.toFixed(4)}|${lens.roll.toFixed(4)}|${lens.distance.toFixed(4)}|${lens.focal.toFixed(2)}|${lens.center[0].toFixed(2)}|${lens.center[1].toFixed(2)}|${width}|${height}|${pixelRatio.toFixed(3)}`;
+    if (
+      layoutSig === lastLayoutSig &&
+      nodes === lastNodesRef &&
+      topics === lastTopicsRef &&
+      edges === lastEdgesRef
+    ) {
+      return;
+    }
+    lastLayoutSig = layoutSig;
+    lastNodesRef = nodes;
+    lastTopicsRef = topics;
+    lastEdgesRef = edges;
+
     const padX = width < 420 ? 16 : 22;
     const padY = width < 420 ? 18 : 22;
     const minDist = width < 440 ? 20 : 24;
 
-    // 1) 投影全部三维记忆星粒（带极轻微自然呼吸悬浮）
+    // 1) 确定性投影全部三维记忆星粒（坐标零抖动，星光闪烁由片元着色器独立驱动）
     const projNodes: ProjectedNode[] = [];
     const count = Math.min(nodes.length, MAX_MEMORY_NODES);
     for (let i = 0; i < count; i++) {
       const n = nodes[i]!;
-      const bob = settings.reduced ? 0 : Math.sin(realClock * 0.85 + n.seed * TAU) * 0.009;
-      const p = projectPoint(n.x, n.y, n.z + bob, lens);
+      const p = projectPoint(n.x, n.y, n.z, lens);
       projNodes.push({
         id: n.id,
         x: clamp(p.cssX, padX, Math.max(padX, width - padX)),
@@ -1296,27 +1318,12 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
       projTopics.push({
         topic: tp.topic,
         x: clampTopicX(p.cssX, hw),
-        y: clamp(p.cssY, tPadY, Math.max(tPadY, height - tPadY)),
+        y: clamp(p.cssY - 14, tPadY, Math.max(tPadY, height - tPadY)),
         depth: p.depth,
         scale: p.scale,
       });
     }
-    // 先把标签轻推离正下方的星粒中心（不遮挡任意星粒）
-    for (let passIdx = 0; passIdx < 2; passIdx++) {
-      for (let i = 0; i < projTopics.length; i++) {
-        const t = projTopics[i]!;
-        const hw = topicHalfW[i]!;
-        for (const pn of projNodes) {
-          const dx = t.x - pn.x;
-          const dy = t.y - pn.y;
-          if (Math.abs(dx) < Math.min(hw + 6, 48) && Math.abs(dy) < 18) {
-            const signY = dy >= 0 ? 1 : -1;
-            t.y = clamp(t.y + signY * (18 - Math.abs(dy) + 3), tPadY, Math.max(tPadY, height - tPadY));
-          }
-        }
-      }
-    }
-    // 再执行 32 轮按每条标签实际像素宽度的精确 AABB 分离（19+ 主题在 150% 卡片宽度也零重叠）
+    // 确定性 32 轮按每条标签实际像素宽度的精确 AABB 分离（无硬跳变翻转，19+ 主题零重叠且拖动不瞬移）
     const labelH = width < 440 ? 22 : 26;
     const maxY = Math.max(tPadY, height - tPadY);
     for (let iter = 0; iter < 32; iter++) {
@@ -1332,15 +1339,15 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
           const oy = labelH - Math.abs(dy);
           if (ox > 0 && oy > 0) {
             moved = true;
-            const sy = dy >= 0 ? 1 : -1;
-            const sx = dx >= 0 ? 1 : -1;
+            const sy = Math.abs(dy) < 0.25 ? (i < j ? 1 : -1) : dy > 0 ? 1 : -1;
+            const sx = Math.abs(dx) < 0.25 ? (i < j ? 1 : -1) : dx > 0 ? 1 : -1;
             const stuckY = (a.y <= tPadY + 1 && b.y <= tPadY + 1) || (a.y >= maxY - 1 && b.y >= maxY - 1);
             if (!stuckY && oy <= ox * 0.65) {
-              const pushY = oy * 0.56 + 0.6;
+              const pushY = oy * 0.56 + 0.5;
               a.y = clamp(a.y - sy * pushY, tPadY, maxY);
               b.y = clamp(b.y + sy * pushY, tPadY, maxY);
             } else {
-              const pushX = ox * 0.52 + 0.6;
+              const pushX = ox * 0.52 + 0.5;
               a.x = clampTopicX(a.x - sx * pushX, topicHalfW[i]!);
               b.x = clampTopicX(b.x + sx * pushX, topicHalfW[j]!);
               if (stuckY) {
@@ -1579,11 +1586,15 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
     raf = requestAnimationFrame(tick);
   }
 
+  const computePixelRatio = (w: number) =>
+    Math.min(window.devicePixelRatio || 1, w < 640 ? 1.5 : 2) * clamp(settingsRef.current.quality, 0.25, 1);
+
   const resize = () => {
     const rect = root.getBoundingClientRect();
     width = Math.max(1, rect.width);
     height = Math.max(1, rect.height);
-    pixelRatio = Math.min(window.devicePixelRatio || 1, 2) * clamp(settingsRef.current.quality, 0.25, 1);
+    pixelRatio = computePixelRatio(width);
+    lastLayoutSig = "";
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
     const w = Math.round(width * pixelRatio);
@@ -1652,7 +1663,7 @@ const createGalaxy = (root: HTMLDivElement, settingsRef: { current: Settings }):
 
   return {
     sync: () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 2) * clamp(settingsRef.current.quality, 0.25, 1);
+      const ratio = computePixelRatio(width);
       if (Math.abs(ratio - pixelRatio) > 1e-3) resize();
       else render();
       wake();
