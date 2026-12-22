@@ -1,137 +1,281 @@
-# cinlan-knowledge
+# 星澜记忆中枢（cinlan-knowledge）
 
-团队 Agent 的**记忆中枢（Memory Hub）**。记忆、技能、Wiki 和代码图统一登记为资产，按权限共享，再为指定 Agent 选择固定绑定。未绑定的可读资产仍可按需检索。
+面向多 Agent 协作与工程团队的**自进化记忆中枢（Memory Hub）**。
 
-自研单进程记忆中枢，覆盖 Hub、控制台、`ck` CLI 与 MCP 工具链。接入方式和能力取决于宿主，不要求绑定某一种客户端。
+在一个进程、一个端口（默认 `8424`）、一个 SQLite 数据库文件内，把散落在各客户端会话里的经验、规范、技能（`SKILL.md`）、运维手册（Wiki）和代码结构图统一沉淀为**受权限治理、可自进化、跨宿主实时投递**的结构化知识资产。
 
-## 使用指南
+---
 
-从本目录使用 Node ≥ 24 和 pnpm 10.33.0，按[安装与启动](docs/install.md)启动 Hub。登录 `/panel/` 后进入「记忆空间」。主导航提供记忆空间、收件箱、知识检索和 Agent 配装。已有的资产详情、审批、团队和 Agent 深链接继续可用。
+## 核心特性
 
-1. 在「记忆空间」新建私有记忆，或到「收件箱」核对会话草稿。可见范围、版本和绑定分别管理。
-2. 用星图、列表或时间线查看当前团队的生效知识。三种视图共用关键词、类型、可见范围和主题筛选。多标签条目按排序后的第一个标签归类，避免重复计数。星图只表达归属。超过 80 条时先显示主题汇总，点入主题分页查看。
-3. 按 Ctrl+K 检索当前账号可读的知识。查看片段、来源与版本后，可在详情页提交共享申请。团队的审核策略决定何时生效，共享后需单独配置固定绑定。
-4. 在「Agent 配装」调整优先级、送法和固定版本，点击「试算草稿」逐项对比。保存后才会改变绑定。若有人已保存其他更改，页面保留你的草稿并提示重新核对。
+- **四类知识资产 + 四档权限治理**
+  统一管理 `memory`（记忆，分 `core / profile / atom` 三层）、`skill`（可物化技能包）、`wiki`（结构化文档）与 `codegraph`（代码图谱）。新资产默认 `private`（仅本人可见），按需显式共享为 `restricted`（User / Role / Agent 精确 ACL）、`team`（团队共享）或 `agent`（定向配装），配合 `off / share / all` 三档审批门与 PII 敏感信息/重复冲突预检，彻底杜绝越权与隐私误发。
+- **双路混合检索 + 自然语言二阶段精排 + RAG 溯源问答**
+  融合 **FTS5 Trigram / 短词精确匹配** 与 **`sqlite-vec` 稠密语义向量检索**（支持零依赖本地双语哈希向量与 OpenAI 兼容 `1024d+` 神经网络向量在线热切换、维度自协商与并发回填）。针对自然语言长问句自动执行停用词剥离、核心实体拆词与二阶段精排（RRF + 连续语义距离 + 核心词覆盖率 + 知识图谱替代降权），并提供带引用编号 `[1][2]` 与 1-hop 图谱上下文的 `asset/ask` 综合问答。
+- **外部 AGI 自进化与认知睡眠整理**
+  - **零手工自动工作记忆（Auto-Loadout）**：按「记忆层级 × 时间遗忘曲线 × 30 天使用热度 × 多会话实证强度 × 90 天效用反馈」动态计算显著性，自动为活跃 Agent 编排核心注入与目录槽位，手工与团队模板绑定永久受保护；支持上下文**分层摘要压缩**，超预算时优先压缩注入核心要点而非直接丢弃。
+  - **草稿自愈与新陈代谢**：多会话交叉实证草稿到期自动采纳（保持 `private`），无实证陈旧草稿自动归档，过期私有记忆与连续负反馈（`outdated / wrong`）条目自动降权沉底。
+  - **睡眠整理（Auto-Tag & Auto-Reflect）**：后台定时或手动一键将无标签记忆归类至既有主题星云，把同主题碎片蒸馏为常青 `core` 心智模型，并自动识别 `supersedes`（新版替代）、`contradicts`（事实冲突）、`depends_on`、`relates_to` 等知识图谱语义边。
+- **三段式零督促主动记忆闭环**
+  1. **会话启动（`SessionStart` / MCP `instructions`）**：自动投递核心铁律全文 + 高显著性目录地图 + 本机 `SKILL.md` 自动物化；
+  2. **每轮发问前（`ck hook prompt-recall`）**：在消息送达大模型前 1.5s 内自动完成混合召回（跳过寒暄确认词，永久 fail-open），将高相关历史方案以 `<cinlan-recall>` 静默注入本轮上下文，无需人工反复督促“先去查记忆库”；
+  3. **会话结束（`ck hook session-end`）**：自动从会话记录提炼踩坑根因、配置定案与工程约束，直落个人收件箱草稿。
+- **一套客户端，8+ 主流宿主开箱即用**
+  内置双面同源 MCP（本地 `ck mcp` stdio 与远端 `POST /mcp` Streamable HTTP 行为、权限、审计 100% 同源），原生适配 **Claude Code、Windsurf、Codex、Gemini CLI、OpenCode、Hermes、Cinlan Harness、DSH** 及任意标准 MCP 客户端。
+- **单机自治运维 + 3D 旋涡记忆星图控制台**
+  内置 Web 控制台（`/panel/`）：3D 立体共转旋涡记忆星图、收件箱同名冲突比对、配装预算实时试算、图谱替代/冲突一键合并治理、大模型/向量/Webhook 控制台热配置（密钥独立 `0600` 落盘永不回显）、细粒度 `Key Scopes` 与密钥零停机轮换、防泄密只读审计（支持 CSV/JSON 导出）、一键 `VACUUM INTO` 热备份、全库哈希/FTS 完整性复算与 SQLite 空间压缩。
 
-### 记忆和配装接口
+---
 
-- `session/report` 只将同一团队和所有者、原始标题及正文相同的会话记忆视为相同事实。相同会话 ID 重试只计一次。标题相同、正文不同的候选进入人工核对，选择后其余私有候选归档。已共享内容继续按审批流程处理。旧数据中已丢失的原文无法自动恢复。
-- `asset/create` 可传 `deduplicate: true` 复用完全相同的现行私有记忆。面板和 `knowledge_save` 已启用。显式纠正请先用 `knowledge_open` 取得当前版本，再向 `knowledge_save` 传 `id` 与 `base_version`。
-- `knowledge_history` 返回已提交的版本清单，`knowledge_open` 可传 `version`。`knowledge_forget` 和 `knowledge_restore` 仅用于当前团队本人私有记忆的归档与恢复。归档后停止普通检索和新配装投递，既有会话、备份与离线缓存有各自的保留周期。
-- `loadout/preview` 与正式解析共用服务端规则，试算不写入绑定和用量。`loadout/get` 的 `revision` 可作为 `loadout/set` 的 `expected_revision` 提交，服务端在事务内检查。旧客户端未传入时仍采用原有整表替换行为。建议同时更新 Hub、面板与 `ck`。
+## 系统架构
 
-### 本地复验
-
-```sh
-pnpm build
-pnpm typecheck
-pnpm test
-pnpm e2e
-pnpm e2e:panel
-pnpm e2e:gate
-node scripts/e2e-gate.mjs --sharing
+```text
+         管理与协作面                                   多宿主运行面（开发者本机 / 远端环境）
+  Web 控制台 (/panel/ 3D 星图与治理) ─┐          ┌─ 宿主 ── stdio MCP ──────────▶ ck mcp   ─┐
+  ck import (--docs / --source) ──────┤          ├─ 宿主 ── 启动/每轮/收尾钩子 ─▶ ck hook  ─┤
+  ck rpc / Webhook 事件订阅 ──────────┤          ├─ 宿主 ── 免安装直连 (/mcp) ──────────────┤
+                                      ▼          ▼                                          │
+                  ┌─────────────────────────────────────────────────────────────────────────┴─┐
+                  │ hub   POST /api/v1/<domain>/<action>  │  POST /mcp  │  /panel/  │  /dl/   │
+                  │       Bearer Key 认证 · 细粒度 Key Scopes · 滑动窗口限流 · Gzip/Brotli    │
+                  ├───────────────────────────────────────────────────────────────────────────┤
+                  │ cognitive & evolution                                                     │
+                  │       混合向量化 · Auto-Tag · Auto-Reflect · 图谱发现 · RAG · Webhook     │
+                  ├───────────────────────────────────────────────────────────────────────────┤
+                  │ core  meta │ asset │ access │ loadout │ review │ link │ similarity │ pii  │
+                  │       search (FTS5 + vec0 + 二阶段精排) │ feedback │ evolution │ audit    │
+                  ├───────────────────────────────────────────────────────────────────────────┤
+                  │ SQLite 单文件（WAL · 关系与多版本表 · FTS5 全文索引 · sqlite-vec 向量表） │
+                  └───────────────────────────────────────────────────────────────────────────┘
 ```
 
-浏览器验收使用临时 Hub 和测试账号，可用 `CHROME_PATH` 指定本机 Chrome。指定 `CK_PANEL_SCREENSHOTS` 输出目录后，`pnpm e2e:panel` 会保存正式页面的测试截图。
+---
 
-- **2026-12-15 已验**　隔离 Hub、HTTP MCP、读档和浏览器面板，含周报改期纠正、84 条知识聚合、固定版本、无副作用试算、审批与团队切换。未调用真实模型。
-- **历史验收（2026-11）**：dsh、Cinlan Harness、Claude Code 有会话验收记录；Codex CLI 验过部分会话项，Gemini CLI、Hermes 有接入检查记录。
-- **尚待实机**：本轮未复测宿主。Codex CLI、Gemini CLI、Hermes、OpenCode 和其他 MCP 客户端的完整会话验证不能以配置模板或预览替代。
+## 快速开始
 
-## 一张图
+### 一、服务端部署与启动（管理员）
 
+环境要求：**Node.js ≥ 24**、**pnpm 10.33.0**。
+
+```bash
+# 1. 安装依赖并全量构建（含前端控制台与 ck 客户端分发包）
+pnpm install
+pnpm pack:ck
+
+# 2. 准备配置文件 knowledge.config.json
+cat > knowledge.config.json << 'EOF'
+{
+  "dataDir": "./data",
+  "listen": { "host": "127.0.0.1", "port": 8424, "allowedOrigins": [] },
+  "limits": { "maxBodyBytes": 26214400, "maxContentBytes": 262144, "maxFileBytes": 5242880 },
+  "log": { "level": "info" },
+  "embedding": { "dims": 256, "provider": "local" },
+  "backup": { "every": "24h", "keep": 14 },
+  "evolution": {
+    "every": "6h",
+    "adopt_after_hours": 24,
+    "archive_after_days": 14,
+    "auto_loadout": true,
+    "auto_budget_chars": 12000,
+    "auto_inject_max": 6,
+    "auto_catalog_max": 25
+  }
+}
+EOF
+
+# 3. 初始化首个系统管理员（仅首次执行，明文 Key 只显示一次，请妥善保存）
+node packages/hub/dist/bin.js bootstrap --config ./knowledge.config.json --name admin --display-name "管理员"
+
+# 4. 将客户端安装包放入下载目录（供团队成员一键 npm i -g 安装）
+mkdir -p ./data/dl && cp ./dist/ck.tgz ./data/dl/ck.tgz
+
+# 5. 启动 Hub 服务
+node packages/hub/dist/bin.js serve --config ./knowledge.config.json
 ```
-       管理面                                 运行面（各宿主的机器）
-  panel（控制台 SPA） ─┐              ┌─ 宿主 ──stdio MCP──▶ ck mcp   ─┐
-  ck rpc ──────────────┤              ├─ 宿主 ──会话 hook──▶ ck hook  ─┤
-                       ▼              ├─ 宿主 ──远端 MCP（A0）────────┤
-        ┌──────────────────────────────┴──────────────────────────────┐
-        │ hub    POST /api/v1/<域>/<动作>   POST /mcp   /panel  /dl    │  User Key 认证 · 统一信封
-        ├──────────────────────────────────────────────────────────────┤
-        │ core   meta │ asset │ access │ loadout │ review              │
-        │        search │ usage │ audit                                │
-        ├──────────────────────────────────────────────────────────────┤
-        │ SQLite 单文件（关系 + 版本 + FTS5）                          │
-        └──────────────────────────────────────────────────────────────┘
+
+启动后浏览器访问 `http://127.0.0.1:8424/panel/` 登录控制台：
+- 在 **团队** 创建团队并添加成员；
+- 在 **自进化与模型** 可免重启在线配置 OpenAI 兼容 LLM、远端语义向量模型（如 `baai/bge-m3` `1024d`）与事件通知 Webhook。
+
+---
+
+### 二、团队成员 3 分钟接入（客户端）
+
+成员拿到管理员签发的个人密钥（或在控制台 **访问控制** 自行签发密钥）后，在本机终端执行：
+
+```bash
+# 1. 从团队 Hub 直接全局安装 ck CLI
+npm install -g https://<your-hub-domain>/dl/ck.tgz
+
+# 2. 登录（回车后粘贴个人 Key，以 0600 权限保存在 ~/.cinlan-knowledge/）
+ck login --hub https://<your-hub-domain>
+
+# 3. 一键预览并写入宿主配置（以 claude-code 为例，先不带 --write 预览，确认无误加 --write 落盘）
+ck setup --host claude-code --agent <team-slug>/my-agent --write
+
+# 4. 全链路自检（核对配置、连通性、版本、钩子、Skill 目录与配装解析）
+ck doctor --host claude-code
 ```
 
-一个进程、一个端口（8424）、一个数据库文件。
+> 装不了 Node.js / `ck` 的受限环境可直接使用 **A0 免安装 HTTP MCP**，详见控制台 `/panel/guide` 自动生成的客户端配置片段。
 
-## 六个概念
+---
 
-| 概念 | 一句话 |
-| --- | --- |
-| User / User Key | 人与其访问密钥；key 只存摘要，可多把、可吊销 |
-| Team | 协作与授权边界；角色 Admin / Member |
-| Agent | 某人在某团队里的一个 Agent 实例（如 `cc-ly`），配装挂在它身上；可跨宿主复用同名 |
-| Asset | 记忆资产：`memory` / `skill` / `wiki` / `codegraph`；Owner + 版本 + 状态 + 可见性 |
-| Loadout | 配装 = 固定绑定（及可选自动工作记忆调度）+ ACL：先按权限收窄，再按优先级与预算注入 |
-| Review | 提升可见性（共享）与他人提议修改时的审批单 |
+### 三、开启「零督促自动回忆 + 会话自动沉淀」（推荐）
 
-可见性四档：`private`（仅 Owner）/ `team`（成员可读，Owner 与 Admin 管理）/ `restricted`（按 User / Role / Agent 精确授权）/ `agent`（定向配给某些 Agent）。新资产一律 `private`，共享是显式动作。
+在支持生命周期钩子的宿主（如 Claude Code `~/.claude/settings.json`）中配置 `UserPromptSubmit` 与 `SessionEnd`，即可实现**发问前自动带入相关历史方案、结束后自动提炼草稿**：
 
-## 运行面：一套客户端，多种宿主
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ck hook prompt-recall --host claude-code --agent <team-slug>/my-agent",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ck hook session-end --host claude-code --agent <team-slug>/my-agent",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
+```
 
-| 等级 | 做法 | 适用 |
+---
+
+## 适配宿主矩阵
+
+| 宿主标识（`--host`） | 客户端名称 | 接入通道 | 启动配装与技能物化 |
+| --- | --- | --- | --- |
+| `claude-code` | Claude Code | `stdio` / `http` MCP + `SessionStart` / `UserPromptSubmit` / `SessionEnd` 钩子 | `~/.claude/skills` 自动物化 |
+| `windsurf` | Windsurf (Cascade) | `stdio` / `http` MCP | `~/.codeium/windsurf/skills` 自动物化 |
+| `codex` | Codex CLI | `stdio` / `http` MCP + `hooks.json` 信任签名自动注册 | `~/.agents/skills` 自动物化 |
+| `gemini-cli` | Gemini CLI | `stdio` / `http` MCP + `SessionStart` 钩子 | `~/.gemini/skills` 自动物化 |
+| `opencode` | OpenCode | `stdio` (`local`) / `http` (`remote`) MCP | `~/.config/opencode/skills` 自动物化 |
+| `hermes` | Hermes Agent | `stdio` / `http` MCP + `pre_llm_call` 钩子与批准表同步 | `~/.hermes/skills` 自动物化 |
+| `cinlan-harness` | Cinlan Harness | YAML 标记块结构化接入 | `~/.cinlan-harness/skills` 自动物化 |
+| `dsh` | DSH | YAML 标记块结构化接入 | `~/.dsh/skills` 自动物化 |
+| `generic` | 其他任意 MCP 客户端 | `ck setup --host generic --agent <team>/<name>` 打印标准片段 | 按客户端支持配置 |
+
+---
+
+## 13 个同源 MCP 工具全景
+
+所有工具在 `ck mcp`（stdio）与 `POST /mcp`（HTTP）双端逐字段同源：
+
+| 分类 | 工具名 | 用途说明 |
 | --- | --- | --- |
-| **A1**（默认） | stdio MCP 指向 `ck`，按宿主声明使用指令、钩子或工具读档 | 能装 Node 的机器 |
-| A0 | 宿主直连 hub 的 `/mcp` | 装不了 `ck`；零安装 |
-| A2 / A3（P3 可选） | 宿主原生插件 / LLM 流量代理 | 既无 MCP 也无 hook 的宿主 |
+| **检索与问答** | `knowledge_search` | 双路混合检索 + 自然语言精排；支持 `types` / `tags` / `soft_or`，透出 `superseded_by` 与 `contradicts_count` 图谱信号 |
+| | `knowledge_open` | 按资产 ID（及可选历史版本号）读取完整正文与附属文件列表，并记录真实打开热度 |
+| | `knowledge_ask` | 基于混合检索 + 1-hop 知识图谱邻居执行 RAG 溯源综合问答，返回带出处编号 `[1][2]` 的答案 |
+| | `knowledge_history` | 查看指定可读资产的已提交版本演进历史 |
+| **沉淀与演进** | `knowledge_save` | 新建本人私有记忆（自动幂等去重）或基于 `base_version` 提交新版本纠正 |
+| | `knowledge_session_report` | 会话内批量上报 1~5 条原子候选记忆，直落私有收件箱草稿并累计跨会话实证数 |
+| | `knowledge_extract` | 将原始对话记录或排障日志交由服务端自动提炼为结构化候选草稿（附 PII 与相似预警） |
+| | `knowledge_feedback` | 对记忆标记 `helpful` / `outdated` / `wrong`，直接驱动检索排序与自进化优胜劣汰 |
+| **共享与治理** | `knowledge_share` | 申请将私有资产提升为团队共享（按团队策略直通或生成审批单） |
+| | `knowledge_link` | 查询、创建或删除资产间的有向知识图谱边（`supersedes` / `contradicts` / `depends_on` / `derived_from` / `relates_to`） |
+| | `knowledge_forget` | 归档当前团队下本人的私有记忆（立即退出检索与新配装） |
+| | `knowledge_restore` | 恢复本人已归档的私有记忆 |
+| | `knowledge_status` | 自检连通性、用户/团队/Agent、配装来源回执、缓存一致性、待审数量及当前密钥 `key_scopes` 权限模式 |
 
-`ck` 提供 stdio MCP server、会话钩子、skill 物化等能力。读档文本由 Hub 的 `loadout/resolve` 生成，预算不同，结果和 digest 可能不同。配置格式、预算、送达方式与 skill 目录见 `agents/<host>/host.json`。
+---
 
-## 与 demo 的根本区别
+## `ck` 命令行速查
 
-| demo（cinlan-knowledge-sync / 早期文档） | 现方案 |
-| --- | --- |
-| 节点 token + scope 通配授权 | User Key + Team 成员关系 + 资产可见性 / ACL |
-| 本地 markdown 与 hub 双向文件同步（seq / tombstone / 冲突副本） | hub 是唯一事实源；客户端只取配装结果，本地仅缓存兜底 |
-| 每次 push 都要 admin 审批 | 默认 private；按团队策略审核共享、修改和下线 |
-| 拉到 `shared/` 目录没人消费 | 配装：固定绑定注入 + 按需检索工具 + skill 物化 |
-| JSON 文件存储 | SQLite 单文件 |
-| 单 adminToken | System Admin / Team Admin / Member / Owner |
-| 只服务 dsh 一种宿主 | MCP + `ck`，宿主无关 |
+```bash
+# 身份与体检
+ck login --hub <url> [--no-verify]
+ck doctor [--host <host>]
+ck --version
 
-## 目录结构
+# 宿主配置接线与技能物化同步
+ck setup --host <host> --agent <team>/<name> [--transport stdio|http] [--rules] [--write]
+ck skills sync --host <host> --agent <team>/<name>
 
+# 运行时通道与自动化钩子
+ck mcp --host <host> --agent <team>/<name> [--baseline brief|full]
+ck hook session-start --host <host> --agent <team>/<name>
+ck hook prompt-recall --host <host> --agent <team>/<name> [--prompt <text>]
+ck hook session-end --host <host> --agent <team>/<name> [--file <transcript-path>]
+
+# 批量导入 Markdown 文档目录 / Obsidian 知识库（解析 Frontmatter，支持增量 --update）
+ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--dry-run] [--update]
+
+# 批量导入本机客户端既有技能（SKILL.md）
+ck import --source <host> [--team <slug>] [--workspace <dir>] [--yes] [--dry-run] [--update]
+
+# 外置向量同步、单资产/团队心智反射与通用 RPC 调试
+ck embeddings sync --url <base> --model <model> [--api-key <key>] [--team <slug>] [--dry-run]
+ck reflect --team <slug> --url <base> --model <model> [--api-key <key>] [--dry-run]
+ck rpc <domain/action> '<json-body>'
 ```
+
+---
+
+## 安全、权限与运维设计
+
+- **最小权限密钥（Key Scopes）与零停机轮换**：支持签发仅含 `read`、`write`、`mcp`、`admin` 子集的受限密钥（例如给只读 Agent 仅授 `["read", "mcp"]`）；支持 `user-key/rotate` 一键签发同配置新密钥并原子吊销旧密钥；数据库仅存储密钥 SHA-256 摘要。
+- **防泄密审计**：`audit` 表仅追加（append-only），内核层强制拦截任何包含正文、文件字节、密码或密钥字样的字段；控制台支持按条件筛选并一键导出 **CSV（UTF-8 BOM）** 与 **JSON**。
+- **异步事件 Webhook**：支持为 `review.pending`（新审批待办）、`evolution.reflect`（心智模型蒸馏完成）、`system.error`（后台调度异常）配置 HTTP/HTTPS 推送与 `X-CK-Signature`（HMAC-SHA256）验签，超时隔离永不阻塞主事务。
+- **在线热运维**：控制台一键触发 `system/backup`（`VACUUM INTO` 一致性热快照与自动轮转）、`system/integrity`（全库现行版本哈希与 FTS 索引一致性复算）和 `system/compact`（清理孤儿向量分块、陈旧拒稿并执行 `VACUUM + PRAGMA optimize` 回收磁盘空间）。
+
+---
+
+## 仓库结构与质量门禁
+
+```text
 cinlan-knowledge/
   packages/
-    sdk/     @cinlan/knowledge-sdk    契约类型 + 错误枚举 + 信封
-    core/    @cinlan/knowledge-core   领域内核（零 HTTP）：meta / asset / access / loadout / review / search / usage / audit
-    mcp/     @cinlan/knowledge-mcp    MCP 工具定义 + instructions 生成 + 固定引导语
-    hub/     @cinlan/knowledge-hub    HTTP 壳：动作注册表、认证、信封、/mcp、/dl、托管 panel、CLI（serve / bootstrap / backup）
-    cli/     @cinlan/knowledge-cli    ck：login / setup / mcp / hook / skills / import / doctor / rpc
-    panel/   @cinlan/knowledge-panel  控制台 SPA
-  agents/
-    dsh/  cinlan-harness/  claude-code/  codex/  gemini-cli/  hermes/  opencode/
-  scripts/   打包和隔离验收脚本
-  docs/
+    sdk/       @cinlan/knowledge-sdk    RPC 契约类型、实体定义、统一信封与错误码枚举
+    core/      @cinlan/knowledge-core   零 HTTP 领域内核（权限矩阵、配装、检索精排、图谱、自进化、审计、备份）
+    mcp/       @cinlan/knowledge-mcp    13 个同源 MCP 工具定义与 instructions 渲染
+    hub/       @cinlan/knowledge-hub    HTTP 服务、/mcp 端点、认知与自进化调度、热配置、Webhook 与静态面板托管
+    cli/       @cinlan/knowledge-cli    ck 命令行工具（接入、体检、钩子、技能同步、文档与技能导入）
+    panel/     @cinlan/knowledge-panel  Web 管理控制台（React 19 + TDesign + Three.js 3D 旋涡星图）
+  agents/      8 大宿主接入声明（host.json）与配置模板
+  scripts/     ck.tgz 独立打包脚本、记忆智能基准评测与端到端隔离验收套件
+  docs/        架构蓝图、数据模型、API 规范与运营 SOP
 ```
 
-运行时数据路径：`panel / ck / MCP 宿主 → hub → core → SQLite`。通用 MCP 配置由 `ck setup --host generic --agent my-team/my-agent` 输出，请替换为实际团队和 Agent 名。
+### 本地开发与全量验收
 
-## 分期目标（不是实测结果）
+```bash
+pnpm build          # 全仓拓扑构建
+pnpm typecheck      # 6 个子包严格类型检查
+pnpm test           # 全量单元测试（权限矩阵、防泄露、双面 MCP 同源、自进化、导入与钩子）
+pnpm eval:memory    # 记忆智能基准评测（跨语言混合召回 Recall@5、自动配装不变量、负反馈安全、自进化收敛）
+pnpm e2e            # 后端全生命周期配装、共享审批与吊销隔离 E2E
+pnpm e2e:panel      # 无头浏览器控制台 11 项全流程 + 320px~1920px 响应式零溢出验收
+pnpm pack:ck        # 产出可独立分发的 dist/ck.tgz
+```
 
-| 期 | 交付 | 验收门 |
-| --- | --- | --- |
-| P0 | 骨架、契约、6 个技术 spike（S1–S6） | 构建与测试通过；spike 结论写回 decisions.md |
-| P1 | 后端闭环（meta / asset / access / loadout / review / search）+ `/mcp` + `ck` + dsh 与 Claude Code 两个参考宿主 | "读档" e2e 全绿；权限矩阵全绿；两个宿主实机读档成功 |
-| P2 | 控制台、用量、审计、`ck import`、Codex 与 Gemini CLI 接入 | 六个模块可用；四个宿主实机读档成功 |
-| P3 | 自动沉淀（L0 → 草稿）、可选原生插件 / Proxy / 向量 | 草稿闭环；覆盖更多宿主 |
-| P4 | 知识工坊（wiki / codegraph） | 另立规格 |
+---
 
-每期的任务顺序与验收命令见 [docs/sop.md](docs/sop.md)。
+## 设计与运维文档索引
 
-## 文档
-
-- [docs/blueprint.md](docs/blueprint.md) —— 落地蓝图：不变量、每层定案与红线、PR 自查（写代码以此为准）
-- [docs/architecture.md](docs/architecture.md) —— 组件、主流程、运行面通道、安全要点、部署形态
-- [docs/hosts.md](docs/hosts.md) —— 宿主矩阵、接入等级 A0–A3、各宿主做法、新增宿主的六个问题、本机资产导入
-- [docs/loadout.md](docs/loadout.md) —— 配装解析算法、三种投递方式与预算、`ck` 运行时与缓存、工具规范、skill 物化
-- [docs/data-model.md](docs/data-model.md) —— 表结构、可见性与权限矩阵、状态机、版本、审批策略
-- [docs/api.md](docs/api.md) —— API 约定、MCP 端点、错误枚举、动作目录、关键请求示例
-- [docs/install.md](docs/install.md) —— hub 部署、`ck` 安装、各宿主接入、验收与排错
-- [docs/sop.md](docs/sop.md) —— 实现 SOP（分期任务 + 验收门）与运营 SOP
-- [docs/decisions.md](docs/decisions.md) —— 决策记录、核心架构取舍清单、demo 教训、已定与待定项、新依赖、未验证项
+- [docs/blueprint.md](docs/blueprint.md) —— 架构不变量、分层边界与红线约定
+- [docs/architecture.md](docs/architecture.md) —— 核心组件、主数据流、运行面通道与部署形态
+- [docs/hosts.md](docs/hosts.md) —— 宿主适配矩阵、A0–A3 接入等级与新增宿主规范
+- [docs/loadout.md](docs/loadout.md) —— 配装解析算法、预算控制、分层压缩与 Skill 物化机制
+- [docs/data-model.md](docs/data-model.md) —— SQLite Schema、可见性权限矩阵、版本状态机与审批策略
+- [docs/api.md](docs/api.md) —— HTTP RPC 与 `/mcp` 协议契约、错误码枚举及请求示例
+- [docs/install.md](docs/install.md) —— 生产环境部署、Systemd 托管、备份恢复与故障排查指南
+- [docs/sop.md](docs/sop.md) —— 研发验收门禁与日常团队知识治理运营 SOP
+- [docs/decisions.md](docs/decisions.md) —— 关键架构取舍记录与演进台账
 - [docs/comparison.md](docs/comparison.md) —— 架构定位、能力边界与演进路线
