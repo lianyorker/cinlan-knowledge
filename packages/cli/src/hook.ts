@@ -238,3 +238,137 @@ export async function runSessionEndHook(options: SessionEndHookOptions): Promise
     return { exitCode: 0, ok: false, session_id: sessionId, error: (err as Error).message };
   }
 }
+
+// ---------------------------------------------------------------------------
+// `ck hook prompt-recall`：每轮提问前零督促自动回忆钩子（UserPromptSubmit / pre_llm_call）
+// ---------------------------------------------------------------------------
+
+const RECALL_MIN_CHARS = 6;
+const RECALL_MAX_QUERY = 180;
+const RECALL_CHITCHAT_RE = /^(?:好|好的|可以|行|继续|嗯|谢谢|收到|明白|了解|没问题|ok|okay|yes|no|yep|thanks|thank you|thx|go|continue|done|1|2|3)[。！!.?？\s]*$/i;
+
+export interface PromptRecallOptions {
+  config: ResolvedConfig;
+  agent: AgentSpec;
+  host: string;
+  /** 输出形状：claude-code（含 gemini-cli / codex）或 hermes-context。 */
+  output?: "claude-code" | "hermes-context";
+  stdinText?: string;
+  directPrompt?: string;
+  limit?: number;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+export interface PromptRecallResult {
+  exitCode: 0;
+  json: Record<string, unknown>;
+  hits: number;
+  skipped?: string;
+  error?: string;
+}
+
+/** 从宿主 UserPromptSubmit / pre_llm_call 的 stdin JSON 或纯文本中抽出当前用户输入的问题。 */
+export function extractPromptText(raw: string): string {
+  const s = raw.trim();
+  if (!s) return "";
+  if (s.startsWith("{") && s.endsWith("}")) {
+    try {
+      const obj = JSON.parse(s) as Record<string, unknown>;
+      const candidates = [
+        obj["prompt"],
+        obj["user_prompt"],
+        obj["userPrompt"],
+        obj["message"],
+        obj["input"],
+        obj["text"],
+        (obj["extra"] as Record<string, unknown> | undefined)?.["prompt"],
+      ];
+      for (const c of candidates) {
+        if (typeof c === "string" && c.trim()) return c.trim();
+      }
+      return "";
+    } catch {
+      return s;
+    }
+  }
+  return s;
+}
+
+function wrapRecallContext(
+  text: string,
+  output: "claude-code" | "hermes-context" = "claude-code",
+): Record<string, unknown> {
+  if (output === "hermes-context") return { context: text };
+  return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } };
+}
+
+/**
+ * 每轮提问前向云脑做一次快速混合检索（默认 1.5s 超时，永久 fail-open 退出 0）：
+ * - 跳过过短或纯确认类寒暄，零噪声零浪费；
+ * - 仅将高相关 Top N 记忆标题+摘要装入 `<cinlan-recall>` 轻量上下文块，模型无需人工提醒即自动知晓历史方案。
+ */
+export async function runPromptRecallHook(options: PromptRecallOptions): Promise<PromptRecallResult> {
+  if (!options.config.hub || !options.config.key) {
+    return { exitCode: 0, json: {}, hits: 0, skipped: "unconfigured" };
+  }
+  const rawPrompt = (options.directPrompt ?? extractPromptText(options.stdinText ?? "")).replace(/\s+/g, " ").trim();
+  if (rawPrompt.length < RECALL_MIN_CHARS || RECALL_CHITCHAT_RE.test(rawPrompt)) {
+    return { exitCode: 0, json: {}, hits: 0, skipped: "trivial_prompt" };
+  }
+
+  const limit = Math.max(1, Math.min(5, options.limit ?? 3));
+  try {
+    const env = await rpc({
+      hub: options.config.hub,
+      key: options.config.key,
+      action: "asset/search",
+      body: {
+        team: options.agent.team,
+        query: rawPrompt.slice(0, RECALL_MAX_QUERY),
+        limit,
+        soft_or: true,
+      },
+      timeoutMs: options.timeoutMs ?? 1500,
+      fetchImpl: options.fetchImpl,
+    });
+    if (env.code !== 0 || !env.data) {
+      return { exitCode: 0, json: {}, hits: 0, error: env.message || `code ${env.code}` };
+    }
+    const rawHits = (env.data as {
+      hits?: {
+        asset_id: string;
+        title: string;
+        type: string;
+        version: number;
+        summary: string;
+        snippet: string;
+        score: number;
+        superseded_by?: { asset_id: string; title: string };
+      }[];
+    }).hits ?? [];
+    if (rawHits.length === 0) {
+      return { exitCode: 0, json: {}, hits: 0, skipped: "no_hits" };
+    }
+
+    const topScore = rawHits[0]!.score;
+    const picked = rawHits.filter((h, i) => i === 0 || topScore <= 0 || h.score >= topScore * 0.48).slice(0, limit);
+    const lines = [
+      `<cinlan-recall team="${options.agent.team}" count="${picked.length}">`,
+      "以下团队历史记忆与本轮问题高度相关（如需完整操作步骤或命令细节，请直接调用 knowledge_open 读取对应 asset_id）：",
+      ...picked.map((h, i) => {
+        const desc = (h.summary || h.snippet || "").replace(/\s+/g, " ").trim().slice(0, 140);
+        const sup = h.superseded_by ? ` [已被《${h.superseded_by.title}》替代]` : "";
+        return `${i + 1}. [${h.asset_id}] 《${h.title}》(v${h.version})${sup}${desc ? ` — ${desc}` : ""}`;
+      }),
+      "</cinlan-recall>",
+    ];
+    return {
+      exitCode: 0,
+      json: wrapRecallContext(lines.join("\n"), options.output),
+      hits: picked.length,
+    };
+  } catch (err) {
+    return { exitCode: 0, json: {}, hits: 0, error: (err as Error).message };
+  }
+}

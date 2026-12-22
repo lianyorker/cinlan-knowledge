@@ -425,14 +425,31 @@ export async function backfillEmbeddings(
 
   let embedded = 0;
   const errors: string[] = [];
-  for (const r of rows) {
-    try {
-      const wrote = await embedAssetById(db, cfg, r.id, options.fetchImpl);
-      if (wrote) embedded++;
-    } catch (err) {
-      errors.push(`embed ${r.id}: ${(err as Error).message.slice(0, 160)}`);
+  // 并发 4 路加速远端向量回填（本地哈希几乎瞬时），单条失败自动退避重试 1 次防止瞬时限速中断
+  const concurrency = cfg.provider === "openai" ? 4 : 1;
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    while (cursor < rows.length) {
+      const idx = cursor++;
+      const r = rows[idx]!;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const wrote = await embedAssetById(db, cfg, r.id, options.fetchImpl);
+          if (wrote) embedded++;
+          break;
+        } catch (err) {
+          const msg = (err as Error).message;
+          const retryable = attempt === 0 && /429|timeout|aborted|ECONNRESET|50[0234]/i.test(msg);
+          if (retryable) {
+            await new Promise((res) => setTimeout(res, 1200));
+            continue;
+          }
+          errors.push(`embed ${r.id}: ${msg.slice(0, 160)}`);
+        }
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, rows.length) }, () => worker()));
   return { embedded, errors };
 }
 
@@ -729,24 +746,35 @@ export async function autoReflectTopics(
     const newestAtomAt = cluster.items[0]!.updated_at;
     if (existingRow && existingRow.updated_at >= newestAtomAt) continue;
 
+    // 演练预览（dryRun）直接秒级返回待蒸馏清单，无需空耗 60s 让 LLM 写长文再丢弃
+    if (options.dryRun === true) {
+      reflected.push({ team_id: cluster.team_id, topic: cluster.topic, asset_id: existingRow?.id ?? null, action: "dry_run" });
+      continue;
+    }
+
     const atomExcerpt = cluster.items
-      .slice(0, 12)
-      .map((item, idx) => `${idx + 1}. [${item.title}] (${item.updated_at.slice(0, 10)})\n   ${item.content.slice(0, 400)}`)
+      .slice(0, 10)
+      .map((item, idx) => `${idx + 1}. [${item.title}] (${item.updated_at.slice(0, 10)})\n   ${item.content.slice(0, 320)}`)
       .join("\n\n");
 
     try {
+      // 心智模型蒸馏需要长文本推理（如思考型模型），超时下限自动放宽到 90s 防止中途被截断
+      const reflectLlm: CognitiveLlmConfig = {
+        ...cfg.llm,
+        timeoutMs: Math.max(cfg.llm.timeoutMs ?? 45_000, 90_000),
+      };
       const json = await callLlmJson(
-        cfg.llm,
+        reflectLlm,
         [
           "你是记忆中枢的睡眠巩固引擎。把同一主题的多条零散记忆碎片蒸馏成一份精炼、结构化、可直接注入工作记忆的常青心智模型（core 层）。",
           "保留关键事实、约束、红线和验证方式；剔除重复与陈旧措辞；若发现明显矛盾，写进 contradictions 字段并在正文标注。",
-          "只输出合法 JSON：{\"summary\":\"80字内摘要\",\"content\":\"Markdown 正文（建议 400-1400 字）\",\"contradictions\":[\"...\"]}。",
+          "只输出合法 JSON：{\"summary\":\"80字内摘要\",\"content\":\"Markdown 正文（建议 400-1200 字）\",\"contradictions\":[\"...\"]}。",
         ].join("\n"),
         [
           `主题：${cluster.topic}`,
-          existingRow ? `既有心智模型（v${existingRow.current_version}）：\n${existingRow.content.slice(0, 1800)}` : "（尚无既有心智模型，首次创建）",
+          existingRow ? `既有心智模型（v${existingRow.current_version}）：\n${existingRow.content.slice(0, 1400)}` : "（尚无既有心智模型，首次创建）",
           "",
-          `本主题活跃碎片（共 ${cluster.items.length} 条，展示最新 ${Math.min(12, cluster.items.length)} 条）：`,
+          `本主题活跃碎片（共 ${cluster.items.length} 条，展示最新 ${Math.min(10, cluster.items.length)} 条）：`,
           atomExcerpt,
         ].join("\n"),
         options.fetchImpl,
@@ -757,11 +785,6 @@ export async function autoReflectTopics(
       const contradictions = Array.isArray(json["contradictions"]) ? json["contradictions"].filter((x): x is string => typeof x === "string") : [];
       if (content === "") {
         errors.push(`auto-reflect ${cluster.topic}: llm returned empty content`);
-        continue;
-      }
-
-      if (options.dryRun === true) {
-        reflected.push({ team_id: cluster.team_id, topic: cluster.topic, asset_id: existingRow?.id ?? null, action: "dry_run" });
         continue;
       }
 
@@ -1359,11 +1382,12 @@ export async function askKnowledge(
       ? Math.max(1, Math.min(12, body["limit"]))
       : 6;
 
-  // 1) 混合检索（FTS + 服务端语义向量 + 效用乘子）
+  // 1) 混合检索 + 二阶段精排（长问句拆词 + 向量语义 + 图谱降权），过滤明显低相关尾巴噪声
   const qv = await embedQuerySafe(db, config?.embedding, question, fetchImpl);
+  const fetchLimit = Math.min(12, Math.max(limit + 2, limit));
   const searchBody: Record<string, unknown> = {
     query: question.slice(0, 180),
-    limit,
+    limit: fetchLimit,
     soft_or: true,
     ...(body["team_id"] !== undefined ? { team_id: body["team_id"] } : {}),
     ...(body["team"] !== undefined ? { team: body["team"] } : {}),
@@ -1371,7 +1395,12 @@ export async function askKnowledge(
     ...(body["tags"] !== undefined ? { tags: body["tags"] } : {}),
     ...(qv !== undefined ? { query_embedding: qv } : {}),
   };
-  const { hits } = core.searchAssets(db, principal, searchBody);
+  const rawHits = core.searchAssets(db, principal, searchBody).hits;
+  const topScore = rawHits[0]?.score ?? 0;
+  // 若 Top1 显著高于尾部候选（例如词法+向量双中 vs 仅勉强向量擦边），过滤掉得分不足 Top1 42% 的尾部噪声
+  const hits = rawHits
+    .filter((h, idx) => idx < 2 || topScore <= 0 || h.score >= topScore * 0.42)
+    .slice(0, limit);
 
   // 2) 读取命中全文片段 + 1-hop 知识图谱关联边
   const citations: AskCitation[] = [];

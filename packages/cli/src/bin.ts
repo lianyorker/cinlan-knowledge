@@ -8,7 +8,7 @@ import { logEvent } from "./log.js";
 import { rpc, RpcError } from "./rpc.js";
 import { runDoctor } from "./doctor.js";
 import { hookEventCli, hostConfig, knownHosts, type HostConfig } from "./hosts.js";
-import { runHook, runSessionEndHook, wrapHookContext } from "./hook.js";
+import { runHook, runPromptRecallHook, runSessionEndHook, wrapHookContext } from "./hook.js";
 import { runDocsImport, runImport } from "./import.js";
 import { runEmbeddingsSync } from "./embeddings.js";
 import { runReflect, runReflectTeam } from "./reflect.js";
@@ -22,7 +22,7 @@ const USAGE = `usage:
   ck login --hub <url> [--no-verify]                     # read key from stdin, save to ~/.cinlan-knowledge/
   ck setup --host <h> --agent <team>/<name> [--transport stdio|http] [--rules] [--write]
   ck mcp --host <h> --agent <team>/<name> [--baseline brief|full]
-  ck hook <event> --host <h> --agent <team>/<name>       # event: session-start | pre-llm-call | session-end [--file <p> | --text <s>]
+  ck hook <event> --host <h> --agent <team>/<name>       # event: session-start | pre-llm-call | prompt-recall | session-end
   ck skills sync --host <h> --agent <team>/<name>
   ck doctor [--host <h>]
   ck rpc <action> [json]                                 # e.g. ck rpc auth/verify '{}'
@@ -282,6 +282,47 @@ async function cmdHook(argv: string[]): Promise<void> {
   const sub = argv[0];
   const hostName = requireFlag(argv, "--host");
   const agentValue = requireFlag(argv, "--agent");
+
+  // 每轮提问前自动回忆钩子（UserPromptSubmit / pre_llm_call）：永远 fail-open 退出 0，绝不阻断发送消息
+  if (sub === "prompt-recall") {
+    try {
+      const agent = parseAgent(agentValue);
+      const directPrompt = flag(argv, "--prompt");
+      const limitRaw = flag(argv, "--limit");
+      const limit = limitRaw !== undefined && Number.isInteger(Number(limitRaw)) ? Number(limitRaw) : undefined;
+      let shape: "claude-code" | "hermes-context" = "claude-code";
+      try {
+        const h = hostConfig(hostName);
+        if (h.hook?.output === "hermes-context") shape = "hermes-context";
+      } catch {
+        // 未知宿主按通用 claude-code UserPromptSubmit 形状输出
+      }
+      const stdinText = !directPrompt && !process.stdin.isTTY ? await readStdin() : undefined;
+      const res = await runPromptRecallHook({
+        config: resolveConfig(),
+        agent,
+        host: hostName,
+        output: shape,
+        directPrompt,
+        stdinText,
+        limit,
+        timeoutMs: timeoutMs() ?? 1500,
+      });
+      logEvent("hook.prompt_recall", {
+        host: hostName,
+        agent: agentValue,
+        hits: res.hits,
+        skipped: res.skipped ?? null,
+        error: res.error ?? null,
+      });
+      process.stdout.write(JSON.stringify(res.json) + "\n");
+    } catch (err) {
+      logEvent("hook.prompt_recall_failed", { host: hostName, message: (err as Error).message });
+      process.stdout.write("{}\n");
+    }
+    process.exitCode = 0;
+    return;
+  }
 
   // 零感知会话收尾自动沉淀：永远 fail-open 退出 0，绝不阻断宿主关闭
   if (sub === "session-end") {

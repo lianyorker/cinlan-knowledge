@@ -14,9 +14,10 @@ import { buildGuide, groupGuide, type GuideCard, type HostBundle } from "../lib/
 const CHAPTERS = {
   start: { title: "从私有知识到 Agent", icon: <BookOpenIcon /> },
   setup: { title: "客户端接入指南", icon: <TerminalIcon /> },
-  verify: { title: "新会话验证", icon: <CheckCircleIcon /> },
+  auto: { title: "零督促自动回忆", icon: <TerminalIcon /> },
+  verify: { title: "新会话验证与工具", icon: <CheckCircleIcon /> },
   clients: { title: "客户端矩阵", icon: <LaptopIcon /> },
-  import: { title: "导入本机技能", icon: <FileImportIcon /> },
+  import: { title: "批量导入技能与文档", icon: <FileImportIcon /> },
   help: { title: "常见问题", icon: <HelpCircleIcon /> },
 };
 
@@ -145,14 +146,50 @@ export function GuidePage() {
                 <Code text={selected.setupCommand} />
                 <p>核对团队、Agent 和写入路径后，在命令末尾加 <code>--write</code> 再运行。随后检查连接。</p>
                 <Code text={`ck doctor --host ${host}`} />
-                <p>可选：在客户端会话结束钩子（如 Claude Code <code>SessionEnd</code> / <code>Stop</code>）配置以下命令，即可零感知自动提炼对话结论并落入收件箱草稿：</p>
-                <Code text={`ck hook session-end --host ${host} --agent ${member.team}/${agentName.trim()}`} />
               </> : <p>请核对团队、Agent 名称和客户端是否已适配。</p>}
           </Chapter>
+          <Chapter id="auto">
+            <p>仅挂载 MCP 工具时，大模型在觉得“大概记得”时可能跳过主动检索。配合以下两个轻量钩子，可实现<strong>每次发问自动回忆相关方案 + 会话结束自动沉淀草稿</strong>（全部 fail-open 永不阻断会话）：</p>
+            {member && valid ? <>
+              <h3>1. 每轮提问前自动回忆（推荐）</h3>
+              <p>在支持 <code>UserPromptSubmit</code> 的宿主（Claude Code / Gemini CLI / Codex / Hermes）中接入以下命令。你一发问，系统会在 1.5 秒内自动检索高相关历史方案并静默贴入上下文：</p>
+              <Code text={`ck hook prompt-recall --host ${host} --agent ${member.team}/${agentName.trim()}`} />
+              <p>Claude Code <code>~/.claude/settings.json</code> 钩子片段示例：</p>
+              <Code snippet text={JSON.stringify({
+                hooks: {
+                  UserPromptSubmit: [{
+                    matcher: "",
+                    hooks: [{
+                      type: "command",
+                      command: `ck hook prompt-recall --host claude-code --agent ${member.team}/${agentName.trim()}`,
+                      timeout: 5,
+                    }],
+                  }],
+                  SessionEnd: [{
+                    matcher: "",
+                    hooks: [{
+                      type: "command",
+                      command: `ck hook session-end --host claude-code --agent ${member.team}/${agentName.trim()}`,
+                      timeout: 15,
+                    }],
+                  }],
+                },
+              }, null, 2)} />
+              <h3>2. 会话结束零感知沉淀</h3>
+              <p>自动从本轮对话记录提炼有价值的踩坑、约束与结论，落入个人收件箱草稿（不经审批绝不外泄）：</p>
+              <Code text={`ck hook session-end --host ${host} --agent ${member.team}/${agentName.trim()}`} />
+            </> : <p>请在上方<a href="#setup">客户端接入指南</a>确认团队和 Agent 名称后复制专属命令。</p>}
+          </Chapter>
           <Chapter id="verify">
-            <p>重新打开客户端并新建会话。先让客户端调用 <code>knowledge_status</code>，核对团队、Agent、缓存状态和 <code>loadout.sources</code> 中的资产 ID、版本及模式。</p>
+            <p>重新打开客户端并新建会话。先让客户端调用 <code>knowledge_status</code>，核对团队、Agent、密钥作用域（受限密钥会标明 <code>access_mode</code>）与 <code>loadout.sources</code> 中的资产 ID、版本及投递模式。</p>
             <p>再用一个没有透露答案的问题验证。例如针对第一步的约定，可以问：</p>
             <Code text="按团队约定，发版前我应该先做什么？请给出依据的知识标题和版本。" />
+            <h3>13 个核心 MCP 工具速查</h3>
+            <dl className="ck-answers">
+              <dt>检索与溯源问答</dt><dd><code>knowledge_search</code>（混合语义+词法检索，支持 <code>soft_or</code> 与图谱替代提醒）、<code>knowledge_open</code>（按 ID 读全文）、<code>knowledge_ask</code>（RAG 溯源综合问答）、<code>knowledge_history</code>（查历史版本）。</dd>
+              <dt>写入、沉淀与反馈</dt><dd><code>knowledge_save</code>（写入私有记忆）、<code>knowledge_share</code>（申请团队共享）、<code>knowledge_session_report</code>（提交多条草稿）、<code>knowledge_extract</code>（从原始对话自动提炼草稿）、<code>knowledge_feedback</code>（标注有用/过时/有误驱动自进化）。</dd>
+              <dt>图谱、治理与自检</dt><dd><code>knowledge_link</code>（建立/查询/删除知识图谱关联）、<code>knowledge_forget</code> / <code>knowledge_restore</code>（归档与恢复）、<code>knowledge_status</code>（核对连接、配装与密钥权限）。</dd>
+            </dl>
             <div className="ck-notice"><InfoCircleIcon /><span>来源只证明条目进入了当前配装。「仅目录」需要按需打开，模型是否正确使用知识要核对实际回答。</span></div>
           </Chapter>
           <Chapter id="clients">
@@ -164,19 +201,28 @@ export function GuidePage() {
             </div>)}
           </Chapter>
           <Chapter id="import">
-            {member && selected?.setupCommand ? <>
-              <p>导入 {selected.title} 的本机技能到团队 {member.team}，生成自己的私有资产。</p>
-              <Code text={`ck import --source ${host} --team ${member.team}`} />
-              <p>同名同内容会跳过。遇到同名不同内容的冲突，确认要生成新版本后再加 <code>--update</code>。</p>
-            </> : <p>请在<a href="#setup">客户端接入指南</a>中选择团队和已适配的客户端。</p>}
+            {member ? <>
+              <h3>1. 批量导入本地 Markdown 文档 / Obsidian 笔记</h3>
+              <p>递归扫描目录中的 <code>.md</code> 文件（自动跳过 <code>node_modules</code>、<code>.git</code>、<code>.obsidian</code>），解析 YAML Frontmatter 的标题、摘要、标签与分层，幂等同步至团队 <code>{member.team}</code>：</p>
+              <Code text={`ck import --docs ./docs --team ${member.team} --type memory --dry-run`} />
+              <p>确认清单后去掉 <code>--dry-run</code> 执行写入；文档后续修订需要更新现行版本时加 <code>--update</code>：</p>
+              <Code text={`ck import --docs ./docs --team ${member.team} --type wiki --tags runbook --update`} />
+              <h3>2. 导入客户端本机技能（SKILL.md）</h3>
+              {selected?.setupCommand ? <>
+                <p>导入 {selected.title} 的本机技能到团队 {member.team}，生成自己的私有资产：</p>
+                <Code text={`ck import --source ${host} --team ${member.team}`} />
+                <p>同名同内容会跳过。遇到同名不同内容的冲突，确认要生成新版本后再加 <code>--update</code>。</p>
+              </> : <p>请在<a href="#setup">客户端接入指南</a>中选择已适配的客户端以查看技能导入命令。</p>}
+            </> : <p>请先选择已加入的团队。</p>}
           </Chapter>
           <Chapter id="help">
             <dl className="ck-answers">
               <dt>连不上服务</dt><dd>运行 <code>ck doctor</code>，确认登录地址与当前浏览器地址一致。</dd>
               <dt>登录失效或 401</dt><dd>检查用户和密钥状态。密钥被吊销时，重新签发并登录。账号被禁用时请联系系统管理员。</dd>
               <dt>请求过于频繁</dt><dd>遇到 <code>RATE_LIMITED</code> 时，按响应的 <code>Retry-After</code> 等待后再试。</dd>
-              <dt>预览里没有资产</dt><dd>确认已保存配装，再看「被跳过」的原因。检查资产状态、有效期、读取权限和预算。</dd>
-              <dt>新会话没用到知识</dt><dd>运行 <code>ck doctor --host {host}</code>，检查 MCP 配置和对应的启动钩子，再核对<a href="#verify">新会话来源</a>。</dd>
+              <dt>配装里很多条显示「被跳过 · 预算不足」</dt><dd>手工绑定的条目优先级永久高于自动调度，若手工绑定过多会吃光 12,000 字符启动预算。前往「Agent 配装 → 详情」点击「释放手工槽位交由自动托管」，或在预览里开启「分层摘要压缩」，即可把核心条目留在首屏、其余转为目录按需打开（被跳过的条目仍可随时被 <code>knowledge_search</code> 搜到）。</dd>
+              <dt>语义检索漏掉跨语言或长问句记忆</dt><dd>系统管理员可在「自进化与模型 → 语义向量脑配置」切换为 OpenAI 兼容神经网络向量模型（如 <code>baai/bge-m3</code> 1024d），点「测试并探测维度 → 保存向量配置」后等待几秒自动重算全库向量即可。</dd>
+              <dt>新会话没主动查历史方案</dt><dd>运行 <code>ck doctor --host {host}</code> 检查 MCP 与启动钩子，并参照<a href="#auto">零督促自动回忆</a>配置 <code>UserPromptSubmit</code> 钩子，让模型每轮回答前自动带入相关方案。</dd>
             </dl>
           </Chapter>
         </article>

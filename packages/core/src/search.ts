@@ -124,8 +124,97 @@ function splitTerms(query: string): string[] {
   return out;
 }
 
+const NL_STOP_WORDS = new Set([
+  "的", "了", "呢", "吗", "嘛", "吧", "啊", "呀", "么", "是", "在", "和", "与", "及", "或", "把", "被", "给", "对",
+  "从", "到", "有", "无", "这", "那", "些", "个", "种", "很", "太", "更", "最", "都", "也", "就", "才", "还", "又",
+  "怎么", "如何", "什么", "哪些", "哪里", "为什么", "为啥", "能否", "可以", "请问", "一下", "帮我", "看看", "查下",
+  "查一下", "告诉我", "有没有", "不要", "不能", "千万", "千万别", "别跑", "哪些是", "以及", "关于", "目前", "现在",
+  "the", "is", "are", "was", "were", "be", "to", "of", "and", "in", "on", "for", "with", "what", "how", "why",
+  "which", "can", "could", "should", "do", "does", "did", "please", "help", "me", "my", "our", "not", "no",
+]);
+
+const CJK_SPLIT_RE = /(?:有哪些|有什么|为什么|怎么样|不能踩|千万别|怎么|如何|什么|哪些|哪里|请问|一下|帮我|不要|不能|不能用|可以|是否|应该|以及|关于|与|和|及|的|了|吗|嘛|呢|吧|在|是|把|给|对|里|中)/g;
+
+/** 判断查询是否像自然语言问句（而非简短精确关键词）。 */
+function isNaturalLanguageQuery(query: string, terms: string[]): boolean {
+  const q = query.trim();
+  if (/[？?！!，,。；;]/.test(q)) return true;
+  if (terms.some((t) => /[\u4e00-\u9fff]{6,}/.test(t))) return true;
+  if (terms.length >= 4) return true;
+  return false;
+}
+
+/**
+ * 从自然语言长问句中提取高辨识度核心实体与实词（保留 IP/版本号/英文标识符 + 中文工程实词片段），
+ * 解决整句中文问句在 FTS5 trigram 严格 AND 下 0 命中、被迫纯靠向量盲捞的问题。
+ */
+export function extractQueryKeywords(query: string): string[] {
+  const cleaned = query.replace(/[？?！!，,。；;：:（）()【】[\]「」""''`<>]/g, " ").trim();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (tok: string): void => {
+    const t = tok.trim();
+    if (!t || t.length < 2) return;
+    const low = t.toLowerCase();
+    if (NL_STOP_WORDS.has(low) || seen.has(low)) return;
+    seen.add(low);
+    out.push(t);
+  };
+
+  // 1) 英文 / 数字 / IP / 连字符技术词元优先（高区分度实体）
+  for (const m of cleaned.matchAll(/[A-Za-z0-9][A-Za-z0-9._:/-]{1,40}/g)) {
+    const raw = m[0]!.replace(/^[:./-]+|[:./-]+$/g, "");
+    if (raw.length >= 2) push(raw);
+    if (out.length >= 10) return out;
+  }
+
+  // 2) 中文按常见问句虚词切分成实词块，较长实词块再补 2-3 字核心词窗
+  const cjkRuns = cleaned.match(/[\u4e00-\u9fff]+/g) ?? [];
+  for (const run of cjkRuns) {
+    const parts = run.split(CJK_SPLIT_RE).map((s) => s.trim()).filter((s) => s.length >= 2);
+    for (const part of parts) {
+      if (part.length <= 4) {
+        push(part);
+      } else {
+        // 拆出不重叠的 2 字词组 + 首尾 3 字词组，覆盖复合词如 "服务器部署" -> "服务器", "部署"
+        const chars = [...part];
+        push(chars.slice(0, 3).join(""));
+        push(chars.slice(-2).join(""));
+        for (let i = 0; i <= chars.length - 2; i += 2) {
+          push(chars.slice(i, i + 2).join(""));
+        }
+        if (chars.length >= 5) {
+          push(chars.slice(1, 3).join(""));
+          push(chars.slice(2, 4).join(""));
+        }
+      }
+      if (out.length >= 12) return out;
+    }
+  }
+  return out.slice(0, 12);
+}
+
 function hitsIn(text: string, term: string): boolean {
   return text.toLowerCase().includes(term.toLowerCase());
+}
+
+/** 计算候选文档对核心词集合的覆盖率得分（用于二阶段混合精排）。 */
+function keywordCoverageBonus(row: HitRow, keywords: string[]): number {
+  if (keywords.length === 0) return 0;
+  let matched = 0;
+  let titleTagHits = 0;
+  const body = row.body ?? "";
+  for (const kw of keywords) {
+    if (hitsIn(row.title, kw) || hitsIn(row.tags, kw)) {
+      matched += 1;
+      titleTagHits += 1;
+    } else if (hitsIn(row.summary, kw) || hitsIn(body, kw)) {
+      matched += 1;
+    }
+  }
+  const ratio = matched / keywords.length;
+  const titleRatio = titleTagHits / keywords.length;
+  return ratio * 0.65 + titleRatio * 0.45;
 }
 
 /** 单项得分：同一词取命中的最高权列（标题 > 标签/摘要 > 正文），各词累加。 */
@@ -244,7 +333,7 @@ export function searchAssets(
   });
   params["cap"] = CANDIDATE_CAP;
 
-  const queryFts = (clauses: string[]): HitRow[] =>
+  const queryFts = (clauses: string[], bindParams: Record<string, string | number | null>): HitRow[] =>
     db
       .prepare(
         `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
@@ -255,9 +344,16 @@ export function searchAssets(
           ORDER BY (a.status = 'deprecated') ASC, a.updated_at DESC, a.id ASC
           LIMIT :cap`,
       )
-      .all(params) as unknown as HitRow[];
+      .all(bindParams) as unknown as HitRow[];
 
-  let rows = queryFts([...baseWhere, ...termClauses]);
+  let rows = queryFts([...baseWhere, ...termClauses], params);
+  let scoreTerms = terms;
+  let usedSoftOr = false;
+
+  // 自然语言长问句（或开启 soft_or）严格 AND 为空时，自动提取高辨识度核心实词跑词法软召回，
+  // 让词法信号与语义向量路协同融合，不再让长问句退化为单靠向量盲捞。
+  const nlQuery = isNaturalLanguageQuery(rawQuery!, terms);
+  const extractedKeywords = rows.length === 0 && (softOr || nlQuery) ? extractQueryKeywords(rawQuery!) : [];
 
   // ---- 向量路（O-9）：KNN overfetch 后在同一 SQL 里过权限/状态/过期/团队/类型/标签 ----
   if (queryVector !== undefined && (!vecAvailable(db) || !vecTableExists(db))) {
@@ -265,9 +361,10 @@ export function searchAssets(
     throw invalid("vector search is not enabled on this hub (sqlite-vec or embedding index unavailable)");
   }
   let vecRows: (HitRow & { distance: number })[] = [];
+  const vecPoolLimit = Math.max(limit * 3, 24);
   if (queryVector !== undefined) {
     // 多分块资产在 embedding_vec 中占多行：先 overfetch，再按 asset_id 去重取最近分块，避免单条长文挤占多个名额或重复计分。
-    const knnK = Math.min(Math.max(limit * 8, 32), 256);
+    const knnK = Math.min(Math.max(vecPoolLimit * 4, 48), 256);
     const rawVecRows = db
       .prepare(
         `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
@@ -289,15 +386,42 @@ export function searchAssets(
       if (seenAsset.has(r.id)) continue;
       seenAsset.add(r.id);
       vecRows.push(r);
-      if (vecRows.length >= limit) break;
+      if (vecRows.length >= vecPoolLimit) break;
     }
   }
 
-  // 当严格 AND 与语义向量路均无命中时（如纯 FTS 降级且自然语言多词查询），再启用折权 OR 回退，不污染已有向量排序
-  let usedSoftOr = false;
-  if (softOr && rows.length === 0 && vecRows.length === 0 && termClauses.length >= 2) {
-    rows = queryFts([...baseWhere, `(${termClauses.join(" OR ")})`]);
-    usedSoftOr = rows.length > 0;
+  // 软召回兜底：
+  // 1) 自然语言长问句（或开启 soft_or）且严格 AND 0 命中时，用抽取出的核心词跑词法 OR 召回（与向量路双路融合）；
+  // 2) 普通多词查询开启 soft_or 且严格 AND 与向量路均为空时，用原词 OR 兜底。
+  if (rows.length === 0) {
+    const softTerms =
+      extractedKeywords.length >= 2 && (nlQuery || (softOr && vecRows.length === 0))
+        ? extractedKeywords
+        : softOr && vecRows.length === 0 && terms.length >= 2
+          ? terms
+          : [];
+    if (softTerms.length >= 2) {
+      const softClauses: string[] = [];
+      const softParams: Record<string, string | number | null> = { ...baseParams, cap: CANDIDATE_CAP };
+      softTerms.forEach((kw, i) => {
+        if ([...kw].length >= TRIGRAM_MIN) {
+          softClauses.push(`a.seq IN (SELECT rowid FROM asset_fts WHERE asset_fts MATCH :smatch${i})`);
+          softParams[`smatch${i}`] = ftsPhrase(kw);
+        } else {
+          softClauses.push(
+            `EXISTS (SELECT 1 FROM asset_fts f WHERE f.rowid = a.seq AND
+               (f.title LIKE :slike${i} ESCAPE '\\' OR f.summary LIKE :slike${i} ESCAPE '\\'
+                OR f.tags LIKE :slike${i} ESCAPE '\\' OR f.body LIKE :slike${i} ESCAPE '\\'))`,
+          );
+          softParams[`slike${i}`] = `%${escapeLike(kw)}%`;
+        }
+      });
+      rows = queryFts([...baseWhere, `(${softClauses.join(" OR ")})`], softParams);
+      if (rows.length > 0) {
+        scoreTerms = softTerms;
+        usedSoftOr = true;
+      }
+    }
   }
 
   // 批量加载候选集的 30 天打开热度、90 天效用反馈与知识图谱替代/冲突信号，驱动排序质量加权
@@ -316,7 +440,7 @@ export function searchAssets(
   const ranked = rows
     .map((row) => ({
       row,
-      score: Math.round(scoreRow(row, terms) * multOf(row) * softOrDiscount * 100) / 100,
+      score: Math.round(scoreRow(row, scoreTerms) * multOf(row) * softOrDiscount * 100) / 100,
     }))
     .sort(
       (x, y) =>
@@ -326,22 +450,31 @@ export function searchAssets(
         (x.row.id < y.row.id ? -1 : 1),
     );
 
-  // ---- 融合：双路各取 top-limit，RRF（k=60）合并后乘以质量乘子；单路为空时自然退化为另一路 ----
+  // ---- 二阶段精排融合：RRF（双路名次） + 语义距离连续分 + 核心词覆盖增益 + 效用/图谱质量乘子 ----
   const RRF_K = 60;
   let final: { row: HitRow; score: number }[];
   if (queryVector !== undefined && vecRows.length > 0) {
     const rrf = new Map<string, number>();
-    const bump = (rs: HitRow[]): void => {
-      rs.forEach((row, i) => rrf.set(row.id, (rrf.get(row.id) ?? 0) + 1 / (RRF_K + i + 1)));
+    const bump = (rs: HitRow[], weight = 1): void => {
+      rs.forEach((row, i) => rrf.set(row.id, (rrf.get(row.id) ?? 0) + weight / (RRF_K + i + 1)));
     };
     const ftsScore = new Map(ranked.map(({ row, score }) => [row.id, score] as const));
-    bump(ranked.slice(0, limit).map((r) => r.row));
-    bump(vecRows);
-    const all = new Map(ranked.map(({ row }) => [row.id, row] as const));
-    for (const row of vecRows) all.set(row.id, row);
+    const vecDist = new Map(vecRows.map((row) => [row.id, row.distance] as const));
+    const fuseCap = Math.max(limit * 2, 16);
+    bump(ranked.slice(0, fuseCap).map((r) => r.row), usedSoftOr ? 0.92 : 1.0);
+    bump(vecRows.slice(0, fuseCap), 1.0);
+    const rerankKeywords = extractedKeywords.length > 0 ? extractedKeywords : scoreTerms;
+    const all = new Map(ranked.slice(0, fuseCap).map(({ row }) => [row.id, row] as const));
+    for (const row of vecRows.slice(0, fuseCap)) all.set(row.id, row);
     final = [...all.values()]
       .map((row) => {
-        const raw = (rrf.get(row.id) ?? 0) * multOf(row) * (row.status === "deprecated" ? 0.5 : 1);
+        const baseRrf = rrf.get(row.id) ?? 0;
+        // 连续语义分：距离越近越贴近 1，消除纯名次 RRF 把 0.15 与 0.85 距离混为一谈的问题
+        const dist = vecDist.get(row.id);
+        const simBoost = dist !== undefined ? (1 / (1 + Math.max(0, dist))) * 0.008 : 0;
+        // 核心实体/关键词覆盖率加分：精准命中标题/标签/正文关键词的候选在精排中明显胜出
+        const covBoost = keywordCoverageBonus(row, rerankKeywords) * 0.014;
+        const raw = (baseRrf + simBoost + covBoost) * multOf(row) * (row.status === "deprecated" ? 0.5 : 1);
         return {
           row,
           raw,
@@ -369,7 +502,7 @@ export function searchAssets(
       type: row.type as AssetType,
       title: row.title,
       summary: row.summary,
-      snippet: snippetOf(row, terms),
+      snippet: snippetOf(row, scoreTerms),
       score,
       version: row.current_version,
       visibility: row.visibility as Visibility,

@@ -259,6 +259,14 @@ test("search: supersedes demotes old asset with graph metadata and soft_or rescu
     const soft = searchAssets(db, as(alice), { query: "防火墙 数据库备份", soft_or: true });
     const softIds = soft.hits.map((h) => h.asset_id);
     assert.ok(softIds.includes(newRule.id) && softIds.includes(otherRule.id));
+
+    // 自然语言长问句自动拆词（无需空格分隔也能精准召回 165 防火墙红线）
+    const fwRule = make(db, alice, team, "165 服务器 SSH 与防火墙铁律", "203.0.113.10 禁止裸跑 firewall-cmd --reload，改规则用单条增删。", true);
+    const noise = make(db, alice, team, "周末团建菜单", "周六晚上去吃火锅与烤肉。", true);
+    const nl = searchAssets(db, as(alice), { query: "165服务器部署与防火墙有哪些不能踩的红线？" });
+    assert.equal(nl.hits[0]?.asset_id, fwRule.id);
+    assert.ok(!nl.hits.some((h) => h.asset_id === noise.id));
+
     closeDatabase(db);
   } finally {
     cleanup(dir);

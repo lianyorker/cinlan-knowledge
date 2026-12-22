@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag } from "tdesign-react";
 import { RefreshIcon } from "tdesign-icons-react";
-import { Bell, Brain, Cpu, Database, GitMerge, HardDriveDownload, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
+import { ArrowUp, Bell, Brain, Compass, Cpu, Database, GitMerge, HardDriveDownload, History, ListTree, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, X, Zap } from "lucide-react";
 import type { ActionRes, AssetLink, BackupInfo, CompactReport, IntegrityReport, SystemStats, WebhookEvent } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
@@ -334,7 +334,11 @@ export function EvolutionPage() {
         limit: 15,
       });
       setBanner({ kind: "dry_run", at: new Date().toISOString(), consolidate: res });
-      MessagePlugin.success(`演练完成：待归类 ${res.tagged.length} 条，待蒸馏主题 ${res.reflected.length} 个`);
+      if (res.errors.length > 0) {
+        MessagePlugin.warning(`演练完成但有 ${res.errors.length} 条报错（待归类 ${res.tagged.length}，待蒸馏 ${res.reflected.length}）`);
+      } else {
+        MessagePlugin.success(`演练完成：待归类 ${res.tagged.length} 条，待蒸馏主题 ${res.reflected.length} 个`);
+      }
     });
 
   const runTickNow = () =>
@@ -356,9 +360,12 @@ export function EvolutionPage() {
         limit: 30,
       });
       setBanner({ kind: "consolidate", at: new Date().toISOString(), consolidate: res });
-      MessagePlugin.success(
-        `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`,
-      );
+      const summaryMsg = `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`;
+      if (res.errors.length > 0) {
+        MessagePlugin.warning(`${summaryMsg}；另有 ${res.errors.length} 条报错请查看上方回执`);
+      } else {
+        MessagePlugin.success(summaryMsg);
+      }
       refresh();
     });
 
@@ -456,7 +463,7 @@ export function EvolutionPage() {
       {data && tel && cfg && (
         <>
           {/* 1. 四大引擎实时遥测 */}
-          <section className="evo-kpis" aria-label="自进化引擎遥测">
+          <section id="evo-overview" className="evo-kpis evo-section-anchor" aria-label="自进化引擎遥测">
             <article className="evo-kpi">
               <div className="evo-kpi-head">
                 <span>自动工作记忆</span>
@@ -486,6 +493,7 @@ export function EvolutionPage() {
               </div>
               <div className="evo-kpi-sub">
                 已向量化 {tel.embedded_assets} / {tel.active_assets} 条活跃资产（待补算 {tel.pending_embeddings} · 索引 {tel.vec_dims ?? "未建"}d）
+                {tel.pending_embeddings > 0 && cfg.embedding.provider !== "none" ? " · 后台并发补算中，稍候点刷新查看进度" : ""}
               </div>
             </article>
 
@@ -578,7 +586,7 @@ export function EvolutionPage() {
           {/* 3. 三块可视化配置表单 */}
           <section className="evo-grid" aria-label="模型与自进化配置">
             {/* 卡片 A：大模型 LLM 配置 */}
-            <article className="evo-card">
+            <article id="evo-llm" className="evo-card evo-section-anchor">
               <div className="evo-card-head">
                 <div>
                   <h2>
@@ -671,7 +679,7 @@ export function EvolutionPage() {
             </article>
 
             {/* 卡片 B：语义向量脑配置 */}
-            <article className="evo-card">
+            <article id="evo-embedding" className="evo-card evo-section-anchor">
               <div className="evo-card-head">
                 <div>
                   <h2>
@@ -821,7 +829,7 @@ export function EvolutionPage() {
             </article>
 
             {/* 卡片 C：外部 AGI 自进化与自动配装调度 */}
-            <article className="evo-card evo-card-full">
+            <article id="evo-auto" className="evo-card evo-card-full evo-section-anchor">
               <div className="evo-card-head">
                 <div>
                   <h2>
@@ -878,7 +886,7 @@ export function EvolutionPage() {
             </article>
 
             {/* 卡片 D：事件通知 Webhook */}
-            <article className="evo-card evo-card-full">
+            <article id="evo-webhook" className="evo-card evo-card-full evo-section-anchor">
               <div className="evo-card-head">
                 <div>
                   <h2>
@@ -968,7 +976,7 @@ export function EvolutionPage() {
           </section>
 
           {/* 4. 工作记忆显著性 Top 15 实时预览 */}
-          <section className="evo-card" aria-label="工作记忆显著性预览">
+          <section id="evo-salience" className="evo-card evo-section-anchor" aria-label="工作记忆显著性预览">
             <div className="evo-card-head">
               <div>
                 <h2>工作记忆显著性 Top 15 实时预览</h2>
@@ -1048,7 +1056,7 @@ export function EvolutionPage() {
 
           {/* 4.5 图谱替代与冲突一键治理 */}
           {app.currentTeam && govLinks.length > 0 && (
-            <section className="evo-card" aria-label="图谱替代与冲突治理">
+            <section id="evo-governance" className="evo-card evo-section-anchor" aria-label="图谱替代与冲突治理">
               <div className="evo-card-head">
                 <div>
                   <h2>
@@ -1139,7 +1147,7 @@ export function EvolutionPage() {
           )}
 
           {/* 5. 系统健康与数据备份（SA 运维入口） */}
-          <section className="evo-card" aria-label="系统健康与数据备份">
+          <section id="evo-health" className="evo-card evo-section-anchor" aria-label="系统健康与数据备份">
             <div className="evo-card-head">
               <div>
                 <h2>
@@ -1274,7 +1282,7 @@ export function EvolutionPage() {
           </section>
 
           {/* 6. 最近自进化与配置审计流水 */}
-          <section className="evo-card" aria-label="最近自进化流水">
+          <section id="evo-runs" className="evo-card evo-section-anchor" aria-label="最近自进化流水">
             <div className="evo-card-head">
               <div>
                 <h2>最近自进化与模型操作流水</h2>
@@ -1321,8 +1329,106 @@ export function EvolutionPage() {
               />
             )}
           </section>
+
+          <EvolutionQuickNav hasGovernance={Boolean(app.currentTeam && govLinks.length > 0)} />
         </>
       )}
     </div>
+  );
+}
+
+const QUICK_NAV_ITEMS = [
+  { id: "evo-overview", label: "状态总览", icon: Compass },
+  { id: "evo-llm", label: "大模型 LLM", icon: Brain },
+  { id: "evo-embedding", label: "语义向量脑", icon: Cpu },
+  { id: "evo-auto", label: "自进化调度", icon: Zap },
+  { id: "evo-webhook", label: "事件 Webhook", icon: Bell },
+  { id: "evo-salience", label: "显著性 Top 15", icon: ListTree },
+  { id: "evo-governance", label: "图谱冲突治理", icon: GitMerge, governanceOnly: true },
+  { id: "evo-health", label: "健康与备份", icon: Database },
+  { id: "evo-runs", label: "操作流水", icon: History },
+] as const;
+
+function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
+  const [open, setOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth >= 1280 : true));
+  const [active, setActive] = useState("evo-overview");
+  const items = QUICK_NAV_ITEMS.filter((it) => !("governanceOnly" in it && it.governanceOnly) || hasGovernance);
+
+  useEffect(() => {
+    const scroller = document.querySelector(".ck-main");
+    if (!scroller) return;
+    const track = () => {
+      const topLine = scroller.getBoundingClientRect().top + 140;
+      let cur = items[0]?.id ?? "evo-overview";
+      for (const it of items) {
+        const el = document.getElementById(it.id);
+        if (el && el.getBoundingClientRect().top <= topLine) cur = it.id;
+      }
+      if (scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 4) {
+        cur = items[items.length - 1]?.id ?? cur;
+      }
+      setActive(cur);
+    };
+    track();
+    scroller.addEventListener("scroll", track, { passive: true });
+    return () => scroller.removeEventListener("scroll", track);
+  }, [hasGovernance]);
+
+  const jump = (id: string) => {
+    setActive(id);
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const scrollTop = () => {
+    const scroller = document.querySelector(".ck-main");
+    if (scroller) scroller.scrollTo({ top: 0, behavior: "smooth" });
+    else window.scrollTo({ top: 0, behavior: "smooth" });
+    setActive("evo-overview");
+  };
+
+  return (
+    <aside className="evo-quick-nav" aria-label="快捷导航">
+      {open ? (
+        <nav className="evo-quick-nav-card">
+          <div className="evo-quick-nav-head">
+            <span>快捷导航</span>
+            <button type="button" aria-label="收起快捷导航" onClick={() => setOpen(false)}>
+              <X size={13} />
+            </button>
+          </div>
+          {items.map((it) => {
+            const Icon = it.icon;
+            return (
+              <button
+                key={it.id}
+                type="button"
+                className="evo-quick-nav-item"
+                data-active={active === it.id ? "true" : undefined}
+                onClick={() => jump(it.id)}
+              >
+                <Icon size={13} />
+                <span>{it.label}</span>
+              </button>
+            );
+          })}
+          <div className="evo-quick-nav-foot">
+            <button type="button" className="evo-quick-nav-item" onClick={scrollTop}>
+              <ArrowUp size={13} />
+              <span>回到顶部</span>
+            </button>
+          </div>
+        </nav>
+      ) : (
+        <button
+          type="button"
+          className="evo-quick-nav-fab"
+          title="展开自进化页面快捷导航"
+          aria-label="展开快捷导航"
+          onClick={() => setOpen(true)}
+        >
+          <Compass size={18} />
+        </button>
+      )}
+    </aside>
   );
 }
