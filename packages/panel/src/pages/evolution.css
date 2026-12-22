@@ -268,17 +268,37 @@
   .evo-card { padding: 14px; }
 }
 
-/* 右侧角落悬浮快捷导航（快速定位 8 大配置与监控区块） */
+/* 右侧独立粘滞快捷导航栏（大屏零遮挡；窄屏自动折叠为右下角悬浮按钮） */
+.evo-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px;
+  gap: 16px;
+  align-items: start;
+}
+
+.evo-main {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
 .evo-section-anchor {
   scroll-margin-top: 18px;
 }
 
-.evo-quick-nav {
+.evo-quick-rail {
+  position: sticky;
+  top: 18px;
+  min-width: 0;
+}
+
+.evo-quick-fab-wrap {
+  display: none;
   position: fixed;
-  right: 22px;
-  bottom: 24px;
+  right: 18px;
+  bottom: 20px;
   z-index: 40;
-  display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 8px;
@@ -288,19 +308,28 @@
 .evo-quick-nav-card,
 .evo-quick-nav-fab {
   pointer-events: auto;
-  background: color-mix(in srgb, var(--ck-card) 94%, transparent);
+  background: color-mix(in srgb, var(--ck-card) 96%, transparent);
   backdrop-filter: blur(12px);
   border: 1px solid var(--ck-line);
+}
+
+.evo-quick-rail .evo-quick-nav-card {
+  width: 100%;
+  box-shadow: 0 2px 10px rgb(15 23 42 / 4%);
+}
+
+.evo-quick-fab-wrap .evo-quick-nav-card,
+.evo-quick-nav-fab {
   box-shadow: 0 10px 28px rgb(15 23 42 / 14%);
 }
 
-html[data-theme="dark"] .evo-quick-nav-card,
+html[data-theme="dark"] .evo-quick-fab-wrap .evo-quick-nav-card,
 html[data-theme="dark"] .evo-quick-nav-fab {
   box-shadow: 0 12px 32px rgb(0 0 0 / 48%);
 }
 
 .evo-quick-nav-card {
-  width: 164px;
+  width: 168px;
   border-radius: 12px;
   padding: 8px;
   display: flex;
@@ -392,9 +421,14 @@ html[data-theme="dark"] .evo-quick-nav-fab {
   color: var(--ck-accent);
 }
 
-@media (max-width: 768px) {
-  .evo-quick-nav {
-    right: 12px;
-    bottom: 16px;
+@media (max-width: 1320px) {
+  .evo-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .evo-quick-rail {
+    display: none;
+  }
+  .evo-quick-fab-wrap {
+    display: flex;
   }
 }

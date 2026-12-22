@@ -461,7 +461,8 @@ export function EvolutionPage() {
       {state.loading && !data && <LoadingState text="正在读取自进化引擎状态与模型配置…" />}
 
       {data && tel && cfg && (
-        <>
+        <div className="evo-layout">
+          <div className="evo-main">
           {/* 1. 四大引擎实时遥测 */}
           <section id="evo-overview" className="evo-kpis evo-section-anchor" aria-label="自进化引擎遥测">
             <article className="evo-kpi">
@@ -1329,9 +1330,9 @@ export function EvolutionPage() {
               />
             )}
           </section>
-
+          </div>
           <EvolutionQuickNav hasGovernance={Boolean(app.currentTeam && govLinks.length > 0)} />
-        </>
+        </div>
       )}
     </div>
   );
@@ -1350,7 +1351,7 @@ const QUICK_NAV_ITEMS = [
 ] as const;
 
 function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
-  const [open, setOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth >= 1280 : true));
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [active, setActive] = useState("evo-overview");
   const items = QUICK_NAV_ITEMS.filter((it) => !("governanceOnly" in it && it.governanceOnly) || hasGovernance);
 
@@ -1376,6 +1377,7 @@ function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
 
   const jump = (id: string) => {
     setActive(id);
+    setDrawerOpen(false);
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
@@ -1384,51 +1386,63 @@ function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
     if (scroller) scroller.scrollTo({ top: 0, behavior: "smooth" });
     else window.scrollTo({ top: 0, behavior: "smooth" });
     setActive("evo-overview");
+    setDrawerOpen(false);
   };
 
-  return (
-    <aside className="evo-quick-nav" aria-label="快捷导航">
-      {open ? (
-        <nav className="evo-quick-nav-card">
-          <div className="evo-quick-nav-head">
-            <span>快捷导航</span>
-            <button type="button" aria-label="收起快捷导航" onClick={() => setOpen(false)}>
-              <X size={13} />
-            </button>
-          </div>
-          {items.map((it) => {
-            const Icon = it.icon;
-            return (
-              <button
-                key={it.id}
-                type="button"
-                className="evo-quick-nav-item"
-                data-active={active === it.id ? "true" : undefined}
-                onClick={() => jump(it.id)}
-              >
-                <Icon size={13} />
-                <span>{it.label}</span>
-              </button>
-            );
-          })}
-          <div className="evo-quick-nav-foot">
-            <button type="button" className="evo-quick-nav-item" onClick={scrollTop}>
-              <ArrowUp size={13} />
-              <span>回到顶部</span>
-            </button>
-          </div>
-        </nav>
-      ) : (
-        <button
-          type="button"
-          className="evo-quick-nav-fab"
-          title="展开自进化页面快捷导航"
-          aria-label="展开快捷导航"
-          onClick={() => setOpen(true)}
-        >
-          <Compass size={18} />
+  const navList = (closable: boolean) => (
+    <nav className="evo-quick-nav-card" aria-label="快捷导航">
+      <div className="evo-quick-nav-head">
+        <span>快捷导航</span>
+        {closable && (
+          <button type="button" aria-label="收起快捷导航" onClick={() => setDrawerOpen(false)}>
+            <X size={13} />
+          </button>
+        )}
+      </div>
+      {items.map((it) => {
+        const Icon = it.icon;
+        return (
+          <button
+            key={it.id}
+            type="button"
+            className="evo-quick-nav-item"
+            data-active={active === it.id ? "true" : undefined}
+            onClick={() => jump(it.id)}
+          >
+            <Icon size={13} />
+            <span>{it.label}</span>
+          </button>
+        );
+      })}
+      <div className="evo-quick-nav-foot">
+        <button type="button" className="evo-quick-nav-item" onClick={scrollTop}>
+          <ArrowUp size={13} />
+          <span>回到顶部</span>
         </button>
-      )}
-    </aside>
+      </div>
+    </nav>
+  );
+
+  return (
+    <>
+      <aside className="evo-quick-rail" aria-label="快捷导航栏">
+        {navList(false)}
+      </aside>
+      <aside className="evo-quick-fab-wrap" aria-label="移动端快捷导航">
+        {drawerOpen ? (
+          navList(true)
+        ) : (
+          <button
+            type="button"
+            className="evo-quick-nav-fab"
+            title="快捷导航"
+            aria-label="展开快捷导航"
+            onClick={() => setDrawerOpen(true)}
+          >
+            <Compass size={18} />
+          </button>
+        )}
+      </aside>
+    </>
   );
 }
