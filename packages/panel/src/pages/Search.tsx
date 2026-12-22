@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ChevronRightIcon, SearchIcon, ViewOrganizationIcon } from "tdesign-icons-react";
 import { Sparkles } from "lucide-react";
 import type { ActionRes, AssetHit, AssetOrigin, AssetType } from "@cinlan/knowledge-sdk";
-import { buildPath, useApp } from "../app/context.js";
+import { buildPath, useApp, useNavigate } from "../app/context.js";
 import {
   AssetMark, AssetStatusTag, EmptyState, ErrorBlock, LoadingState, UserMark, VisibilityTag, useAsync,
 } from "../app/ui.js";
@@ -14,10 +14,12 @@ import "./search.css";
 
 export function SearchPage() {
   const { currentTeam, verification, teams } = useApp();
+  const navigate = useNavigate();
   if (!verification) return null;
   const { user } = verification;
   const member = findMembership(verification, currentTeam);
   const team = teams.find((entry) => entry.name === currentTeam);
+  const teamsHref = buildPath({ name: "teams" });
   return (
     <section className="ck-lookup" aria-labelledby="lookup-title">
       <header>
@@ -31,7 +33,11 @@ export function SearchPage() {
         <SearchWorkspace key={`${user.id}:${member.team_id}`} member={member} />
       ) : (
         <EmptyState title={tr("请先选择已加入的团队", "Select a joined team first")} hint={tr("使用顶部团队菜单切换，或联系管理员加入团队。", "Switch teams from the top bar or ask an admin to invite you.")}
-          action={<a href={buildPath({ name: "teams" })}>{tr("查看团队", "View Teams")}</a>} />
+          action={<a href={teamsHref} onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            navigate(teamsHref);
+          }}>{tr("查看团队", "View Teams")}</a>} />
       )}
     </section>
   );
@@ -41,6 +47,7 @@ const initial: SearchFields = { query: "", type: "", tags: "" };
 
 function SearchWorkspace({ member }: { member: Membership }) {
   const { call } = useApp();
+  const navigate = useNavigate();
   const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const [fields, setFields] = useState(initial);
@@ -167,6 +174,11 @@ function SearchWorkspace({ member }: { member: Membership }) {
                         <a
                           className="ck-ask-cite"
                           href={buildPath({ name: "assets", query: { team: member.team, id: c.asset_id } })}
+                          onClick={(e) => {
+                            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                            e.preventDefault();
+                            navigate(buildPath({ name: "assets", query: { team: member.team, id: c.asset_id } }));
+                          }}
                         >
                           <b>[{c.index}]</b> {c.title}
                         </a>
@@ -251,12 +263,22 @@ function Results({ request, team }: { request: TeamSearch; team: string }) {
 
 function ResultRow({ hit, team }: { hit: AssetHit; team: string }) {
   const [expanded, setExpanded] = useState(false);
+  const navigate = useNavigate();
+  const assetHref = buildPath({ name: "assets", query: { team, id: hit.asset_id } });
   return (
     <li>
       <AssetMark type={hit.type} />
       <div>
         <div className="ck-lookup-heading">
-          <a className="ck-lookup-link" href={buildPath({ name: "assets", query: { team, id: hit.asset_id } })}>
+          <a
+            className="ck-lookup-link"
+            href={assetHref}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              navigate(assetHref);
+            }}
+          >
             {hit.title}<ChevronRightIcon aria-hidden="true" />
           </a>
           <span className="ck-lookup-score">{tr("评分", "Score")} {hit.score}</span>

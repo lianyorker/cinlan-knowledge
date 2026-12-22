@@ -19,6 +19,8 @@ import { listPath, type Filters, type ListName } from "../workflow.js";
 interface AppValue {
   session: Session;
   verification: Verification | null;
+  /** 已有 session key 但正在等待 auth/verify 返回（刷新/直达深链时避免闪现登录页）。 */
+  verifying: boolean;
   currentTeam: string | null;
   /** SA 看全部团队；其他人只看自己所在的团队。 */
   teams: Team[];
@@ -55,6 +57,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [verification, setVerification] = useState<Verification | null>(null);
   const [sessionTeam, setTeamState] = useState<string | null>(session.currentTeam);
   const [key, setKey] = useState<string | null>(session.key);
+  const [verifying, setVerifying] = useState<boolean>(() => session.key !== null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamsError, setTeamsError] = useState<ApiError | null>(null);
@@ -78,6 +81,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         onUnauthorized: () => {
           session.clear();
           setVerification(null);
+          setVerifying(false);
           setKey(null);
           setTeams([]);
           setAuthNotice(tr("登录已失效，请重新输入 key。", "Session expired. Please enter your user key again."));
@@ -86,31 +90,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [session],
   );
 
-  // 地址栏前进后退。
+  // 地址栏前进后退 + 站内 /panel/* 链接统一走 SPA History 跳转，避免整页刷新触发重验闪烁。
   useEffect(() => {
     const onPop = () => setRoute(parseRoute(location.pathname + location.search));
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if (anchor.target && anchor.target !== "_self") return;
+      if (anchor.hasAttribute("download")) return;
+      const rawHref = anchor.getAttribute("href");
+      if (!rawHref || rawHref.startsWith("#")) return;
+      let url: URL;
+      try {
+        url = new URL(anchor.href, location.href);
+      } catch {
+        return;
+      }
+      if (url.origin !== location.origin || !url.pathname.startsWith("/panel")) return;
+      event.preventDefault();
+      const dest = url.pathname + url.search + url.hash;
+      history.pushState(null, "", dest);
+      setRoute(parseRoute(url.pathname + url.search));
+    };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    document.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      document.removeEventListener("click", onClick);
+    };
   }, []);
 
   const navigate = useCallback((to: string) => {
+    if (to.startsWith("/panel/") || to === "/panel") {
+      history.pushState(null, "", to);
+      setRoute(parseRoute(to));
+      return;
+    }
     location.assign(to);
   }, []);
 
-  // 有 key 没验证明细（刷新页）时重取一次。
+  // 有 key 没验证明细（刷新页）时重取一次；期间保持 verifying=true，避免闪现登录表单。
   useEffect(() => {
-    if (verification !== null || key === null) return;
+    if (verification !== null || key === null) {
+      setVerifying(false);
+      return;
+    }
     let alive = true;
+    setVerifying(true);
     client
       .call("auth/verify", {})
       .then((v) => {
         if (!alive) return;
         session.setVerification(v);
         setVerification(v);
+        setVerifying(false);
         setTeamState(session.currentTeam);
       })
       .catch((cause) => {
         if (!alive) return;
+        setVerifying(false);
         if (cause instanceof ApiError && cause.code === "UNAUTHORIZED") return;
         setAuthNotice(cause instanceof ApiError ? cause.detail || cause.code : String(cause));
       });
@@ -168,6 +209,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       session.setVerification(v);
       setKey(nextKey);
       setVerification(v);
+      setVerifying(false);
       setTeamState(session.currentTeam);
       setAuthNotice(null);
     },
@@ -180,6 +222,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setRoute(parseRoute("/panel/login"));
     setTeamState(null);
     setVerification(null);
+    setVerifying(false);
     setKey(null);
     setTeams([]);
     setAuthNotice(null);
@@ -205,6 +248,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       session,
       verification,
+      verifying,
       currentTeam,
       teams,
       teamsError,
@@ -221,6 +265,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       session,
       verification,
+      verifying,
       currentTeam,
       teams,
       teamsError,

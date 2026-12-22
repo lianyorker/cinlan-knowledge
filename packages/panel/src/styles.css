@@ -821,6 +821,13 @@ button:where(:not(.t-button)) {
   .ck-kpi { padding: 14px; }
 }
 
+.ck-boot-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--ck-bg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0s !important;

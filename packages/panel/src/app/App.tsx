@@ -46,6 +46,10 @@ export function App() {
 
   // 不把登录页留在历史栈里；原有深链仍在验证后原地打开。
   useEffect(() => {
+    if (app.key !== null && app.verification === null && app.verifying) {
+      document.title = tr("星澜记忆", "Cinlan Memory");
+      return;
+    }
     if (app.key === null || app.verification === null) {
       document.title = tr("登录 · 星澜记忆", "Sign In · Cinlan Memory");
       return;
@@ -56,9 +60,19 @@ export function App() {
     } else if (location.pathname === "/panel" || location.pathname === "/panel/") {
       history.replaceState(history.state, "", `/panel/space${location.search}${location.hash}`);
     }
-  }, [app.key, app.verification, app.route, lang, tr]);
+  }, [app.key, app.verification, app.verifying, app.route, lang, tr]);
 
   const globalConfig = lang === "en" ? enUS : zhCN;
+
+  if (app.key !== null && app.verification === null && app.verifying) {
+    return (
+      <ConfigProvider globalConfig={globalConfig}>
+        <main className="ck-boot-screen">
+          <LoadingState text={tr("正在恢复会话…", "Restoring session…")} />
+        </main>
+      </ConfigProvider>
+    );
+  }
 
   if (app.key === null || app.verification === null) {
     return (
