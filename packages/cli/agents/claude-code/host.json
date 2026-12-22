@@ -14,6 +14,12 @@
     "matcher": "startup|clear|compact",
     "output": "claude-code"
   },
+  "end_hook": {
+    "file": "~/.claude/settings.json",
+    "format": "json",
+    "key": "hooks.SessionEnd",
+    "matcher": ""
+  },
   "instructions": "brief",
   "budgets": {
     "hook": { "budget_chars": 8000 },
