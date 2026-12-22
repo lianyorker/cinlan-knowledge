@@ -681,6 +681,10 @@ button:where(:not(.t-button)) {
 .ck-kpi-label { color: var(--ck-text-2); }
 .ck-kpi strong { font-size: 26px; font-weight: 600; line-height: 1.2; }
 
+/* TDesign 按钮的 icon 槽位接入 lucide-react 图标时统一居中与间距 */
+.t-button > svg.lucide { flex-shrink: 0; display: block; }
+.t-button > svg.lucide + .t-button__text { margin-left: 6px; }
+
 @media (max-width: 1240px) {
   .ck-agent-grid { grid-template-columns: minmax(0, 1fr); }
   .ck-asset-tools { gap: 8px; }

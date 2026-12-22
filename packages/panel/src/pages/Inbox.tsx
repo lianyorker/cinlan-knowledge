@@ -55,8 +55,7 @@ function DraftQueue({ conflicts }: { conflicts: boolean }) {
         title={DRAFT_TITLE}
         description={DRAFT_HINT}
         actions={
-          <Button variant="outline" onClick={() => setExtracting(true)}>
-            <Sparkles size={14} style={{ marginRight: 5 }} />
+          <Button variant="outline" icon={<Sparkles size={14} />} onClick={() => setExtracting(true)}>
             从对话提炼草稿
           </Button>
         }

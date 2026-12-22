@@ -551,8 +551,13 @@ export function EvolutionPage() {
               )}
 
               <div className="evo-actions">
-                <Button variant="outline" loading={busy === "test-llm"} disabled={busy !== null} onClick={() => void testLlm()}>
-                  <TestTube2 size={14} style={{ marginRight: 5 }} />
+                <Button
+                  variant="outline"
+                  icon={<TestTube2 size={14} />}
+                  loading={busy === "test-llm"}
+                  disabled={busy !== null}
+                  onClick={() => void testLlm()}
+                >
                   测试 LLM 连通性
                 </Button>
                 <Button theme="primary" loading={busy === "save-llm"} disabled={busy !== null} onClick={() => void saveLlm()}>
@@ -689,20 +694,20 @@ export function EvolutionPage() {
               <div className="evo-actions">
                 <Button
                   variant="outline"
+                  icon={<Play size={14} />}
                   loading={busy === "test-emb"}
                   disabled={busy !== null || embProvider === "none"}
                   onClick={() => void testEmbedding()}
                 >
-                  <Play size={14} style={{ marginRight: 5 }} />
                   测试并探测维度
                 </Button>
                 <Button
                   variant="outline"
+                  icon={<RefreshIcon />}
                   loading={busy === "rebuild-emb"}
                   disabled={busy !== null || cfg.embedding.provider === "none"}
                   onClick={() => void rebuildEmbeddingsNow()}
                 >
-                  <RefreshIcon style={{ marginRight: 4 }} />
                   重算全部向量
                 </Button>
                 <Button theme="primary" loading={busy === "save-emb"} disabled={busy !== null} onClick={() => void saveEmbedding()}>
