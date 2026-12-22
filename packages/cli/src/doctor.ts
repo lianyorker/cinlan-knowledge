@@ -331,6 +331,28 @@ export async function runDoctor(options: DoctorOptions): Promise<{ result: Recor
       const found = hookDoc !== null ? findHookIndices(hookDoc, hook) : null;
       let hookOk = found !== null;
       detail["hook_present"] = hookOk;
+      if (host.end_hook && host.end_hook.format === "json") {
+        const endDoc = expandHome(host.end_hook.file, options.home, env) === hookFile
+          ? hookDoc
+          : readJson(expandHome(host.end_hook.file, options.home, env));
+        const endGroups = endDoc !== null ? getPath(endDoc, host.end_hook.key) : undefined;
+        const endPresent =
+          Array.isArray(endGroups) &&
+          endGroups.some(
+            (g) =>
+              g !== null &&
+              typeof g === "object" &&
+              Array.isArray((g as Record<string, unknown>)["hooks"]) &&
+              ((g as Record<string, unknown>)["hooks"] as unknown[]).some(
+                (h) =>
+                  h !== null &&
+                  typeof h === "object" &&
+                  typeof (h as Record<string, unknown>)["command"] === "string" &&
+                  ((h as Record<string, unknown>)["command"] as string).includes("hook session-end"),
+              ),
+          );
+        detail["end_hook_present"] = endPresent;
+      }
       if (hook.trust !== undefined) {
         const trustFile = expandHome(hook.trust.file, options.home, env);
         detail["trust_file"] = trustFile;

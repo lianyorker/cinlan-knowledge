@@ -14,6 +14,7 @@ export const P1_ACTIONS = [
   "user-key/create",
   "user-key/list",
   "user-key/revoke",
+  "user-key/rotate",
   "team/create",
   "team/get",
   "team/list",
@@ -40,6 +41,8 @@ export const P1_ACTIONS = [
   "asset/set-visibility",
   "asset/set-status",
   "asset/purge",
+  "asset/merge",
+  "asset/export",
   "acl/grant",
   "acl/revoke",
   "acl/list",
@@ -53,6 +56,7 @@ export const P1_ACTIONS = [
   "review/list",
   "review/get",
   "review/decide",
+  "review/batch-decide",
   "review/withdraw",
   "usage/report",
   // P2（sop.md A.3）：后端补件 —— 名字随 sdk 契约逐个登记
@@ -63,6 +67,7 @@ export const P1_ACTIONS = [
   "system/stats",
   "system/integrity",
   "system/backup",
+  "system/compact",
   "asset/import",
   // P3（2026-11-16）：O-9 向量检索（通道 A 外置 worker）+ O-7 自动沉淀（通道 A' 客户端抽取）
   "embedding/put",

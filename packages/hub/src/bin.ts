@@ -13,7 +13,7 @@ import {
   openDatabase,
   pruneBackups,
 } from "@cinlan/knowledge-core";
-import { createHubServer, SERVER_VERSION } from "./server.js";
+import { createHubServer, SERVER_VERSION, type SchedulerStatus } from "./server.js";
 import { loadConfig } from "./config.js";
 import { backfillEmbeddings, runConsolidation } from "./cognitive.js";
 import { loadRuntimeOverride } from "./runtime-config.js";
@@ -90,23 +90,47 @@ async function serve(argv: string[]): Promise<void> {
     );
   }
   // P5（optimization-analysis §1.4）：配置了 backup.every 才开自动备份，统一使用 formatBackupFilename 避免轮转排序冲突
+  const schedulerState: SchedulerStatus = {
+    backup: { enabled: false, every: null, last_run_at: null, last_ok: null, last_error: null, next_run_at: null },
+    evolution: { enabled: false, every: null, last_run_at: null, last_ok: null, last_error: null, next_run_at: null },
+    cognitive: { enabled: false, every: null, last_run_at: null, last_ok: null, last_error: null, next_run_at: null },
+  };
   let backupTimer: ReturnType<typeof setInterval> | null = null;
   if (config.backup !== undefined) {
     const hours = Number(config.backup.every.slice(0, -1));
+    const intervalMs = hours * 3600_000;
     const keepCount = config.backup.keep ?? 14;
+    schedulerState.backup = {
+      enabled: true,
+      every: config.backup.every,
+      last_run_at: null,
+      last_ok: null,
+      last_error: null,
+      next_run_at: new Date(Date.now() + intervalMs).toISOString(),
+    };
     backupTimer = setInterval(() => {
+      const started = new Date().toISOString();
       try {
         const dir = join(config.dataDir, "backups");
         const name = formatBackupFilename();
         backupTo(db, join(dir, name));
         const pruned = pruneBackups(dir, keepCount);
+        schedulerState.backup.last_run_at = started;
+        schedulerState.backup.last_ok = true;
+        schedulerState.backup.last_error = null;
+        schedulerState.backup.next_run_at = new Date(Date.now() + intervalMs).toISOString();
         process.stderr.write(
           JSON.stringify({ level: "info", msg: "backup written", file: name, ...(pruned.length > 0 ? { pruned } : {}) }) + "\n",
         );
       } catch (err) {
-        process.stderr.write(JSON.stringify({ level: "error", msg: "backup failed", error: (err as Error).message }) + "\n");
+        const message = (err as Error).message;
+        schedulerState.backup.last_run_at = started;
+        schedulerState.backup.last_ok = false;
+        schedulerState.backup.last_error = message;
+        schedulerState.backup.next_run_at = new Date(Date.now() + intervalMs).toISOString();
+        process.stderr.write(JSON.stringify({ level: "error", msg: "backup failed", error: message }) + "\n");
       }
-    }, hours * 3600_000);
+    }, intervalMs);
   }
   // 可热重载的自进化与认知睡眠整理调度器：控制台修改 every 或开关后免重启立即重排定时器
   let evolutionTimer: ReturnType<typeof setInterval> | null = null;
@@ -119,9 +143,17 @@ async function serve(argv: string[]): Promise<void> {
     if (config.evolution?.every) {
       const hours = Number(config.evolution.every.slice(0, -1));
       if (Number.isFinite(hours) && hours > 0) {
+        const intervalMs = hours * 3600_000;
+        schedulerState.evolution = {
+          ...schedulerState.evolution,
+          enabled: true,
+          every: config.evolution.every,
+          next_run_at: new Date(Date.now() + intervalMs).toISOString(),
+        };
         evolutionTimer = setInterval(() => {
           const liveEvo = config.evolution;
           if (!liveEvo) return;
+          const started = new Date().toISOString();
           try {
             const out = evolutionTick(db, {
               adoptAfterHours: liveEvo.adoptAfterHours,
@@ -131,12 +163,23 @@ async function serve(argv: string[]): Promise<void> {
               autoInjectMax: liveEvo.autoInjectMax,
               autoCatalogMax: liveEvo.autoCatalogMax,
             });
+            schedulerState.evolution.last_run_at = started;
+            schedulerState.evolution.last_ok = true;
+            schedulerState.evolution.last_error = null;
+            schedulerState.evolution.next_run_at = new Date(Date.now() + intervalMs).toISOString();
             process.stderr.write(JSON.stringify({ level: "info", msg: "evolution tick", ...out }) + "\n");
           } catch (err) {
-            process.stderr.write(JSON.stringify({ level: "error", msg: "evolution tick failed", error: (err as Error).message }) + "\n");
+            const message = (err as Error).message;
+            schedulerState.evolution.last_run_at = started;
+            schedulerState.evolution.last_ok = false;
+            schedulerState.evolution.last_error = message;
+            schedulerState.evolution.next_run_at = new Date(Date.now() + intervalMs).toISOString();
+            process.stderr.write(JSON.stringify({ level: "error", msg: "evolution tick failed", error: message }) + "\n");
           }
-        }, hours * 3600_000);
+        }, intervalMs);
       }
+    } else {
+      schedulerState.evolution = { ...schedulerState.evolution, enabled: false, every: null, next_run_at: null };
     }
 
     if (cognitiveTimer !== null) {
@@ -146,21 +189,40 @@ async function serve(argv: string[]): Promise<void> {
     if (config.cognitive?.every) {
       const hours = Number(config.cognitive.every.slice(0, -1));
       if (Number.isFinite(hours) && hours > 0) {
+        const intervalMs = hours * 3600_000;
+        schedulerState.cognitive = {
+          ...schedulerState.cognitive,
+          enabled: true,
+          every: config.cognitive.every,
+          next_run_at: new Date(Date.now() + intervalMs).toISOString(),
+        };
         cognitiveTimer = setInterval(() => {
           const sa = db
             .prepare("SELECT id, name, display_name, is_system_admin, status, created_at FROM user WHERE is_system_admin = 1 AND status = 'active' ORDER BY created_at LIMIT 1")
             .get() as { id: string; name: string; display_name: string; is_system_admin: number; status: "active" | "disabled"; created_at: string } | undefined;
           if (!sa) return;
+          const started = new Date().toISOString();
           const actor = { ...sa, is_system_admin: true };
           void runConsolidation(db, config, actor)
             .then((out) => {
+              schedulerState.cognitive.last_run_at = started;
+              schedulerState.cognitive.last_ok = out.errors.length === 0;
+              schedulerState.cognitive.last_error = out.errors[0] ?? null;
+              schedulerState.cognitive.next_run_at = new Date(Date.now() + intervalMs).toISOString();
               process.stderr.write(JSON.stringify({ level: "info", msg: "cognitive consolidation", ...out }) + "\n");
             })
             .catch((err) => {
-              process.stderr.write(JSON.stringify({ level: "error", msg: "cognitive consolidation failed", error: (err as Error).message }) + "\n");
+              const message = (err as Error).message;
+              schedulerState.cognitive.last_run_at = started;
+              schedulerState.cognitive.last_ok = false;
+              schedulerState.cognitive.last_error = message;
+              schedulerState.cognitive.next_run_at = new Date(Date.now() + intervalMs).toISOString();
+              process.stderr.write(JSON.stringify({ level: "error", msg: "cognitive consolidation failed", error: message }) + "\n");
             });
-        }, hours * 3600_000);
+        }, intervalMs);
       }
+    } else {
+      schedulerState.cognitive = { ...schedulerState.cognitive, enabled: false, every: null, next_run_at: null };
     }
   };
   rescheduleTimers();
@@ -178,7 +240,17 @@ async function serve(argv: string[]): Promise<void> {
       });
   }
 
-  const server = createHubServer({ db, config, panelDir: PANEL_DIR, onConfigChanged: rescheduleTimers });
+  const server = createHubServer({
+    db,
+    config,
+    panelDir: PANEL_DIR,
+    onConfigChanged: rescheduleTimers,
+    getSchedulerStatus: () => ({
+      backup: { ...schedulerState.backup },
+      evolution: { ...schedulerState.evolution },
+      cognitive: { ...schedulerState.cognitive },
+    }),
+  });
   if (!existsSync(join(PANEL_DIR, "index.html"))) {
     process.stderr.write(
       JSON.stringify({ level: "warn", msg: "panel is not built; /panel/ returns 404", panelDir: PANEL_DIR, fix: "pnpm -F @cinlan/knowledge-panel build" }) + "\n",

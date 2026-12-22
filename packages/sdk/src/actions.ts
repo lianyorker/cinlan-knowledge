@@ -14,6 +14,7 @@ import type {
   AssetWarnings,
   AuditRecord,
   BackupInfo,
+  CompactReport,
   ExtractedCandidate,
   FeedbackOutcome,
   FeedbackSummary,
@@ -22,12 +23,14 @@ import type {
   ImportStatus,
   InjectionMode,
   IntegrityReport,
+  KeyScope,
   LinkRelation,
   LoadoutBinding,
   MemoryLayer,
   ResolveResult,
   Review,
   ReviewMode,
+  SchedulerEntry,
   SkillFile,
   SystemStats,
   Team,
@@ -92,8 +95,9 @@ export interface RpcActions {
       user?: string;
       name: string;
       expires_at?: string | null;
+      scopes?: KeyScope[] | null;
     };
-    res: { key: { id: Id; name: string; prefix: string; key: string; expires_at: string | null } };
+    res: { key: { id: Id; name: string; prefix: string; key: string; expires_at: string | null; scopes?: KeyScope[] | null } };
   };
   "user-key/list": {
     req: { user_id?: Id; user?: string };
@@ -102,6 +106,13 @@ export interface RpcActions {
   "user-key/revoke": {
     req: { key_id: Id; user_id?: Id; user?: string };
     res: { revoked: true };
+  };
+  "user-key/rotate": {
+    req: { key_id: Id; user_id?: Id; user?: string; grace_hours?: number };
+    res: {
+      key: { id: Id; name: string; prefix: string; key: string; expires_at: string | null; scopes?: KeyScope[] | null };
+      old_key_expires_at: string;
+    };
   };
 
   "team/create": {
@@ -308,6 +319,16 @@ export interface RpcActions {
     req: { asset_id: Id };
     res: { deleted: true };
   };
+  /** 合并两条同团队资产：迁移图谱边、建立 supersedes 关联、累加引用数、可选合并正文并归档源资产。 */
+  "asset/merge": {
+    req: { source_asset_id: Id; target_asset_id: Id; append_content?: boolean; note?: string };
+    res: { target: Asset; source: Asset; links_migrated: number; version: number };
+  };
+  /** 导出当前可读资产为带 YAML Frontmatter 的结构化 Markdown 归档包。 */
+  "asset/export": {
+    req: { team_id?: Id; team?: string; topic?: string; status?: AssetStatus; include_archived?: boolean; limit?: number };
+    res: { team: string; exported_at: string; count: number; items: { asset_id: Id; filename: string; markdown: string }[] };
+  };
   /**
    * P2：导入本机的一个 skill，落成调用者的 private 资产（hosts.md §8、data-model §9）。
    * 匹配键 = 本人在该团队名下的同名 skill；内容是否相同由 hub 按 content_hash 判断。
@@ -472,11 +493,19 @@ export interface RpcActions {
       base: { version: number; title: string; content: string } | null;
       /** update 类审批才有拟议版本；share / retire 为 null */
       proposed: { version: number; title: string; content: string } | null;
+      /** pending 的 update 审批若现行版本已变化，提前标明 stale */
+      is_stale?: boolean;
+      /** pending 的 share 审批附带 PII 与相似重复预警 */
+      warnings?: AssetWarnings;
     };
   };
   "review/decide": {
     req: { review_id: Id; decision: "approve" | "reject"; reason?: string; expected_version?: number };
     res: { review: Review };
+  };
+  "review/batch-decide": {
+    req: { review_ids: Id[]; decision: "approve" | "reject"; reason?: string };
+    res: { decided: Review[]; failed: { review_id: Id; code: string; detail: string }[] };
   };
   "review/withdraw": {
     req: { review_id: Id };
@@ -533,6 +562,11 @@ export interface RpcActions {
   "system/backup": {
     req: Record<string, never>;
     res: { backup: BackupInfo };
+  };
+  /** 仅 SA。清理孤立向量分块与陈旧被拒版本并执行 SQLite 空间压缩（VACUUM + optimize）。 */
+  "system/compact": {
+    req: Record<string, never>;
+    res: CompactReport;
   };
   /** P3（O-9，通道 A 外置 worker）：把算好的向量写回 hub。owner / 团队管理员 / SA。
    *  version 缺省取资产现行版本；覆盖式写入（旧向量先删）。 */
@@ -703,6 +737,11 @@ export interface RpcActions {
         auto_bound_agents: number;
       }[];
       recent_runs: AuditRecord[];
+      scheduler?: {
+        backup: SchedulerEntry;
+        evolution: SchedulerEntry;
+        cognitive: SchedulerEntry;
+      };
     };
   };
   /** SA 控制面：热更新自进化/向量/大模型运行时配置，持久化到 <dataDir>/cognitive.runtime.json，密钥独立落 0600 文件。 */

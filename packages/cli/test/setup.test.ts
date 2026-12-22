@@ -82,6 +82,9 @@ test("claude-code / empty: creates config + hook, dry run writes nothing", () =>
     assert.equal(entry.matcher, "startup|clear|compact");
     assert.equal(entry.hooks[0].type, "command");
     assert.equal(entry.hooks[0].command, `node "${CK}" hook session-start --host claude-code --agent core/builder`);
+    const endEntry = parseJson(hook!.after).hooks.SessionEnd[0];
+    assert.equal(endEntry.hooks[0].type, "command");
+    assert.equal(endEntry.hooks[0].command, `node "${CK}" hook session-end --host claude-code --agent core/builder`);
     // dry run: 什么都没落盘
     assert.equal(existsSync(at(home, ".claude.json")), false);
     assert.equal(existsSync(at(home, ".claude/settings.json")), false);

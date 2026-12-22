@@ -20,6 +20,7 @@ export type AssetOrigin = "tool" | "panel" | "import" | "capture";
 export type FeedbackOutcome = "helpful" | "outdated" | "wrong";
 export type LinkRelation = "derived_from" | "supersedes" | "relates_to" | "contradicts" | "depends_on";
 export type LinkSource = "manual" | "auto";
+export type KeyScope = "read" | "write" | "mcp" | "admin";
 
 export interface User {
   id: Id;
@@ -38,6 +39,8 @@ export interface UserKeyInfo {
   revoked_at: string | null;
   last_used_at: string | null;
   created_at: string;
+  /** 细粒度作用域；null/缺省表示全权限兼容 key */
+  scopes?: KeyScope[] | null;
 }
 
 export interface Team {
@@ -71,6 +74,10 @@ export interface Agent {
   status: AgentStatus;
   last_seen_at: string | null;
   created_at: string;
+  /** 最近接入上报的客户端版本（x-ck-version） */
+  client_version?: string | null;
+  /** 最近一次 loadout/resolve 下发的摘要前缀 */
+  last_digest?: string | null;
 }
 
 export interface SkillFile {
@@ -409,6 +416,26 @@ export interface BackupInfo {
   path: string;
   bytes: number;
   created_at: string;
+}
+
+/** system/compact：清理孤立向量分块与陈旧被拒版本并执行 SQLite 空间压缩与统计优化。 */
+export interface CompactReport {
+  before_bytes: number;
+  after_bytes: number;
+  reclaimed_bytes: number;
+  orphan_chunks_removed: number;
+  rejected_versions_removed: number;
+  completed_at: string;
+}
+
+/** 后台定时任务实时运行遥测（备份 / 自进化 / 睡眠整理）。 */
+export interface SchedulerEntry {
+  enabled: boolean;
+  every: string | null;
+  last_run_at: string | null;
+  last_ok: boolean | null;
+  last_error: string | null;
+  next_run_at: string | null;
 }
 
 export interface Verification {

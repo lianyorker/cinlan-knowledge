@@ -1,5 +1,6 @@
 import type {
   Agent,
+  KeyScope,
   Team,
   TeamMember,
   TeamRole,
@@ -147,6 +148,34 @@ export function setUserDisabled(db: Db, actor: User, target: User, disabled: boo
 // user key
 // ---------------------------------------------------------------------------
 
+export const KEY_SCOPES: readonly KeyScope[] = ["read", "write", "mcp", "admin"];
+
+export function normalizeKeyScopes(raw: unknown): KeyScope[] | null {
+  if (raw === undefined || raw === null) return null;
+  if (!Array.isArray(raw)) throw invalid("invalid argument", ["scopes must be an array or null"]);
+  if (raw.length === 0) throw invalid("invalid argument", ["scopes cannot be empty; omit or pass null for full access"]);
+  const seen = new Set<KeyScope>();
+  for (const item of raw) {
+    if (typeof item !== "string" || !KEY_SCOPES.includes(item as KeyScope)) {
+      throw invalid("invalid argument", [`unknown key scope: ${String(item)} (allowed: ${KEY_SCOPES.join(", ")})`]);
+    }
+    seen.add(item as KeyScope);
+  }
+  return [...seen];
+}
+
+function parseKeyScopes(raw: string | null | undefined): KeyScope[] | null {
+  if (!raw) return null;
+  try {
+    const arr = JSON.parse(raw) as unknown;
+    if (!Array.isArray(arr) || arr.length === 0) return null;
+    const valid = arr.filter((x): x is KeyScope => typeof x === "string" && KEY_SCOPES.includes(x as KeyScope));
+    return valid.length > 0 ? valid : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface IssuedKey {
   id: string;
   name: string;
@@ -154,6 +183,7 @@ export interface IssuedKey {
   /** 明文只在此返回一次 */
   key: string;
   expires_at: string | null;
+  scopes: KeyScope[] | null;
 }
 
 function assertSelfOrAdmin(actor: User, target: User): void {
@@ -165,19 +195,28 @@ export function createUserKey(
   user_id: string,
   name: string,
   expires_at: string | null = null,
+  scopes: KeyScope[] | null = null,
 ): IssuedKey {
+  const normalized = normalizeKeyScopes(scopes);
   const generated = generateUserKey();
   const id = newId("key");
   db.prepare(
-    `INSERT INTO user_key (id, user_id, name, prefix, digest, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, user_id, name, generated.prefix, generated.digest, expires_at, nowIso());
-  return { id, name, prefix: generated.prefix, key: generated.key, expires_at };
+    `INSERT INTO user_key (id, user_id, name, prefix, digest, expires_at, scopes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, user_id, name, generated.prefix, generated.digest, expires_at, normalized ? JSON.stringify(normalized) : null, nowIso());
+  return { id, name, prefix: generated.prefix, key: generated.key, expires_at, scopes: normalized };
 }
 
-export function createUserKeyFor(db: Db, actor: User, target: User, name: string, expires_at: string | null): IssuedKey {
+export function createUserKeyFor(
+  db: Db,
+  actor: User,
+  target: User,
+  name: string,
+  expires_at: string | null,
+  scopes: KeyScope[] | null = null,
+): IssuedKey {
   assertSelfOrAdmin(actor, target);
-  return createUserKey(db, target.id, name, expires_at);
+  return createUserKey(db, target.id, name, expires_at, scopes);
 }
 
 interface UserKeyRow {
@@ -188,25 +227,58 @@ interface UserKeyRow {
   revoked_at: string | null;
   last_used_at: string | null;
   created_at: string;
+  scopes: string | null;
 }
 
 export function listUserKeys(db: Db, actor: User, target: User): UserKeyInfo[] {
   assertSelfOrAdmin(actor, target);
   const rows = db
     .prepare(
-      `SELECT id, name, prefix, expires_at, revoked_at, last_used_at, created_at
+      `SELECT id, name, prefix, expires_at, revoked_at, last_used_at, created_at, scopes
        FROM user_key WHERE user_id = ? ORDER BY created_at DESC`,
     )
     .all(target.id) as unknown as UserKeyRow[];
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    prefix: r.prefix,
-    expires_at: r.expires_at,
-    revoked_at: r.revoked_at,
-    last_used_at: r.last_used_at,
-    created_at: r.created_at,
-  }));
+  return rows.map((r) => {
+    const parsedScopes = parseKeyScopes(r.scopes);
+    return {
+      id: r.id,
+      name: r.name,
+      prefix: r.prefix,
+      expires_at: r.expires_at,
+      revoked_at: r.revoked_at,
+      last_used_at: r.last_used_at,
+      created_at: r.created_at,
+      ...(parsedScopes !== null ? { scopes: parsedScopes } : {}),
+    };
+  });
+}
+
+/** 轮换 key：继承原 key 的名称与 scopes 签发新 key，并给旧 key 设置过渡宽限过期时间（默认 24 小时）。 */
+export function rotateUserKey(
+  db: Db,
+  actor: User,
+  target: User,
+  key_id: string,
+  graceHours = 24,
+): { key: IssuedKey; old_key_expires_at: string } {
+  assertSelfOrAdmin(actor, target);
+  if (!Number.isFinite(graceHours) || graceHours < 0 || graceHours > 24 * 30) {
+    throw invalid("invalid argument", ["grace_hours must be between 0 and 720"]);
+  }
+  const old = db
+    .prepare("SELECT id, name, expires_at, revoked_at, scopes FROM user_key WHERE id = ? AND user_id = ?")
+    .get(key_id, target.id) as { id: string; name: string; expires_at: string | null; revoked_at: string | null; scopes: string | null } | undefined;
+  if (!old) throw notFound("key not found");
+  if (old.revoked_at !== null) throw invalid("invalid argument", ["cannot rotate a revoked key"]);
+
+  const graceIso = new Date(Date.now() + graceHours * 3600_000).toISOString();
+  const nextOldExpiry = old.expires_at !== null && old.expires_at < graceIso ? old.expires_at : graceIso;
+  const parsedScopes = parseKeyScopes(old.scopes);
+  return withTx(db, () => {
+    const issued = createUserKey(db, target.id, old.name, null, parsedScopes);
+    db.prepare("UPDATE user_key SET expires_at = ? WHERE id = ?").run(nextOldExpiry, old.id);
+    return { key: issued, old_key_expires_at: nextOldExpiry };
+  });
 }
 
 /** 幂等：已吊销的 key 再吊销不报错，保持原 revoked_at。 */
@@ -221,6 +293,8 @@ export interface VerifiedPrincipal {
   user: User;
   /** 认出的那把 key（user_key.id）；hub 按它限流 */
   key_id: string;
+  /** key 的细粒度作用域；null 表示全权限旧版兼容 key */
+  scopes: KeyScope[] | null;
 }
 
 export type VerifyFailure = "shape" | "unknown" | "revoked" | "expired" | "disabled";
@@ -242,12 +316,12 @@ export function verifyUserKey(db: Db, key: string): VerifyResult {
   if (!m) return { ok: false, reason: "shape" };
   const row = db
     .prepare(
-      `SELECT k.id AS key_id, k.digest, k.revoked_at, k.expires_at, k.last_used_at, u.*
+      `SELECT k.id AS key_id, k.digest, k.revoked_at, k.expires_at, k.last_used_at, k.scopes, u.*
        FROM user_key k JOIN user u ON u.id = k.user_id
        WHERE k.prefix = ?`,
     )
     .get(m[1]!) as
-    | (UserRow & { key_id: string; digest: string; revoked_at: string | null; expires_at: string | null; last_used_at: string | null })
+    | (UserRow & { key_id: string; digest: string; revoked_at: string | null; expires_at: string | null; last_used_at: string | null; scopes: string | null })
     | undefined;
   if (!row) return { ok: false, reason: "unknown" };
 
@@ -268,7 +342,7 @@ export function verifyUserKey(db: Db, key: string): VerifyResult {
     db.prepare("UPDATE user_key SET last_used_at = ? WHERE id = ?").run(nowIso(), row.key_id);
     seen.set(row.key_id, nowMs);
   }
-  return { ok: true, principal: { user: toUser(row), key_id: row.key_id } };
+  return { ok: true, principal: { user: toUser(row), key_id: row.key_id, scopes: parseKeyScopes(row.scopes) } };
 }
 
 // ---------------------------------------------------------------------------
@@ -560,6 +634,8 @@ interface AgentRow {
   status: string;
   last_seen_at: string | null;
   created_at: string;
+  client_version?: string | null;
+  last_digest?: string | null;
 }
 
 function toAgent(row: AgentRow): Agent {
@@ -574,7 +650,31 @@ function toAgent(row: AgentRow): Agent {
     status: row.status as Agent["status"],
     last_seen_at: row.last_seen_at,
     created_at: row.created_at,
+    ...(row.client_version ? { client_version: row.client_version } : {}),
+    ...(row.last_digest ? { last_digest: row.last_digest } : {}),
   };
+}
+
+/** 轻遥测回写：在 resolve / MCP 握手时记录客户端版本与最近下发摘要前缀，不写审计。 */
+export function touchAgentTelemetry(
+  db: Db,
+  agent_id: string,
+  info: { client_version?: string; last_digest?: string },
+): void {
+  const sets: string[] = [];
+  const params: (string | null)[] = [];
+  if (info.client_version) {
+    sets.push("client_version = ?");
+    params.push(info.client_version.slice(0, 64));
+  }
+  if (info.last_digest) {
+    sets.push("last_digest = ?");
+    params.push(info.last_digest.slice(0, 16));
+  }
+  if (sets.length === 0) return;
+  sets.push("last_seen_at = ?");
+  params.push(nowIso(), agent_id);
+  db.prepare(`UPDATE agent SET ${sets.join(", ")} WHERE id = ?`).run(...params);
 }
 
 export function getAgent(db: Db, id: string): Agent | null {

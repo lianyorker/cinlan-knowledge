@@ -72,6 +72,13 @@ export interface HostConfig {
     /** hook 引擎还需宿主侧开关注入时，给用户的开启提示（如 codex 的 `codex features enable hooks`）。 */
     enable_hint?: string;
   } | null;
+  /** 会话结束自动沉淀 hook（可选，如 Claude Code `hooks.SessionEnd` → `ck hook session-end`）。 */
+  end_hook?: {
+    file: string;
+    format: "json";
+    key: string;
+    matcher?: string;
+  } | null;
   /** `instructions` 送法。 */
   instructions: "brief" | "full";
   /** 各送法的预算；key 是投递方式。 */
@@ -107,6 +114,7 @@ const BUILTIN: Record<string, HostConfig> = {
     title: "Claude Code",
     mcp: { file: "~/.claude.json", format: "json", key: "mcpServers.ck", insert: false },
     hook: { file: "~/.claude/settings.json", format: "json", key: "hooks.SessionStart", matcher: "startup|clear|compact", output: "claude-code" },
+    end_hook: { file: "~/.claude/settings.json", format: "json", key: "hooks.SessionEnd", matcher: "" },
     instructions: "brief",
     budgets: { hook: { budget_chars: 8000 }, tool: { budget_chars: 12000 } },
     skill_dir: "~/.claude/skills",

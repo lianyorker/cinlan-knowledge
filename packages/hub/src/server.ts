@@ -7,8 +7,8 @@ import type { Db, Principal } from "@cinlan/knowledge-core";
 import { getAgent, isDomainError, notFound } from "@cinlan/knowledge-core";
 import type { User } from "@cinlan/knowledge-core";
 import { fail, ok } from "@cinlan/knowledge-sdk";
-import type { ErrorCode } from "@cinlan/knowledge-sdk";
-import { authenticate, originAllowed } from "./auth.js";
+import type { ErrorCode, SchedulerEntry } from "@cinlan/knowledge-sdk";
+import { authenticate, hasKeyScope, originAllowed, requiredScopeForAction } from "./auth.js";
 import { isKnownAction } from "./registry.js";
 import { getHandler } from "./actions.js";
 import type { HubConfig } from "./config.js";
@@ -19,6 +19,12 @@ import { createRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./ratel
 
 export const SERVER_VERSION = "0.1.0";
 
+export interface SchedulerStatus {
+  backup: SchedulerEntry;
+  evolution: SchedulerEntry;
+  cognitive: SchedulerEntry;
+}
+
 export interface ServerDeps {
   db: Db;
   config: HubConfig;
@@ -26,6 +32,8 @@ export interface ServerDeps {
   panelDir?: string;
   /** 控制台热更新运行时配置后的回调（重设自进化与睡眠整理定时器） */
   onConfigChanged?: () => void;
+  /** 后台调度器实时状态读取回调 */
+  getSchedulerStatus?: () => SchedulerStatus;
 }
 
 /** 处理一个请求要的全套：依赖 + 这个 hub 实例的限流计数（跨请求共用，`/api/v1` 与 `/mcp` 同一份）。 */
@@ -178,6 +186,11 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
     sendError(res, auth.status, rid, auth.detail);
     return;
   }
+  const neededScope = requiredScopeForAction(action);
+  if (!hasKeyScope(auth.principal.scopes, neededScope)) {
+    sendError(res, "FORBIDDEN", rid, `key lacks required scope: ${neededScope}`);
+    return;
+  }
   // 认出 key 之后、读正文之前：超额的请求不再花读写的成本
   const admitted = deps.limiter.hit(auth.principal.key_id);
   if (!admitted.ok) {
@@ -204,6 +217,8 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
 
   try {
     const principal = resolvePrincipal(deps.db, auth.principal.user, req);
+    const rawCliVer = req.headers["x-ck-version"];
+    const clientVersion = typeof rawCliVer === "string" && rawCliVer.trim() ? rawCliVer.trim().slice(0, 64) : undefined;
     const data = await handler(
       {
         db: deps.db,
@@ -214,6 +229,8 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
         data_dir: deps.config.dataDir,
         config: deps.config,
         onConfigChanged: deps.onConfigChanged,
+        getSchedulerStatus: deps.getSchedulerStatus,
+        client_version: clientVersion,
       },
       parsed as Record<string, unknown>,
     );

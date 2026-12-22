@@ -461,6 +461,12 @@ export function buildCognitiveStatus(
     source: string;
   }[];
 
+  const graphSignals = core.graphSignalMaps(
+    db,
+    assetRows.map((a) => a.id),
+    nowStr,
+  );
+
   const salienceTop = assetRows
     .map((a) => {
       let tags: string[] = [];
@@ -482,6 +488,7 @@ export function buildCognitiveStatus(
         proof_count: proofCount,
         usage30d: u,
         feedback: fb,
+        superseded: graphSignals.supersededBy.has(a.id),
         now,
       });
       return {

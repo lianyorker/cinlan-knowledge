@@ -2,11 +2,12 @@ import type {
   Asset,
   AssetStatus,
   AssetVersion,
+  AssetWarnings,
   Page,
   Review,
   ReviewKind,
-  ReviewMode,
   ReviewStatus,
+  ReviewMode,
   Visibility,
 } from "@cinlan/knowledge-sdk";
 import type { Db } from "./db.js";
@@ -28,10 +29,12 @@ import {
   type VisibilityPlan,
   type WriteVersionInput,
 } from "./asset.js";
-import { forbidden, invalid, notFound, reasonRequired, reviewNotPending, versionConflict } from "./errors.js";
+import { forbidden, invalid, isDomainError, notFound, reasonRequired, reviewNotPending, versionConflict } from "./errors.js";
 import { newId, nowIso } from "./ids.js";
 import { getTeamById, requireTeamRole, resolveTeam, teamRole } from "./meta.js";
 import { makePage, readPage } from "./paging.js";
+import { scanAssetPii } from "./pii.js";
+import { findSimilarAssets } from "./similarity.js";
 import { withTx } from "./tx.js";
 import { optBool, optInt, optOneOf, optString, Validator } from "./validate.js";
 
@@ -233,6 +236,50 @@ export function decideReview(db: Db, actor: Principal, body: Record<string, unkn
   return decideOne(db, actor, review_id, decision!, rawReason ?? null, expectedVersion);
 }
 
+/** 批量审批裁决（最多 50 条）：逐条原子处理，单条失效/越权记入 failed 而不阻塞整批。 */
+export function batchDecideReviews(
+  db: Db,
+  actor: Principal,
+  body: Record<string, unknown>,
+): { decided: Review[]; failed: { review_id: string; code: string; detail: string }[] } {
+  const v = new Validator();
+  const rawIds = body["review_ids"];
+  const decision = optOneOf(v, body, "decision", DECISIONS);
+  const rawReason = optString(v, body, "reason", 500);
+  if (!Array.isArray(rawIds) || rawIds.length === 0) v.issue("review_ids must be a non-empty array");
+  if (Array.isArray(rawIds) && rawIds.length > 50) v.issue("review_ids holds at most 50 items");
+  if (decision === undefined) v.issue("decision is required");
+  if (decision === "reject" && (rawReason === undefined || rawReason.trim() === "")) throw reasonRequired();
+  v.done();
+
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const item of rawIds as unknown[]) {
+    if (typeof item !== "string" || item.trim() === "") {
+      throw invalid("invalid argument", ["review_ids[] must be non-empty strings"]);
+    }
+    if (!seen.has(item)) {
+      seen.add(item);
+      ids.push(item);
+    }
+  }
+
+  const decided: Review[] = [];
+  const failed: { review_id: string; code: string; detail: string }[] = [];
+  for (const id of ids) {
+    try {
+      decided.push(decideOne(db, actor, id, decision!, rawReason ?? null));
+    } catch (err) {
+      if (isDomainError(err)) {
+        failed.push({ review_id: id, code: err.code, detail: err.detail });
+      } else {
+        failed.push({ review_id: id, code: "INTERNAL", detail: err instanceof Error ? err.message : "unknown error" });
+      }
+    }
+  }
+  return { decided, failed };
+}
+
 export function withdrawReview(db: Db, actor: Principal, review_id: unknown): Review {
   const row = mustReview(db, review_id);
   const asset = reloadAsset(db, row.asset_id);
@@ -266,6 +313,10 @@ export interface ReviewDetail extends Review {
   /** kind = update 时：当前已提交版本与提议版本的原文，供 diff。 */
   current: AssetVersion | null;
   proposed: AssetVersion | null;
+  /** pending update 审批若原基线版本已落后，提前提示 stale */
+  is_stale?: boolean;
+  /** pending share 审批附带 PII 与相似重复预警 */
+  warnings?: AssetWarnings;
 }
 
 function versionOut(db: Db, asset_id: string, version: number): AssetVersion | null {
@@ -292,14 +343,46 @@ export function getReview(db: Db, actor: Principal, review_id: unknown): ReviewD
   const isRequester = row.requester_user_id === actor.user.id;
   if (!isRequester && teamRole(db, asset.team_id, actor.user.id) !== "admin") throw notFound("review not found");
   const payload = parsePayload(row);
+  const current = versionOut(db, asset.id, asset.current_version);
+  const proposed = payload.kind === "update" ? versionOut(db, asset.id, payload.version) : null;
+  const isStale = row.status === "pending" && payload.kind === "update" && payload.base_version !== asset.current_version;
+
+  let warnings: AssetWarnings | undefined;
+  if (row.status === "pending" && payload.kind === "share" && current) {
+    try {
+      const pii = scanAssetPii({ title: current.title, summary: current.summary, content: current.content });
+      const similar =
+        asset.type === "memory" || asset.type === "wiki"
+          ? findSimilarAssets(db, actor, {
+              team_id: asset.team_id,
+              exclude_id: asset.id,
+              title: current.title,
+              summary: current.summary,
+              content: current.content,
+              tags: asset.tags,
+            })
+          : [];
+      if (pii.length > 0 || similar.length > 0) {
+        warnings = {
+          ...(pii.length > 0 ? { pii: pii.map((p) => ({ kind: p.kind, count: 1, sample: p.kind })) } : {}),
+          ...(similar.length > 0 ? { similar } : {}),
+        };
+      }
+    } catch {
+      // 预警扫描失败不阻塞审批详情读取
+    }
+  }
+
   return {
     ...toReview(row),
     current_visibility: asset.visibility,
     requested_visibility: payload.kind === "share" ? payload.plan.visibility : null,
     requested_acl: payload.kind === "share" ? payload.plan.acl : [],
     requested_status: payload.kind === "retire" ? payload.status : null,
-    current: versionOut(db, asset.id, asset.current_version),
-    proposed: payload.kind === "update" ? versionOut(db, asset.id, payload.version) : null,
+    current,
+    proposed,
+    ...(isStale ? { is_stale: true } : {}),
+    ...(warnings ? { warnings } : {}),
   };
 }
 

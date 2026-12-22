@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Input, Select, Table, Textarea, MessagePlugin, Popconfirm, Tag } from "tdesign-react";
-import { AddIcon, ChevronRightIcon, EditIcon, LockOnIcon, RefreshIcon, RobotIcon, SearchIcon } from "tdesign-icons-react";
+import { AddIcon, ChevronRightIcon, DownloadIcon, EditIcon, LockOnIcon, RefreshIcon, RobotIcon, SearchIcon } from "tdesign-icons-react";
 import type {
   Asset,
   AssetStatus,
@@ -87,6 +87,36 @@ export function AssetsPage() {
     [team, type, status, visibility, keyword, cursor],
   );
   const rows = state.data?.items ?? [];
+  const [exporting, setExporting] = useState(false);
+
+  const exportMarkdown = async () => {
+    if (!membership) return;
+    setExporting(true);
+    try {
+      const res = await app.call("asset/export", {
+        team_id: membership.team_id,
+        ...(status ? { status } : {}),
+        limit: 500,
+      });
+      if (res.count === 0) {
+        MessagePlugin.info("当前筛选下没有可导出的资产");
+        return;
+      }
+      const bundle = res.items.map((item) => `<!-- file: ${item.filename} -->\n${item.markdown}`).join("\n\n---\n\n");
+      const blob = new Blob([bundle], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cinlan-${res.team}-knowledge-${res.exported_at.slice(0, 10)}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      MessagePlugin.success(`已导出 ${res.count} 条资产为 Markdown`);
+    } catch (cause) {
+      MessagePlugin.error(toApiError(cause).detail || toApiError(cause).code);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <>
@@ -95,6 +125,9 @@ export function AssetsPage() {
         description="管理记忆、技能和文档。新建资产默认私有，可按需共享或绑定 Agent。"
         actions={membership &&
           <>
+            <Button variant="outline" icon={<DownloadIcon />} loading={exporting} onClick={() => void exportMarkdown()}>
+              导出 Markdown
+            </Button>
             <Button variant="outline" icon={<RefreshIcon />} onClick={state.reload}>
               刷新
             </Button>

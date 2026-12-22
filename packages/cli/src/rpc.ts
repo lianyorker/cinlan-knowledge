@@ -1,4 +1,5 @@
 import type { Envelope } from "@cinlan/knowledge-sdk";
+import { VERSION } from "./version.js";
 
 export class RpcError extends Error {
   constructor(
@@ -36,6 +37,7 @@ export async function rpc(options: RpcOptions): Promise<Envelope> {
       headers: {
         authorization: `Bearer ${options.key}`,
         "content-type": "application/json",
+        "x-ck-version": VERSION,
         ...(options.agentId !== undefined ? { "x-ck-agent-id": options.agentId } : {}),
       },
       body: JSON.stringify(options.body),

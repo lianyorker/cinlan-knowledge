@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag } from "tdesign-react";
 import { RefreshIcon } from "tdesign-icons-react";
-import { Brain, Cpu, Database, HardDriveDownload, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
-import type { ActionRes, BackupInfo, IntegrityReport, SystemStats } from "@cinlan/knowledge-sdk";
+import { Brain, Cpu, Database, HardDriveDownload, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
+import type { ActionRes, BackupInfo, CompactReport, IntegrityReport, SystemStats } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
 import { auditActions, shortId } from "../lib/audit.js";
@@ -75,6 +75,7 @@ export function EvolutionPage() {
   const [banner, setBanner] = useState<RunBanner | null>(null);
   const [lastBackup, setLastBackup] = useState<BackupInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
+  const [compactReport, setCompactReport] = useState<CompactReport | null>(null);
 
   useEffect(() => {
     const cfg = state.data?.config;
@@ -313,6 +314,17 @@ export function EvolutionPage() {
       setIntegrity(rep);
       if (rep.ok) MessagePlugin.success(`完整性复算全绿：${rep.assets} 资产 · ${rep.versions.verified} 版本一致`);
       else MessagePlugin.warning(`完整性复算发现 ${rep.issue_count} 项异常，请核对下方明细`);
+    });
+
+  const runCompactNow = () =>
+    runAction("sys-compact", async () => {
+      const rep = await app.call("system/compact", {});
+      setCompactReport(rep);
+      const kb = (rep.reclaimed_bytes / 1024).toFixed(1);
+      MessagePlugin.success(
+        `空间压缩完成：清理孤儿向量 ${rep.orphan_chunks_removed} 块、陈旧拒稿 ${rep.rejected_versions_removed} 条，回收 ${kb} KB`,
+      );
+      refresh();
     });
 
   const stats: SystemStats | null = sysStats.data ?? null;
@@ -865,6 +877,15 @@ export function EvolutionPage() {
               <div className="evo-actions-group">
                 <Button
                   variant="outline"
+                  icon={<Minimize2 size={14} />}
+                  loading={busy === "sys-compact"}
+                  disabled={busy !== null}
+                  onClick={() => void runCompactNow()}
+                >
+                  空间压缩
+                </Button>
+                <Button
+                  variant="outline"
                   icon={<ShieldCheck size={14} />}
                   loading={busy === "sys-integrity"}
                   disabled={busy !== null}
@@ -930,6 +951,35 @@ export function EvolutionPage() {
                     技能 {stats.assets.by_type.skill} · Wiki {stats.assets.by_type.wiki} · 代码图 {stats.assets.by_type.codegraph}
                   </div>
                 </article>
+              </div>
+            )}
+
+            {data.scheduler && (
+              <div className="evo-probe" data-ok="true" style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "center" }}>
+                <strong>后台调度器：</strong>
+                {(
+                  [
+                    ["自动备份", data.scheduler.backup],
+                    ["自进化", data.scheduler.evolution],
+                    ["睡眠整理", data.scheduler.cognitive],
+                  ] as const
+                ).map(([label, item]) => (
+                  <span key={label} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <Tag size="small" variant="light" theme={item.enabled ? (item.last_ok === false ? "danger" : "success") : "default"}>
+                      {label} {item.enabled ? `每 ${item.every}` : "未启用"}
+                    </Tag>
+                    {item.next_run_at && <small className="ck-muted">下次 {formatTime(item.next_run_at)}</small>}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {compactReport && (
+              <div className="evo-probe" data-ok="true">
+                <strong>最近空间压缩：</strong>
+                {(compactReport.before_bytes / 1024).toFixed(1)} KB → {(compactReport.after_bytes / 1024).toFixed(1)} KB（回收{" "}
+                {(compactReport.reclaimed_bytes / 1024).toFixed(1)} KB · 清理孤儿向量 {compactReport.orphan_chunks_removed} 块 · 清理陈旧拒稿{" "}
+                {compactReport.rejected_versions_removed} 条）
               </div>
             )}
 

@@ -23,7 +23,7 @@ import {
   fitInstructions,
 } from "@cinlan/knowledge-mcp";
 import type { KnowledgeRpc, McpContext, McpFaceSession } from "@cinlan/knowledge-mcp";
-import { authenticate, originAllowed } from "./auth.js";
+import { authenticate, hasKeyScope, originAllowed } from "./auth.js";
 import { getHandler } from "./actions.js";
 import type { ActionContext } from "./actions.js";
 import type { HubConfig } from "./config.js";
@@ -225,6 +225,10 @@ export async function handleMcp(deps: McpRouteDeps, req: IncomingMessage, res: S
     reject(auth.status, auth.detail);
     return;
   }
+  if (!hasKeyScope(auth.principal.scopes, "mcp")) {
+    reject("FORBIDDEN", "key lacks required scope: mcp");
+    return;
+  }
   // 与 /api/v1 同一份额度：一次 POST 记一次，工具调用在进程内落到动作表时不再重复计
   const admitted = deps.limiter.hit(auth.principal.key_id);
   if (!admitted.ok) {
@@ -258,6 +262,7 @@ export async function handleMcp(deps: McpRouteDeps, req: IncomingMessage, res: S
     server_version: deps.server_version,
     data_dir: deps.config.dataDir,
     config: deps.config,
+    client_version: headerOf(req, "x-ck-version"),
   };
   const host = headerOf(req, "x-ck-host") ?? clientNameOf(parsed);
   let facts: AgentFacts | null;

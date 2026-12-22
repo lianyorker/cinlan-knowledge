@@ -128,7 +128,7 @@ test("system: stats counts the whole inventory, SA only", () => {
     const { db, sa, alice } = seed(dir);
     const stats = systemStats(db, sa);
     assert.match(stats.generated_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    assert.equal(stats.schema_version, 5);
+    assert.equal(stats.schema_version, 6);
     assert.ok(Number.isInteger(stats.db_bytes) && stats.db_bytes > 0);
     assert.deepEqual(stats.users, { total: 4, active: 3, disabled: 1 });
     assert.equal(stats.teams, 2);

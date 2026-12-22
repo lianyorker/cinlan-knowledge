@@ -4,6 +4,7 @@ import type {
   AssetStatus,
   AssetType,
   BackupInfo,
+  CompactReport,
   IntegrityIssue,
   IntegrityReport,
   MemoryLayer,
@@ -12,6 +13,7 @@ import type {
 } from "@cinlan/knowledge-sdk";
 import { contentHash } from "./asset.js";
 import { backupTo, currentVersion, type Db } from "./db.js";
+import { vecTableExists } from "./embedding.js";
 import { alreadyExists } from "./errors.js";
 import { nowIso, sha256Hex } from "./ids.js";
 import { requireSystemAdmin } from "./meta.js";
@@ -342,4 +344,66 @@ export function pruneBackups(dir: string, keep: number): string[] {
     }
   }
   return pruned;
+}
+
+/**
+ * 数据库空间压缩与孤儿清理（仅 SA）：
+ * 1. 清理孤立 embedding_chunk / embedding_vec（对应资产已删除、已归档或版本号落后于 current_version）；
+ * 2. 清理 30 天前已被驳回/撤回的 rejected 版本正文行（现行与已提交历史永久保留，checkIntegrity 保持全绿）；
+ * 3. 执行 SQLite VACUUM 回收物理页 + PRAGMA optimize 刷新统计信息（注意 VACUUM 不能在事务内执行）。
+ */
+export function compactDatabase(db: Db, actor: User, now = new Date()): CompactReport {
+  requireSystemAdmin(actor);
+  const measureBytes = (): number => {
+    const pages = (db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
+    const pageSize = (db.prepare("PRAGMA page_size").get() as { page_size: number }).page_size;
+    return pages * pageSize;
+  };
+  const beforeBytes = measureBytes();
+
+  // 1) 找出孤立向量分块
+  const orphanChunks = db
+    .prepare(
+      `SELECT ec.id
+         FROM embedding_chunk ec
+         LEFT JOIN asset a ON a.id = ec.asset_id
+        WHERE a.id IS NULL OR a.status = 'archived' OR ec.version != a.current_version`,
+    )
+    .all() as unknown as { id: number }[];
+
+  if (orphanChunks.length > 0) {
+    const hasVec = vecTableExists(db);
+    const delVec = hasVec ? db.prepare("DELETE FROM embedding_vec WHERE rowid = ?") : null;
+    const delChunk = db.prepare("DELETE FROM embedding_chunk WHERE id = ?");
+    for (const row of orphanChunks) {
+      delVec?.run(row.id);
+      delChunk.run(row.id);
+    }
+  }
+
+  // 2) 清理 30 天前的 rejected 版本（已被拒绝/撤回的提案，不参与现行版本或历史回滚）
+  const cutoff = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+  const rejRes = db
+    .prepare(
+      `DELETE FROM asset_version
+        WHERE state = 'rejected'
+          AND created_at < ?
+          AND NOT EXISTS (SELECT 1 FROM asset a WHERE a.id = asset_version.asset_id AND a.current_version = asset_version.version)`,
+    )
+    .run(cutoff) as { changes: number | bigint };
+  const rejectedRemoved = Number(rejRes.changes ?? 0);
+
+  // 3) 物理压缩与查询计划器统计优化
+  db.exec("VACUUM;");
+  db.exec("PRAGMA optimize;");
+
+  const afterBytes = measureBytes();
+  return {
+    before_bytes: beforeBytes,
+    after_bytes: afterBytes,
+    reclaimed_bytes: Math.max(0, beforeBytes - afterBytes),
+    orphan_chunks_removed: orphanChunks.length,
+    rejected_versions_removed: rejectedRemoved,
+    completed_at: nowIso(),
+  };
 }

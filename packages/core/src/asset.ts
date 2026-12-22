@@ -27,7 +27,7 @@ import { newId, nowIso, sha256Hex, stableStringify } from "./ids.js";
 import { getUserById, requireTeamRole, resolveTeam, resolveUserRef } from "./meta.js";
 import { makePage, readPage } from "./paging.js";
 import { withTx } from "./tx.js";
-import { optBool, optOneOf, optString, optTags, reqString, Validator } from "./validate.js";
+import { optBool, optInt, optOneOf, optString, optTags, reqString, Validator } from "./validate.js";
 
 // ---------------------------------------------------------------------------
 // 校验
@@ -1111,4 +1111,251 @@ export function checkAcl(db: Db, principal: Principal, asset_id: string, agent_i
 /** 过期即不可注入：运行期把过期资产按 deprecated 处理（data-model §4）。 */
 export function isExpired(asset: Asset, now = nowIso()): boolean {
   return asset.expires_at !== null && asset.expires_at <= now;
+}
+
+// ---------------------------------------------------------------------------
+// 资产合并与 Markdown 导出（Wave 3 治理闭环）
+// ---------------------------------------------------------------------------
+
+/**
+ * 合并两条同团队资产（source → target）：
+ * - 需同时具备两条资产的 manage 权限；禁止同条自合并或合并已归档资产；
+ * - 原子事务内：可选把源正文追加到目标新版本并合并标签、累加引用数、迁移图谱关联边、
+ *   建立 `target --supersedes--> source` 边、并把源资产归档（保留完整历史不硬删）。
+ */
+export function mergeAssets(
+  db: Db,
+  principal: Principal,
+  body: Record<string, unknown>,
+): { target: Asset; source: Asset; links_migrated: number; version: number } {
+  const v = new Validator();
+  const sourceId = reqString(v, body, "source_asset_id", 64);
+  const targetId = reqString(v, body, "target_asset_id", 64);
+  const appendContent = optBool(v, body, "append_content") ?? true;
+  const note = optString(v, body, "note", 300) ?? "";
+  v.done();
+
+  if (sourceId === targetId) {
+    throw invalid("cannot merge an asset into itself", ["target_asset_id must differ from source_asset_id"]);
+  }
+
+  const source = getAsset(db, principal, sourceId);
+  const target = getAsset(db, principal, targetId);
+  requireManage(db, principal, source);
+  requireManage(db, principal, target);
+
+  if (source.team_id !== target.team_id) {
+    throw invalid("assets must belong to the same team");
+  }
+  if (source.status === "archived" || target.status === "archived") {
+    throw invalid("cannot merge archived assets");
+  }
+
+  const srcVer = readVersionRow(db, source.id, source.current_version);
+  const tgtVer = readVersionRow(db, target.id, target.current_version);
+  if (!srcVer || !tgtVer) throw notFound("asset version not found");
+
+  return withTx(db, () => {
+    const mergedTags = [...new Set([...target.tags, ...source.tags])].sort().slice(0, 10);
+    let nextVersion = target.current_version;
+
+    if (appendContent || mergedTags.join(",") !== target.tags.join(",")) {
+      const nextContent = appendContent
+        ? `${tgtVer.content.trimEnd()}\n\n---\n\n### 合并自《${source.title}》 (${source.id})\n\n${srcVer.content.trim()}`
+        : tgtVer.content;
+      const curFiles = db
+        .prepare("SELECT path, bytes, sha256, data FROM asset_file WHERE asset_id = ? AND version = ? ORDER BY path")
+        .all(target.id, target.current_version) as unknown as { path: string; bytes: number; sha256: string; data: Uint8Array }[];
+      const filesInput = curFiles.map((f) => ({ path: f.path, bytes: f.bytes, sha256: f.sha256, data: Buffer.from(f.data) }));
+      const changeNote = note || `merge from ${source.id} (${source.title.slice(0, 40)})`;
+      const appended = appendVersion(
+        db,
+        target,
+        "committed",
+        target.current_version,
+        principal.user.id,
+        {
+          title: tgtVer.title,
+          summary: tgtVer.summary,
+          content: nextContent,
+          tags: mergedTags,
+          layer: target.layer,
+          expires_at: target.expires_at,
+          files: filesInput,
+        },
+        changeNote,
+      );
+      commitVersion(db, target, appended.version.version, {
+        title: tgtVer.title,
+        summary: tgtVer.summary,
+        tags: mergedTags,
+        layer: target.layer,
+        expires_at: target.expires_at,
+      });
+      nextVersion = appended.version.version;
+    }
+
+    // 累加使用次数
+    if (source.usage_count > 0) {
+      db.prepare("UPDATE asset SET usage_count = usage_count + ? WHERE id = ?").run(source.usage_count, target.id);
+    }
+
+    // 迁移指向或来自 source 的图谱边到 target（跳过自环与重复边）
+    const linkRows = db
+      .prepare("SELECT id, from_asset_id, to_asset_id, relation, weight, source, note, created_by, created_at FROM asset_link WHERE from_asset_id = ? OR to_asset_id = ?")
+      .all(source.id, source.id) as unknown as {
+      id: string;
+      from_asset_id: string;
+      to_asset_id: string;
+      relation: string;
+      weight: number;
+      source: string;
+      note: string;
+      created_by: string;
+      created_at: string;
+    }[];
+    let migrated = 0;
+    const insLink = db.prepare(
+      `INSERT OR IGNORE INTO asset_link (id, team_id, from_asset_id, to_asset_id, relation, weight, source, note, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const l of linkRows) {
+      const nf = l.from_asset_id === source.id ? target.id : l.from_asset_id;
+      const nt = l.to_asset_id === source.id ? target.id : l.to_asset_id;
+      if (nf === nt) continue;
+      const res = insLink.run(newId("lnk"), target.team_id, nf, nt, l.relation, l.weight, l.source, l.note, l.created_by, l.created_at) as { changes: number | bigint };
+      if (Number(res.changes) > 0) migrated++;
+    }
+
+    // 建立 target --supersedes--> source 边保留溯源链
+    insLink.run(
+      newId("lnk"),
+      target.team_id,
+      target.id,
+      source.id,
+      "supersedes",
+      1.0,
+      "manual",
+      note || `merged into ${target.id}`,
+      principal.user.id,
+      nowIso(),
+    );
+
+    // 归档源资产
+    applyStatus(db, source, "archived");
+
+    return {
+      target: reloadAsset(db, target.id),
+      source: reloadAsset(db, source.id),
+      links_migrated: migrated,
+      version: nextVersion,
+    };
+  });
+}
+
+function safeSlugName(title: string, id: string): string {
+  const clean = title
+    .trim()
+    .replace(/[\\/:*?"<>|\r\n]+/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48);
+  return `${clean || "asset"}-${id.slice(-8)}.md`;
+}
+
+/**
+ * 结构化 Markdown + YAML Frontmatter 导出（只导出调用者可读资产，绝不泄露他人私有记忆）。
+ */
+export function exportAssetsMarkdown(
+  db: Db,
+  principal: Principal,
+  body: Record<string, unknown>,
+): { team: string; exported_at: string; count: number; items: { asset_id: string; filename: string; markdown: string }[] } {
+  const v = new Validator();
+  const topic = optString(v, body, "topic", 32);
+  const status = optOneOf(v, body, "status", STATUSES);
+  const includeArchived = optBool(v, body, "include_archived") ?? false;
+  const limit = optInt(v, body, "limit", 1, 500) ?? 200;
+  v.done();
+
+  const team = resolveTeam(db, body);
+  const where = [ACCESSIBLE_SQL, "a.team_id = :team"];
+  const params: Record<string, string | number | null> = { ...accessibleParams(principal), team: team.id, lim: limit };
+
+  if (status !== undefined) {
+    where.push("a.status = :status");
+    params["status"] = status;
+  } else if (!includeArchived) {
+    where.push("a.status != 'archived'");
+  }
+  if (topic !== undefined) {
+    where.push(`COALESCE(json_extract(a.tags, '$[0]'), '') = :topic`);
+    params["topic"] = topic;
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT a.id, a.type, a.title, a.summary, a.layer, a.tags, a.visibility, a.status,
+              a.current_version, a.updated_at, a.created_at, v.content
+         FROM asset a
+         JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
+        WHERE ${where.join(" AND ")}
+        ORDER BY a.updated_at DESC, a.id ASC
+        LIMIT CAST(:lim AS INTEGER)`,
+    )
+    .all(params) as unknown as {
+    id: string;
+    type: string;
+    title: string;
+    summary: string;
+    layer: string | null;
+    tags: string;
+    visibility: string;
+    status: string;
+    current_version: number;
+    updated_at: string;
+    created_at: string;
+    content: string;
+  }[];
+
+  const items = rows.map((r) => {
+    let tags: string[] = [];
+    try {
+      tags = JSON.parse(r.tags) as string[];
+    } catch {
+      tags = [];
+    }
+    const fm = [
+      "---",
+      `id: ${r.id}`,
+      `type: ${r.type}`,
+      `title: ${JSON.stringify(r.title)}`,
+      ...(r.summary ? [`summary: ${JSON.stringify(r.summary)}`] : []),
+      ...(r.layer ? [`layer: ${r.layer}`] : []),
+      `visibility: ${r.visibility}`,
+      `status: ${r.status}`,
+      `version: ${r.current_version}`,
+      `tags: [${tags.map((t) => JSON.stringify(t)).join(", ")}]`,
+      `updated_at: ${r.updated_at}`,
+      "---",
+      "",
+      `# ${r.title}`,
+      "",
+      r.content,
+      "",
+    ].join("\n");
+    return {
+      asset_id: r.id,
+      filename: safeSlugName(r.title, r.id),
+      markdown: fm,
+    };
+  });
+
+  return {
+    team: team.name,
+    exported_at: nowIso(),
+    count: items.length,
+    items,
+  };
 }

@@ -2,7 +2,9 @@ import type {
   Agent,
   Asset,
   AssetType,
+  KeyScope,
   Review,
+  SchedulerEntry,
   SkillFile,
   User,
   Verification,
@@ -48,6 +50,10 @@ export interface ActionContext {
   config?: HubConfig;
   /** 热更新运行时配置后的调度器重载回调 */
   onConfigChanged?: () => void;
+  /** 后台定时调度器实时遥测读取回调 */
+  getSchedulerStatus?: () => { backup: SchedulerEntry; evolution: SchedulerEntry; cognitive: SchedulerEntry };
+  /** 可选客户端版本头（x-ck-version），用于 Agent 版本遥测 */
+  client_version?: string;
 }
 
 export type ActionHandler = (ctx: ActionContext, body: Record<string, unknown>) => unknown | Promise<unknown>;
@@ -241,18 +247,29 @@ write("user/disable", (ctx, body) => {
 
 write("user-key/create", (ctx, body) => {
   const target = selfOrResolved(ctx, body);
+  const scopes = body["scopes"] !== undefined ? core.normalizeKeyScopes(body["scopes"]) : null;
   const issued = core.createUserKeyFor(
     ctx.db,
     ctx.user,
     target,
     reqString(body, "name"),
     core.optIso(new core.Validator(), body, "expires_at") ?? null,
+    scopes,
   );
   return {
-    data: { key: { id: issued.id, name: issued.name, prefix: issued.prefix, key: issued.key, expires_at: issued.expires_at } },
+    data: {
+      key: {
+        id: issued.id,
+        name: issued.name,
+        prefix: issued.prefix,
+        key: issued.key,
+        expires_at: issued.expires_at,
+        ...(issued.scopes !== null ? { scopes: issued.scopes } : {}),
+      },
+    },
     target: { type: "user-key", id: issued.id },
     // 明文 key 不进审计
-    detail: { user_id: target.id, key_name: issued.name, prefix: issued.prefix },
+    detail: { user_id: target.id, key_name: issued.name, prefix: issued.prefix, scopes: issued.scopes },
   };
 });
 
@@ -265,6 +282,29 @@ write("user-key/revoke", (ctx, body) => {
   const key_id = reqString(body, "key_id");
   core.revokeUserKey(ctx.db, ctx.user, target, key_id);
   return { data: { revoked: true as const }, target: { type: "user-key", id: key_id }, detail: { user_id: target.id } };
+});
+
+write("user-key/rotate", (ctx, body) => {
+  rejectUnknownKeys(body, ["key_id", "user_id", "user", "grace_hours"]);
+  const target = selfOrResolved(ctx, body);
+  const key_id = reqString(body, "key_id");
+  const graceHours = optNumber(body, "grace_hours") ?? 24;
+  const out = core.rotateUserKey(ctx.db, ctx.user, target, key_id, graceHours);
+  return {
+    data: {
+      key: {
+        id: out.key.id,
+        name: out.key.name,
+        prefix: out.key.prefix,
+        key: out.key.key,
+        expires_at: out.key.expires_at,
+        ...(out.key.scopes !== null ? { scopes: out.key.scopes } : {}),
+      },
+      old_key_expires_at: out.old_key_expires_at,
+    },
+    target: { type: "user-key", id: out.key.id },
+    detail: { user_id: target.id, rotated_from: key_id, prefix: out.key.prefix, old_key_expires_at: out.old_key_expires_at },
+  };
 });
 
 write("team/create", (ctx, body) => {
@@ -717,6 +757,25 @@ write("asset/purge", (ctx, body) => {
   };
 });
 
+write("asset/merge", (ctx, body) => {
+  rejectUnknownKeys(body, ["source_asset_id", "target_asset_id", "append_content", "note"]);
+  const out = core.mergeAssets(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "asset", id: out.target.id },
+    detail: { source_asset_id: out.source.id, version: out.version, links_migrated: out.links_migrated },
+    afterCommit: () => {
+      schedulePostWriteEmbed(ctx.db, ctx.config, out.target.id);
+      refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: out.target.team_id });
+    },
+  };
+});
+
+register("asset/export", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "topic", "status", "include_archived", "limit"]);
+  return core.exportAssetsMarkdown(ctx.db, ctx.principal, body);
+});
+
 // P2：`ck import` 逐个 skill 调一次；unchanged / conflict 也留审计（import_path 是本机路径，不进 detail）
 write("asset/import", (ctx, body) => {
   const team = core.resolveTeam(ctx.db, body);
@@ -819,7 +878,21 @@ write("loadout/unbind", (ctx, body) => {
   };
 });
 
-register("loadout/resolve", (ctx, body) => core.resolveLoadout(ctx.db, ctx.principal, body));
+register("loadout/resolve", (ctx, body) => {
+  const res = core.resolveLoadout(ctx.db, ctx.principal, body);
+  const aid = typeof body["agent_id"] === "string" ? body["agent_id"] : null;
+  if (aid) {
+    try {
+      core.touchAgentTelemetry(ctx.db, aid, {
+        client_version: ctx.client_version,
+        last_digest: res.digest,
+      });
+    } catch {
+      // 遥测回写失败不影响配装解析
+    }
+  }
+  return res;
+});
 register("loadout/preview", (ctx, body) => core.previewLoadout(ctx.db, ctx.principal, body));
 
 // 模板下发是显式动作，留审计（architecture.md §4、D-06）
@@ -897,6 +970,8 @@ register("review/get", (ctx, body) => {
       det.proposed === null
         ? null
         : { version: det.proposed.version, title: det.proposed.title, content: det.proposed.content },
+    ...(det.is_stale ? { is_stale: true } : {}),
+    ...(det.warnings ? { warnings: det.warnings } : {}),
   };
 });
 
@@ -913,6 +988,36 @@ write("review/decide", (ctx, body) => {
               schedulePostWriteEmbed(ctx.db, ctx.config, review.asset_id);
             }
             refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: review.team_id });
+          }
+        : undefined,
+  };
+});
+
+write("review/batch-decide", (ctx, body) => {
+  rejectUnknownKeys(body, ["review_ids", "decision", "reason"]);
+  const out = core.batchDecideReviews(ctx.db, ctx.principal, body);
+  const approved = out.decided.filter((r) => r.status === "approved");
+  const teamIds = [...new Set(approved.map((r) => r.team_id))];
+  return {
+    data: out,
+    target: { type: "review", id: out.decided[0]?.id ?? "batch" },
+    detail: {
+      decision: body["decision"] ?? null,
+      decided: out.decided.length,
+      failed: out.failed.length,
+      review_ids: out.decided.map((r) => r.id),
+    },
+    afterCommit:
+      approved.length > 0
+        ? () => {
+            for (const r of approved) {
+              if (r.kind === "update" || r.kind === "share") {
+                schedulePostWriteEmbed(ctx.db, ctx.config, r.asset_id);
+              }
+            }
+            for (const tid of teamIds) {
+              refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: tid });
+            }
           }
         : undefined,
   };
@@ -1008,7 +1113,9 @@ register("cognitive/status", (ctx, body) => {
   if (!ctx.config) throw core.invalid("hub config unavailable");
   const hasTeam = body["team"] !== undefined || body["team_id"] !== undefined;
   const teamId = hasTeam ? core.resolveTeam(ctx.db, body).id : undefined;
-  return buildCognitiveStatus(ctx.db, ctx.config, teamId);
+  const status = buildCognitiveStatus(ctx.db, ctx.config, teamId);
+  const scheduler = ctx.getSchedulerStatus?.();
+  return scheduler ? { ...status, scheduler } : status;
 });
 
 // SA 控制面：热更新运行时配置（持久化到 <dataDir>/cognitive.runtime.json，密钥 0600 落盘）
@@ -1130,6 +1237,27 @@ register("system/backup", (ctx) => {
     detail: { name: backup.file, size: backup.bytes, ...(pruned.length > 0 ? { pruned: pruned.length } : {}) },
   });
   return { backup };
+});
+
+// VACUUM 不能在事务内执行，因此独立注册并单独记审计。
+register("system/compact", (ctx) => {
+  const report = core.compactDatabase(ctx.db, ctx.user);
+  core.writeAudit(ctx.db, {
+    action: "system/compact",
+    request_id: ctx.request_id,
+    actor_user_id: ctx.user.id,
+    actor_agent_id: ctx.principal.agent?.id ?? null,
+    target_type: "system",
+    target_id: "database",
+    detail: {
+      size_before: report.before_bytes,
+      size_after: report.after_bytes,
+      reclaimed: report.reclaimed_bytes,
+      orphan_chunks: report.orphan_chunks_removed,
+      rejected_versions: report.rejected_versions_removed,
+    },
+  });
+  return report;
 });
 
 // ---------------------------------------------------------------------------

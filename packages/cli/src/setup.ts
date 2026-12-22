@@ -155,6 +155,20 @@ export function hookEntry(options: SetupOptions): Record<string, unknown> {
   return { matcher: hook.matcher, hooks: [handler] };
 }
 
+/** 会话结束自动提炼草稿的 SessionEnd hook 命令。 */
+export function endHookCommand(options: SetupOptions): string {
+  return `node "${options.ckEntry}" hook session-end --host ${options.host.name} --agent ${options.agent.team}/${options.agent.name}`;
+}
+
+export function endHookEntry(options: SetupOptions): Record<string, unknown> {
+  const eh = options.host.end_hook;
+  if (!eh) throw new Error(`host ${options.host.name} has no SessionEnd hook`);
+  return {
+    matcher: eh.matcher ?? "",
+    hooks: [{ type: "command", command: endHookCommand(options) }],
+  };
+}
+
 function yamlQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
@@ -504,19 +518,67 @@ function planJsonMcp(options: SetupOptions, file: string): FileChange {
   };
 }
 
+function mergeEndHookJson(
+  options: SetupOptions,
+  doc: Record<string, unknown>,
+  endHook: NonNullable<HostConfig["end_hook"]>,
+): JsonMerge {
+  const want = endHookEntry(options);
+  const current = getPath(doc, endHook.key);
+  const wantMatcher = endHook.matcher ?? "";
+  if (current !== undefined) {
+    if (!Array.isArray(current)) {
+      return { status: "conflict", detail: `${endHook.key} exists but is not a list` };
+    }
+    const sameMatcher = current.filter((e) => isPlainObject(e) && (e["matcher"] ?? "") === wantMatcher);
+    if (sameMatcher.length > 0) {
+      for (const group of sameMatcher) {
+        const handlers = group["hooks"];
+        if (!Array.isArray(handlers)) continue;
+        for (let i = 0; i < handlers.length; i++) {
+          const handler = handlers[i];
+          if (isPlainObject(handler) && typeof handler["command"] === "string" && handler["command"].includes("hook session-end")) {
+            const wanted = (want as { hooks: unknown[] }).hooks[0];
+            if (deepEqual(handler, wanted)) return { status: "unchanged" };
+            handlers[i] = wanted;
+            return { status: "changed" };
+          }
+        }
+      }
+      const group = sameMatcher[0] as Record<string, unknown>;
+      if (!Array.isArray(group["hooks"])) group["hooks"] = [];
+      (group["hooks"] as unknown[]).push((want as { hooks: unknown[] }).hooks[0]);
+      return { status: "changed" };
+    }
+    current.push(want);
+    return { status: "changed" };
+  }
+  setPath(doc, endHook.key, [want]);
+  return { status: "changed" };
+}
+
 function planJsonHook(options: SetupOptions, file: string, hook: NonNullable<HostConfig["hook"]>): FileChange {
   const { doc, raw, conflict } = readJsonDoc(file);
   if (doc === null) return { file, format: "json", status: "conflict", before: raw, after: null, detail: conflict };
   const merge = mergeHookJson(options, doc, hook);
   if (merge.status === "conflict") return { file, format: "json", status: "conflict", before: raw, after: null, detail: merge.detail };
-  if (merge.status === "unchanged") return { file, format: "json", status: "unchanged", before: raw, after: raw };
+  let changed = merge.status === "changed";
+  const previews = [`${hook.key}: [ …, ${JSON.stringify(hookEntry(options))} ]`];
+  const endHook = options.host.end_hook;
+  if (endHook && endHook.format === "json" && expandHome(endHook.file, options.home ?? homedir(), options.env ?? process.env) === file) {
+    const endMerge = mergeEndHookJson(options, doc, endHook);
+    if (endMerge.status === "conflict") return { file, format: "json", status: "conflict", before: raw, after: null, detail: endMerge.detail };
+    if (endMerge.status === "changed") changed = true;
+    previews.push(`${endHook.key}: [ …, ${JSON.stringify(endHookEntry(options))} ]`);
+  }
+  if (!changed) return { file, format: "json", status: "unchanged", before: raw, after: raw };
   return {
     file,
     format: "json",
     status: raw === null ? "create" : "update",
     before: raw,
     after: `${JSON.stringify(doc, null, 2)}\n`,
-    preview: `${hook.key}: [ …, ${JSON.stringify(hookEntry(options))} ]`,
+    preview: previews.join("\n"),
   };
 }
 

@@ -1,8 +1,59 @@
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { Db } from "@cinlan/knowledge-core";
 import { verifyUserKey, type VerifiedPrincipal } from "@cinlan/knowledge-core";
-import type { ErrorCode } from "@cinlan/knowledge-sdk";
+import type { ErrorCode, KeyScope } from "@cinlan/knowledge-sdk";
 import type { HubConfig } from "./config.js";
+
+/** 只读动作白名单：仅需要 read 作用域（write/admin 亦隐含 read）。 */
+const READ_ACTIONS = new Set([
+  "auth/verify",
+  "user/get",
+  "user/list",
+  "user-key/list",
+  "team/get",
+  "team/list",
+  "team-member/list",
+  "agent/get",
+  "agent/list",
+  "agent/get-default-template",
+  "asset/get",
+  "asset/list",
+  "asset/search",
+  "asset/history",
+  "asset/ask",
+  "asset/export",
+  "acl/list",
+  "acl/check",
+  "loadout/get",
+  "loadout/resolve",
+  "loadout/preview",
+  "review/list",
+  "review/get",
+  "usage/summary",
+  "audit/list",
+  "embedding/pending",
+  "inbox/compare",
+  "link/list",
+]);
+
+/** 管理面动作：需要 admin 作用域（旧版 scopes=null 全权限 key 自动放行）。 */
+const ADMIN_ACTION_PREFIXES = ["user/", "user-key/", "system/", "evolution/", "cognitive/"];
+const ADMIN_EXACT = new Set(["team/create", "team/delete"]);
+
+export function requiredScopeForAction(action: string): KeyScope {
+  if (READ_ACTIONS.has(action)) return "read";
+  if (ADMIN_EXACT.has(action) || ADMIN_ACTION_PREFIXES.some((p) => action.startsWith(p))) return "admin";
+  return "write";
+}
+
+/** 判断 key 作用域是否满足所需权限；null/undefined 表示全权限兼容旧 key；admin 包含全部；write 包含 read。 */
+export function hasKeyScope(scopes: KeyScope[] | null | undefined, needed: KeyScope): boolean {
+  if (scopes === null || scopes === undefined) return true;
+  if (scopes.includes("admin")) return true;
+  if (scopes.includes(needed)) return true;
+  if (needed === "read" && (scopes.includes("write") || scopes.includes("mcp"))) return true;
+  return false;
+}
 
 export interface Denied {
   ok: false;

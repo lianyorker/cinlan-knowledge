@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Input, Select, Table, Tag, MessagePlugin, Popconfirm, Tabs } from "tdesign-react";
-import type { AclEntry, AclPermission, AclSubjectType, Asset, User, UserKeyInfo } from "@cinlan/knowledge-sdk";
+import type { AclEntry, AclPermission, AclSubjectType, Asset, KeyScope, User, UserKeyInfo } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import {
   EmptyState,
@@ -46,11 +46,26 @@ export function AccessPage() {
 
 /* ---------- 我的 key ---------- */
 
+const SCOPE_PRESETS: { label: string; value: string; scopes: KeyScope[] | null }[] = [
+  { label: "全部权限（默认）", value: "all", scopes: null },
+  { label: "仅 MCP + 读写", value: "rw_mcp", scopes: ["read", "write", "mcp"] },
+  { label: "仅 MCP + 只读", value: "ro_mcp", scopes: ["read", "mcp"] },
+  { label: "仅只读（检索/导出）", value: "ro", scopes: ["read"] },
+];
+
+const SCOPE_LABELS: Record<KeyScope, string> = {
+  read: "只读",
+  write: "写入",
+  mcp: "MCP",
+  admin: "管理",
+};
+
 function MyKeys() {
   const app = useApp();
   const me = app.verification!.user;
   const [version, setVersion] = useState(0);
   const [name, setName] = useState("");
+  const [scopePreset, setScopePreset] = useState<string>("all");
   const [revealed, setRevealed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -63,14 +78,32 @@ function MyKeys() {
     setBusy(true);
     setError(null);
     try {
-      const res = await app.call("user-key/create", { user_id: me.id, name: name.trim() });
+      const picked = SCOPE_PRESETS.find((p) => p.value === scopePreset)?.scopes ?? null;
+      const res = await app.call("user-key/create", {
+        user_id: me.id,
+        name: name.trim(),
+        ...(picked ? { scopes: picked } : {}),
+      });
       setRevealed(res.key.key);
       setName("");
+      setScopePreset("all");
       setVersion((v) => v + 1);
     } catch (cause) {
       setError(toApiError(cause));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const rotate = async (key: UserKeyInfo) => {
+    setError(null);
+    try {
+      const res = await app.call("user-key/rotate", { key_id: key.id, user_id: me.id, grace_hours: 24 });
+      setRevealed(res.key.key);
+      MessagePlugin.success(`已签发新 key，旧 key ${key.prefix}… 将在 24 小时后自动失效`);
+      setVersion((v) => v + 1);
+    } catch (cause) {
+      setError(toApiError(cause));
     }
   };
 
@@ -89,12 +122,19 @@ function MyKeys() {
     <div className="ck-panel">
       {error ? <ErrorBlock error={error} /> : null}
       <div className="ck-row-actions">
-        <Input value={name} onChange={(value) => setName(value)} placeholder="key 名称，如 laptop" style={{ width: 240 }} />
+        <Input value={name} onChange={(value) => setName(value)} placeholder="key 名称，如 laptop" style={{ width: 220 }} />
+        <Select
+          aria-label="权限范围"
+          value={scopePreset}
+          options={SCOPE_PRESETS.map((p) => ({ label: p.label, value: p.value }))}
+          onChange={(v) => setScopePreset(String(v))}
+          style={{ width: 190 }}
+        />
         <Button theme="primary" loading={busy} disabled={name.trim() === ""} onClick={() => void create()}>
           新建 key
         </Button>
       </div>
-      <p className="ck-muted">同一用户可持有多把 key（换机时先建新的再吊销旧的）。明文只在创建响应里出现一次。</p>
+      <p className="ck-muted">同一用户可持有多把 key，可按用途收窄权限范围，或点击「轮换」无缝签发新 key（旧 key 保留 24 小时过渡期）。明文仅显示一次。</p>
 
       {state.loading ? <LoadingState /> : null}
       {state.error ? <ErrorBlock error={state.error} onRetry={state.reload} /> : null}
@@ -107,28 +147,52 @@ function MyKeys() {
           data={keys}
           columns={[
             { colKey: "name", title: "名称" },
-            { colKey: "prefix", title: "前缀", width: 140, cell: ({ row }) => <code>{row.prefix}…</code> },
-            { colKey: "created_at", title: "创建", width: 150, cell: ({ row }) => formatTime(row.created_at) },
-            { colKey: "last_used_at", title: "最近使用", width: 150, cell: ({ row }) => formatTime(row.last_used_at) },
-            { colKey: "expires_at", title: "过期", width: 150, cell: ({ row }) => (row.expires_at ? formatTime(row.expires_at) : <span className="ck-muted">不过期</span>) },
+            { colKey: "prefix", title: "前缀", width: 120, cell: ({ row }) => <code>{row.prefix}…</code> },
+            {
+              colKey: "scopes",
+              title: "权限范围",
+              width: 150,
+              cell: ({ row }) =>
+                row.scopes && row.scopes.length > 0 ? (
+                  <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 4 }}>
+                    {row.scopes.map((s) => (
+                      <Tag key={s} size="small" variant="outline">
+                        {SCOPE_LABELS[s] ?? s}
+                      </Tag>
+                    ))}
+                  </span>
+                ) : (
+                  <Tag size="small" variant="light">全部</Tag>
+                ),
+            },
+            { colKey: "created_at", title: "创建", width: 145, cell: ({ row }) => formatTime(row.created_at) },
+            { colKey: "last_used_at", title: "最近使用", width: 145, cell: ({ row }) => formatTime(row.last_used_at) },
+            { colKey: "expires_at", title: "过期", width: 145, cell: ({ row }) => (row.expires_at ? formatTime(row.expires_at) : <span className="ck-muted">不过期</span>) },
             {
               colKey: "state",
               title: "状态",
-              width: 90,
+              width: 84,
               cell: ({ row }) =>
                 row.revoked_at ? <Tag variant="light" theme="default">已吊销</Tag> : <Tag variant="light" theme="success">有效</Tag>,
             },
             {
               colKey: "ops",
               title: "",
-              width: 80,
+              width: 130,
               cell: ({ row }) =>
                 row.revoked_at ? null : (
-                  <Popconfirm content={`吊销 ${row.name}？使用它的宿主会立即失效。`} onConfirm={() => void revoke(row)}>
-                    <Button variant="text" size="small" theme="danger">
-                      吊销
-                    </Button>
-                  </Popconfirm>
+                  <span style={{ display: "inline-flex", gap: 4 }}>
+                    <Popconfirm content={`轮换 ${row.name}？将立即签发继承同权限的新 key，旧 key 保留 24 小时后自动失效。`} onConfirm={() => void rotate(row)}>
+                      <Button variant="text" size="small">
+                        轮换
+                      </Button>
+                    </Popconfirm>
+                    <Popconfirm content={`吊销 ${row.name}？使用它的宿主会立即失效。`} onConfirm={() => void revoke(row)}>
+                      <Button variant="text" size="small" theme="danger">
+                        吊销
+                      </Button>
+                    </Popconfirm>
+                  </span>
                 ),
             },
           ]}

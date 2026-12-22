@@ -70,6 +70,43 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
   );
 
   const rows = state.data?.items ?? [];
+  const teamObj = app.teams.find((t) => t.name === app.currentTeam);
+  const selectableIds = rows
+    .filter((r) => r.status === "pending" && mayDecide(app.verification!, r.team_id, r.requester_user_id, teamObj?.allow_self_approve))
+    .map((r) => r.id);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchReason, setBatchReason] = useState("");
+  const activePicked = pickedIds.filter((id) => selectableIds.includes(id));
+
+  const togglePick = (id: string, checked: boolean) => {
+    setPickedIds((prev) => (checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id)));
+  };
+
+  const runBatch = async (decision: "approve" | "reject") => {
+    if (activePicked.length === 0) return;
+    if (decision === "reject" && batchReason.trim() === "") {
+      MessagePlugin.warning("批量驳回请填写统一退回理由");
+      return;
+    }
+    setBatchBusy(true);
+    try {
+      const res = await app.call("review/batch-decide", {
+        review_ids: activePicked,
+        decision,
+        ...(batchReason.trim() ? { reason: batchReason.trim() } : {}),
+      });
+      const failNote = res.failed.length > 0 ? `，失败 ${res.failed.length} 条` : "";
+      MessagePlugin.success(`批量处理完成：${decision === "approve" ? "通过" : "驳回"} ${res.decided.length} 条${failNote}`);
+      setPickedIds([]);
+      setBatchReason("");
+      state.reload();
+    } catch (cause) {
+      MessagePlugin.error(toApiError(cause).detail || toApiError(cause).code);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
 
   return (
     <>
@@ -118,30 +155,80 @@ export function ReviewsPage({ inbox }: { inbox?: "mine" | "team" } = {}) {
       ) : null}
 
       {!state.loading && !state.error && rows.length > 0 ? (
-        <Table
-          rowKey="id"
-          data={rows}
-          hover
-          columns={[
-            { colKey: "asset_title", title: "申请内容", cell: ({ row }) => (
-              <RecordEntry icon={<span className="ck-record-icon"><TaskCheckedIcon /></span>} title={row.asset_title || row.asset_id}
-                onOpen={() => open(row.id)} meta={row.reason ? `${row.status === "rejected" ? "退回理由" : "裁决说明"}：${row.reason}` : row.note} />
-            ) },
-            { colKey: "kind", title: "申请类型", width: "12%", cell: ({ row }) => <ReviewKindTag kind={row.kind} /> },
-            { colKey: "requester", title: "发起人", width: "15%", cell: ({ row }) => <>
-              <span className="ck-mobile-label ck-muted">发起人：</span>{people.name(row.requester_user_id)}
-            </> },
-            {
-              colKey: "status",
-              title: "审批状态",
-              width: "14%",
-              cell: ({ row }) => <ReviewStatusTag status={row.status} />,
-            },
-            { colKey: "created_at", title: "申请时间", width: "19%", cell: ({ row }) => <span className="ck-time">{formatTime(row.created_at)}</span> },
-            { colKey: "detail", title: "", width: 44, cell: () => <ChevronRightIcon className="ck-row-arrow" /> },
-          ]}
-          onRowClick={({ row }) => open(row.id)}
-        />
+        <>
+          {!mine && selectableIds.length > 1 && (
+            <div className="ck-row-actions" style={{ marginBottom: 10, padding: "8px 12px", borderRadius: 8, background: "var(--ck-soft)" }}>
+              <label className="ck-check" style={{ fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={activePicked.length > 0 && activePicked.length === selectableIds.length}
+                  onChange={(e) => setPickedIds(e.target.checked ? selectableIds : [])}
+                />
+                <span>全选待审（已选 {activePicked.length}/{selectableIds.length}）</span>
+              </label>
+              {activePicked.length > 0 && (
+                <>
+                  <input
+                    aria-label="批量审批理由"
+                    value={batchReason}
+                    onChange={(e) => setBatchReason(e.target.value)}
+                    placeholder="批量意见（驳回必填）"
+                    style={{ height: 30, padding: "0 10px", border: "1px solid var(--ck-line)", borderRadius: 6, background: "var(--ck-card)", color: "var(--ck-ink)", minWidth: 180 }}
+                  />
+                  <Button size="small" theme="primary" loading={batchBusy} onClick={() => void runBatch("approve")}>
+                    批量通过 ({activePicked.length})
+                  </Button>
+                  <Button size="small" variant="outline" theme="danger" loading={batchBusy} onClick={() => void runBatch("reject")}>
+                    批量驳回
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+          <Table
+            rowKey="id"
+            data={rows}
+            hover
+            columns={[
+              ...(!mine && selectableIds.length > 0
+                ? [
+                    {
+                      colKey: "select",
+                      title: "",
+                      width: 38,
+                      cell: ({ row }: { row: (typeof rows)[number] }) =>
+                        selectableIds.includes(row.id) ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`选择 ${row.asset_title || row.asset_id}`}
+                            checked={activePicked.includes(row.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => togglePick(row.id, e.target.checked)}
+                          />
+                        ) : null,
+                    },
+                  ]
+                : []),
+              { colKey: "asset_title", title: "申请内容", cell: ({ row }) => (
+                <RecordEntry icon={<span className="ck-record-icon"><TaskCheckedIcon /></span>} title={row.asset_title || row.asset_id}
+                  onOpen={() => open(row.id)} meta={row.reason ? `${row.status === "rejected" ? "退回理由" : "裁决说明"}：${row.reason}` : row.note} />
+              ) },
+              { colKey: "kind", title: "申请类型", width: "12%", cell: ({ row }) => <ReviewKindTag kind={row.kind} /> },
+              { colKey: "requester", title: "发起人", width: "15%", cell: ({ row }) => <>
+                <span className="ck-mobile-label ck-muted">发起人：</span>{people.name(row.requester_user_id)}
+              </> },
+              {
+                colKey: "status",
+                title: "审批状态",
+                width: "14%",
+                cell: ({ row }) => <ReviewStatusTag status={row.status} />,
+              },
+              { colKey: "created_at", title: "申请时间", width: "19%", cell: ({ row }) => <span className="ck-time">{formatTime(row.created_at)}</span> },
+              { colKey: "detail", title: "", width: 44, cell: () => <ChevronRightIcon className="ck-row-arrow" /> },
+            ]}
+            onRowClick={({ row }) => open(row.id)}
+          />
+        </>
       ) : null}
       <ListPages cursor={cursor} next={state.data?.next_cursor ?? ""} onPage={(value) => change({ cursor: value })} />
       </section>
@@ -218,6 +305,21 @@ function ReviewDrawer(props: { reviewId: string; onClose(): void; onDone(): void
             <ReviewKindTag kind={review.kind} />
             <ReviewStatusTag status={review.status} />
           </div>
+          {info.is_stale && (
+            <p className="ck-feedback" role="alert">
+              注意：原资产现行版本已变化，此修改申请已落后于最新基线，审批通过将转为「已失效」，建议退回由申请人基于最新版重提。
+            </p>
+          )}
+          {info.warnings?.pii && info.warnings.pii.length > 0 && (
+            <p className="ck-feedback" role="alert">
+              敏感信息提醒：检测到疑似 {info.warnings.pii.map((p) => p.kind).join("、")}，请核对是否已脱敏后再批准团队共享。
+            </p>
+          )}
+          {info.warnings?.similar && info.warnings.similar.length > 0 && (
+            <p className="ck-feedback" role="status">
+              相似条目提醒：团队内已存在相近资产（{info.warnings.similar.map((s) => `《${s.title}》`).slice(0, 3).join("、")}），通过前建议确认是否需合并或去重。
+            </p>
+          )}
           <KV label="目标团队">{team ? `${team.title} · ${team.name}` : review.team_id}</KV>
           {review.kind === "share" && info.requested_visibility && <>
             <KV label="申请变更">私有 → {visibilityLabel(info.requested_visibility)}{info.requested_visibility === "team" && "（团队成员可读，不自动绑定）"}</KV>
