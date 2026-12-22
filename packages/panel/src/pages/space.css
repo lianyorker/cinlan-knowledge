@@ -142,21 +142,84 @@ html[data-theme="dark"] .space-atlas { background:#04020b; border-color:#22203b;
 .sp-cosmos-legend .lg-catalog { background:#8e7dff; box-shadow:0 0 0 2px #090d1f, 0 0 0 3.2px rgb(142 125 255 / 72%); }
 .sp-cosmos-legend .lg-pool { background:#8aa2d8; opacity:.75; }
 
-/* 极简主题星带（置于星海画布外底部，零遮挡纯旋涡星云；悬停高亮该主题恒星，点击钻取） */
+/* 极简主题星带（置于星海画布外底部，零遮挡纯旋涡星云；支持鼠标滚轮横滚、拖拽横滑与左右翻页箭头） */
+.sp-topic-ribbon-wrap {
+  position:relative;
+  min-width:0;
+  max-width:100%;
+  overflow:hidden;
+  background:rgb(6 5 18 / 90%);
+  border-top:1px solid rgb(138 154 255 / 11%);
+}
+.sp-topic-ribbon-wrap::before,
+.sp-topic-ribbon-wrap::after {
+  content:"";
+  position:absolute;
+  top:0;
+  bottom:0;
+  width:42px;
+  pointer-events:none;
+  z-index:2;
+  opacity:0;
+  transition:opacity .16s ease;
+}
+.sp-topic-ribbon-wrap::before {
+  left:0;
+  background:linear-gradient(90deg, rgb(6 5 18 / 96%) 35%, transparent 100%);
+}
+.sp-topic-ribbon-wrap::after {
+  right:0;
+  background:linear-gradient(270deg, rgb(6 5 18 / 96%) 35%, transparent 100%);
+}
+.sp-topic-ribbon-wrap[data-fade-left=true]::before,
+.sp-topic-ribbon-wrap[data-fade-right=true]::after { opacity:1; }
+.sp-ribbon-nav {
+  position:absolute;
+  top:50%;
+  transform:translateY(-50%);
+  z-index:3;
+  width:24px;
+  height:24px;
+  border-radius:999px;
+  border:1px solid rgb(156 172 255 / 26%);
+  background:rgb(14 12 34 / 92%);
+  color:#dce4ff;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  cursor:pointer;
+  box-shadow:0 4px 14px rgb(0 0 0 / 50%);
+  transition:background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.sp-ribbon-nav svg { width:14px; height:14px; }
+.sp-ribbon-nav:hover {
+  background:rgb(123 77 255 / 32%);
+  border-color:rgb(176 156 255 / 62%);
+  color:#ffffff;
+}
+.sp-ribbon-nav-left { left:6px; }
+.sp-ribbon-nav-right { right:6px; }
 .sp-topic-ribbon {
   display:flex;
   align-items:center;
   gap:6px;
-  padding:7px 14px;
+  padding:7px 14px 6px;
   min-width:0;
   max-width:100%;
   overflow-x:auto;
   overflow-y:hidden;
-  scrollbar-width:none;
-  background:rgb(6 5 18 / 86%);
-  border-top:1px solid rgb(138 154 255 / 11%);
+  touch-action:pan-x;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:rgb(142 125 255 / 28%) transparent;
 }
-.sp-topic-ribbon::-webkit-scrollbar { display:none; }
+.sp-topic-ribbon[data-dragging=true] { cursor:grabbing; user-select:none; }
+.sp-topic-ribbon[data-dragging=true] .sp-ribbon-chip { cursor:grabbing; }
+.sp-topic-ribbon::-webkit-scrollbar { height:4px; }
+.sp-topic-ribbon::-webkit-scrollbar-track { background:transparent; }
+.sp-topic-ribbon::-webkit-scrollbar-thumb { background:rgb(142 125 255 / 22%); border-radius:999px; }
+.sp-topic-ribbon-wrap:hover .sp-topic-ribbon::-webkit-scrollbar-thumb { background:rgb(156 138 255 / 52%); }
 .sp-ribbon-chip {
   flex:none;
   display:inline-flex;

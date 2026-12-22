@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Expand, Minimize, Minus, Orbit, Pause, Play, Plus, RotateCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Expand, Minimize, Minus, Orbit, Pause, Play, Plus, RotateCw } from "lucide-react";
 import type { Asset, AssetLink } from "@cinlan/knowledge-sdk";
 import type {
   BinaryOrbitsHandle,
@@ -702,6 +702,167 @@ function GalaxyViewport({
   );
 }
 
+/** 可横向滚动的主题星带：支持鼠标滚轮横滚、鼠标拖拽横滑、左右翻页按钮与渐隐提示，移动端保留原生惯性滑动。 */
+function TopicRibbon({
+  shown,
+  topics,
+  activeTopic,
+  hoveredTopic,
+  onHoverTopic,
+  onPickTopic,
+}: {
+  shown: Topic[];
+  topics: Topic[];
+  activeTopic?: string;
+  hoveredTopic?: string;
+  onHoverTopic(topic?: string): void;
+  onPickTopic(topic: string): void;
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ x: number; left: number; dragged: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+  const [edges, setEdges] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const [dragging, setDragging] = useState(false);
+
+  const syncEdges = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    syncEdges();
+    const ro = new ResizeObserver(syncEdges);
+    ro.observe(el);
+    const onWheel = (event: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      if (Math.abs(delta) < 0.5) return;
+      event.preventDefault();
+      el.scrollLeft += delta;
+      syncEdges();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, [shown, syncEdges]);
+
+  const scrollByStep = (dir: -1 | 1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const step = Math.max(180, Math.round(el.clientWidth * 0.55));
+    el.scrollBy({ left: dir * step, behavior: "smooth" });
+  };
+
+  return (
+    <div
+      className="sp-topic-ribbon-wrap"
+      data-fade-left={edges.left || undefined}
+      data-fade-right={edges.right || undefined}
+    >
+      {edges.left && (
+        <button
+          type="button"
+          className="sp-ribbon-nav sp-ribbon-nav-left"
+          aria-label="向左滚动主题"
+          onClick={() => scrollByStep(-1)}
+        >
+          <ChevronLeft />
+        </button>
+      )}
+      <div
+        ref={scrollerRef}
+        className="sp-topic-ribbon"
+        data-dragging={dragging || undefined}
+        role="list"
+        aria-label="星图主题索引"
+        onScroll={syncEdges}
+        onPointerDown={(event) => {
+          if (event.pointerType !== "mouse" || event.button !== 0) return;
+          const el = scrollerRef.current;
+          if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+          dragRef.current = { x: event.clientX, left: el.scrollLeft, dragged: false };
+        }}
+        onPointerMove={(event) => {
+          const d = dragRef.current;
+          const el = scrollerRef.current;
+          if (!d || !el) return;
+          const dx = event.clientX - d.x;
+          if (!d.dragged && Math.abs(dx) > 5) {
+            d.dragged = true;
+            setDragging(true);
+            el.setPointerCapture(event.pointerId);
+          }
+          if (d.dragged) {
+            el.scrollLeft = d.left - dx;
+            syncEdges();
+          }
+        }}
+        onPointerUp={(event) => {
+          const d = dragRef.current;
+          const el = scrollerRef.current;
+          dragRef.current = null;
+          setDragging(false);
+          if (d?.dragged) {
+            suppressClickRef.current = true;
+            setTimeout(() => {
+              suppressClickRef.current = false;
+            }, 0);
+          }
+          if (el?.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+          setDragging(false);
+        }}
+      >
+        {shown.map((tp) => {
+          const colorIdx = Math.max(0, topics.findIndex((x) => x.topic === tp.topic));
+          const hex = spectralColor(colorIdx).hex;
+          return (
+            <button
+              key={tp.topic}
+              type="button"
+              className="sp-topic sp-ribbon-chip"
+              title={topicName(tp.topic)}
+              data-active={hoveredTopic === tp.topic || activeTopic === tp.topic || undefined}
+              style={{ "--cosmos": hex } as CSSProperties}
+              onMouseEnter={() => onHoverTopic(tp.topic)}
+              onMouseLeave={() => onHoverTopic(undefined)}
+              onFocus={() => onHoverTopic(tp.topic)}
+              onBlur={() => onHoverTopic(undefined)}
+              onClick={() => {
+                if (suppressClickRef.current) return;
+                onPickTopic(tp.topic);
+              }}
+            >
+              <i className="sp-topic-pin" aria-hidden="true" />
+              <span>{topicName(tp.topic)}</span>
+              <b>{tp.count}</b>
+            </button>
+          );
+        })}
+      </div>
+      {edges.right && (
+        <button
+          type="button"
+          className="sp-ribbon-nav sp-ribbon-nav-right"
+          aria-label="向右滚动主题"
+          onClick={() => scrollByStep(1)}
+        >
+          <ChevronRight />
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function TopicMap({ topics, rows, links = [], receipt = null, topic, selected, select, filter, toList }: MapProps) {
   const [hover, setHover] = useState<Asset>();
   const [hoveredTopic, setHoveredTopic] = useState<string>();
@@ -829,36 +990,20 @@ export function TopicMap({ topics, rows, links = [], receipt = null, topic, sele
         hoveredTopic={hoveredTopic}
         onSelect={onSelect}
       />
-      {/* 极简主题滤镜星带（置于星海画布之外，不遮挡纯旋涡星云；悬停高亮对应恒星，点击钻取） */}
+      {/* 极简主题滤镜星带（置于星海画布之外，不遮挡纯旋涡星云；支持滚轮/拖拽/左右箭头横滑） */}
       {shown.length > 0 && (
-        <div className="sp-topic-ribbon" role="list" aria-label="星图主题索引">
-          {shown.map((tp) => {
-            const colorIdx = Math.max(0, topics.findIndex((x) => x.topic === tp.topic));
-            const hex = spectralColor(colorIdx).hex;
-            return (
-              <button
-                key={tp.topic}
-                type="button"
-                className="sp-topic sp-ribbon-chip"
-                title={topicName(tp.topic)}
-                data-active={hoveredTopic === tp.topic || topic === tp.topic || undefined}
-                style={{ "--cosmos": hex } as CSSProperties}
-                onMouseEnter={() => setHoveredTopic(tp.topic)}
-                onMouseLeave={() => setHoveredTopic(undefined)}
-                onFocus={() => setHoveredTopic(tp.topic)}
-                onBlur={() => setHoveredTopic(undefined)}
-                onClick={() => {
-                  if (large) dialog.current?.close();
-                  if (topic === tp.topic) toList(); else filter(tp.topic);
-                }}
-              >
-                <i className="sp-topic-pin" aria-hidden="true" />
-                <span>{topicName(tp.topic)}</span>
-                <b>{tp.count}</b>
-              </button>
-            );
-          })}
-        </div>
+        <TopicRibbon
+          shown={shown}
+          topics={topics}
+          activeTopic={topic}
+          hoveredTopic={hoveredTopic}
+          onHoverTopic={setHoveredTopic}
+          onPickTopic={(tp) => {
+            if (large) dialog.current?.close();
+            if (topic === tp) toList();
+            else filter(tp);
+          }}
+        />
       )}
       <footer>
         <div className="sp-map-caption">
