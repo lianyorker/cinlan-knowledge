@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag } from "tdesign-react";
 import { RefreshIcon } from "tdesign-icons-react";
-import { Brain, Cpu, Database, HardDriveDownload, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
-import type { ActionRes, BackupInfo, CompactReport, IntegrityReport, SystemStats } from "@cinlan/knowledge-sdk";
+import { Brain, Cpu, Database, GitMerge, HardDriveDownload, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
+import type { ActionRes, AssetLink, BackupInfo, CompactReport, IntegrityReport, SystemStats } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
 import { auditActions, shortId } from "../lib/audit.js";
@@ -37,6 +37,16 @@ export function EvolutionPage() {
   const sysStats = useAsync(
     (signal) => (allowed ? app.call("system/stats", {}, { signal }) : Promise.resolve(null)),
     [allowed, reloadKey],
+  );
+  const graphGovernance = useAsync(
+    (signal) =>
+      allowed && app.currentTeam
+        ? app.call("link/list", { team: app.currentTeam, limit: 100 }, { signal })
+        : Promise.resolve(null),
+    [allowed, app.currentTeam, reloadKey],
+  );
+  const govLinks: AssetLink[] = (graphGovernance.data?.links ?? []).filter(
+    (l) => l.relation === "supersedes" || l.relation === "contradicts",
   );
 
   // LLM 睡眠整理表单
@@ -324,6 +334,36 @@ export function EvolutionPage() {
       MessagePlugin.success(
         `空间压缩完成：清理孤儿向量 ${rep.orphan_chunks_removed} 块、陈旧拒稿 ${rep.rejected_versions_removed} 条，回收 ${kb} KB`,
       );
+      refresh();
+    });
+
+  const archiveSuperseded = (link: AssetLink) =>
+    runAction(`gov-arc-${link.id}`, async () => {
+      const res = await app.call("asset/set-status", {
+        asset_id: link.to_asset_id,
+        action: "archive",
+        note: `已被《${link.from_title ?? link.from_asset_id}》替代，经自进化治理归档`,
+      });
+      MessagePlugin.success("status" in res ? "已提交归档审批" : `已归档旧记忆《${link.to_title ?? link.to_asset_id}》`);
+      refresh();
+    });
+
+  const mergeSuperseded = (link: AssetLink) =>
+    runAction(`gov-mrg-${link.id}`, async () => {
+      const res = await app.call("asset/merge", {
+        source_asset_id: link.to_asset_id,
+        target_asset_id: link.from_asset_id,
+        append_content: true,
+        note: "自进化图谱治理：合并被替代旧条到新版",
+      });
+      MessagePlugin.success(`已合并到新版 v${res.version} 并归档旧条（迁移 ${res.links_migrated} 条图谱边）`);
+      refresh();
+    });
+
+  const dismissGovLink = (link: AssetLink) =>
+    runAction(`gov-del-${link.id}`, async () => {
+      await app.call("link/delete", { link_id: link.id });
+      MessagePlugin.success("已解除该关联边");
       refresh();
     });
 
@@ -864,6 +904,98 @@ export function EvolutionPage() {
               />
             )}
           </section>
+
+          {/* 4.5 图谱替代与冲突一键治理 */}
+          {app.currentTeam && govLinks.length > 0 && (
+            <section className="evo-card" aria-label="图谱替代与冲突治理">
+              <div className="evo-card-head">
+                <div>
+                  <h2>
+                    <GitMerge size={17} /> 已被替代与冲突记忆治理（{govLinks.length}）
+                  </h2>
+                  <p>图谱识别出新版替代旧版（supersedes）或内容冲突（contradicts）的活跃记忆对，可一键合并、归档旧条或解除误报关联。</p>
+                </div>
+              </div>
+              <Table
+                rowKey="id"
+                data={govLinks}
+                size="small"
+                columns={[
+                  {
+                    colKey: "relation",
+                    title: "关系",
+                    width: 90,
+                    cell: ({ row }) => (
+                      <Tag size="small" variant="light" theme={row.relation === "contradicts" ? "danger" : "warning"}>
+                        {row.relation === "contradicts" ? "内容冲突" : "已被替代"}
+                      </Tag>
+                    ),
+                  },
+                  {
+                    colKey: "from",
+                    title: "新版 / 起点记忆",
+                    cell: ({ row }) => (
+                      <div>
+                        <strong>{row.from_title || row.from_asset_id}</strong>
+                        <div className="evo-run-detail">{row.note || shortId(row.from_asset_id)}</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    colKey: "to",
+                    title: "旧版 / 对端记忆",
+                    cell: ({ row }) => (
+                      <div>
+                        <span>{row.to_title || row.to_asset_id}</span>
+                        <div className="evo-run-detail">{shortId(row.to_asset_id)}</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    colKey: "ops",
+                    title: "治理操作",
+                    width: 240,
+                    cell: ({ row }) => (
+                      <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                        {row.relation === "supersedes" && (
+                          <>
+                            <Button
+                              size="small"
+                              variant="outline"
+                              loading={busy === `gov-mrg-${row.id}`}
+                              disabled={busy !== null}
+                              onClick={() => void mergeSuperseded(row)}
+                            >
+                              合并到新版
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="outline"
+                              theme="warning"
+                              loading={busy === `gov-arc-${row.id}`}
+                              disabled={busy !== null}
+                              onClick={() => void archiveSuperseded(row)}
+                            >
+                              归档旧条
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="small"
+                          variant="text"
+                          loading={busy === `gov-del-${row.id}`}
+                          disabled={busy !== null}
+                          onClick={() => void dismissGovLink(row)}
+                        >
+                          忽略关联
+                        </Button>
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+            </section>
+          )}
 
           {/* 5. 系统健康与数据备份（SA 运维入口） */}
           <section className="evo-card" aria-label="系统健康与数据备份">

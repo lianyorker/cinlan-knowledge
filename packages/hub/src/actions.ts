@@ -482,7 +482,7 @@ register("agent/get-default-template", (ctx, body) => {
 // 3.3 资产
 // ---------------------------------------------------------------------------
 
-write("asset/create", (ctx, body) => {
+register("asset/create", async (ctx, body) => {
   const team = core.resolveTeam(ctx.db, body);
   const input: core.CreateAssetInput = {
     type: reqString(body, "type") as AssetType,
@@ -495,26 +495,58 @@ write("asset/create", (ctx, body) => {
     layer: optString(body, "layer") as core.CreateAssetInput["layer"],
     files: optFiles(body),
   };
-  const out = core.createAsset(ctx.db, ctx.principal, team.id, input);
-  // PII / secrets 预检 + 语义查重/冲突预警（均仅告警不拦截）
-  const pii = core.scanAssetPii({ title: out.asset.title, summary: out.asset.summary, content: out.version.content });
-  const similar =
-    !out.reused && (out.asset.type === "memory" || out.asset.type === "wiki")
-      ? core.findSimilarAssets(ctx.db, ctx.principal, {
-          team_id: team.id,
-          exclude_id: out.asset.id,
-          title: out.asset.title,
-          summary: out.asset.summary,
-          content: out.version.content,
-          tags: out.asset.tags,
-        })
-      : [];
-  const warnings =
-    pii.length > 0 || similar.length > 0
-      ? { ...(pii.length > 0 ? { pii } : {}), ...(similar.length > 0 ? { similar } : {}) }
-      : undefined;
-  return {
-    data: {
+  // 若启用了服务端向量引擎，在事务外先以短超时（1.2s）机会式算一次查询向量，支撑跨措辞语义查重预警；失败自动退回词面检测
+  let queryEmbedding: number[] | undefined;
+  if (
+    (input.type === "memory" || input.type === "wiki") &&
+    ctx.config?.embedding?.provider !== undefined
+  ) {
+    const quickCfg = { ...ctx.config.embedding, timeoutMs: Math.min(ctx.config.embedding.timeoutMs ?? 2500, 1200) };
+    queryEmbedding = await embedQuerySafe(ctx.db, quickCfg, `${input.title}\n${input.summary ?? ""}\n${input.content.slice(0, 1200)}`);
+  }
+
+  let afterCommit: (() => void) | undefined;
+  const data = core.withTx(ctx.db, () => {
+    const out = core.createAsset(ctx.db, ctx.principal, team.id, input);
+    // PII / secrets 预检 + 语义查重/冲突预警（均仅告警不拦截）
+    const pii = core.scanAssetPii({ title: out.asset.title, summary: out.asset.summary, content: out.version.content });
+    const similar =
+      !out.reused && (out.asset.type === "memory" || out.asset.type === "wiki")
+        ? core.findSimilarAssets(ctx.db, ctx.principal, {
+            team_id: team.id,
+            exclude_id: out.asset.id,
+            title: out.asset.title,
+            summary: out.asset.summary,
+            content: out.version.content,
+            tags: out.asset.tags,
+            ...(queryEmbedding ? { query_embedding: queryEmbedding } : {}),
+          })
+        : [];
+    const warnings =
+      pii.length > 0 || similar.length > 0
+        ? { ...(pii.length > 0 ? { pii } : {}), ...(similar.length > 0 ? { similar } : {}) }
+        : undefined;
+    core.writeAudit(ctx.db, {
+      action: "asset/create",
+      request_id: ctx.request_id,
+      actor_user_id: ctx.user.id,
+      actor_agent_id: ctx.principal.agent?.id ?? null,
+      target_type: "asset",
+      target_id: out.asset.id,
+      detail: {
+        type: out.asset.type,
+        visibility: out.asset.visibility,
+        version: out.version.version,
+        ...(out.reused ? { reused: true } : {}),
+        ...(pii.length > 0 ? { pii_kinds: pii.map((p) => p.kind) } : {}),
+        ...(similar.length > 0 ? { similar_count: similar.length } : {}),
+      },
+    });
+    afterCommit = () => {
+      schedulePostWriteEmbed(ctx.db, ctx.config, out.asset.id);
+      refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: team.id, ownerUserId: ctx.user.id });
+    };
+    return {
       asset: {
         id: out.asset.id,
         version: out.version.version,
@@ -524,21 +556,10 @@ write("asset/create", (ctx, body) => {
       },
       ...(out.reused ? { reused: true } : {}),
       ...(warnings !== undefined ? { warnings } : {}),
-    },
-    target: { type: "asset", id: out.asset.id },
-    detail: {
-      type: out.asset.type,
-      visibility: out.asset.visibility,
-      version: out.version.version,
-      ...(out.reused ? { reused: true } : {}),
-      ...(pii.length > 0 ? { pii_kinds: pii.map((p) => p.kind) } : {}),
-      ...(similar.length > 0 ? { similar_count: similar.length } : {}),
-    },
-    afterCommit: () => {
-      schedulePostWriteEmbed(ctx.db, ctx.config, out.asset.id);
-      refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: team.id, ownerUserId: ctx.user.id });
-    },
-  };
+    };
+  });
+  afterCommit?.();
+  return data;
 });
 
 register("asset/get", (ctx, body) => {

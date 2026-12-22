@@ -183,7 +183,7 @@ test("runSkillsSync on a hook-delivered host resolves under the hook budget", ()
   withHome(async (home) => {
     const hub = loadoutHub([]);
     await runSkillsSync({ config: cfg(), host: hookHost(), agent: AGENT, home, fetchImpl: hub.fetchImpl });
-    assert.deepEqual(hub.calls[1], { action: "loadout/resolve", body: { agent_id: "ag_1", budget_chars: 8000 }, agent: null });
+    assert.deepEqual(hub.calls[1], { action: "loadout/resolve", body: { agent_id: "ag_1", compact: true, budget_chars: 8000 }, agent: null });
   }));
 
 test("runSkillsSync skips the digest short-circuit: a new skill version behind an unchanged text is materialized", () =>
@@ -197,7 +197,7 @@ test("runSkillsSync skips the digest short-circuit: a new skill version behind a
     const result = await runSkillsSync({ config: cfg(), host: fullHost(), agent: AGENT, home, fetchImpl: hub.fetchImpl });
     assert.deepEqual(result.written, ["audit"]);
     assert.equal(readFileSync(skillFile, "utf8"), "正文 v5");
-    assert.deepEqual(hub.calls[1]!.body, { agent_id: "ag_1", budget_chars: 12000, max_bytes: 24000 });
+    assert.deepEqual(hub.calls[1]!.body, { agent_id: "ag_1", compact: true, budget_chars: 12000, max_bytes: 24000 });
     const cache = JSON.parse(readFileSync(loadoutCachePath(home, "ag_1"), "utf8")) as { skills: ResolveSkill[] };
     assert.equal(cache.skills[0]!.version, 5, "the cache must carry the fresh list, or the next automatic run goes back to v4");
   }));

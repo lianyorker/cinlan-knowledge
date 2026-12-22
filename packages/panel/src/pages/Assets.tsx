@@ -348,6 +348,15 @@ export function AssetDrawer(props: { assetId: string; onClose(): void; onChanged
               onChoose={() => navigate(buildPath({ name: "agents", query: { team: membership.team, asset: id } }))} />
           )}
           {!editing && manager && <StatusActions asset={detail.asset} onDone={refresh} />}
+          {!editing && manager && detail.asset.status !== "archived" && (
+            <MergeSection
+              asset={detail.asset}
+              onMerged={(targetId) => {
+                props.onChanged();
+                navigate(buildPath({ name: "assets", query: { team: membership?.team, id: targetId } }));
+              }}
+            />
+          )}
 
           <div className="ck-section">
             <h3 className="ck-section-title">版本历史</h3>
@@ -784,5 +793,89 @@ export function CreateAssetDrawer(props: { onClose(): void; onCreated(id: string
         </details>
       </div>
     </WorkDrawer>
+  );
+}
+
+function MergeSection(props: { asset: Asset; onMerged(targetId: string): void }) {
+  const app = useApp();
+  const [open, setOpen] = useState(false);
+  const [targetId, setTargetId] = useState<string>("");
+  const [appendContent, setAppendContent] = useState(true);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  const peers = useAsync(
+    (signal) =>
+      open
+        ? app.call("asset/list", { team_id: props.asset.team_id, status: "active", limit: 100 }, { signal })
+        : Promise.resolve(null),
+    [open, props.asset.team_id],
+  );
+  const options = (peers.data?.items ?? [])
+    .filter((a) => a.id !== props.asset.id)
+    .map((a) => ({ label: `${a.title}（${assetTypeLabel(a.type)} · v${a.current_version}）`, value: a.id }));
+
+  const runMerge = async () => {
+    if (!targetId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await app.call("asset/merge", {
+        source_asset_id: props.asset.id,
+        target_asset_id: targetId,
+        append_content: appendContent,
+        note: note.trim() || undefined,
+      });
+      MessagePlugin.success(`已合并到目标资产 v${res.version}，本条已归档并建立 supersedes 关联`);
+      props.onMerged(res.target.id);
+    } catch (cause) {
+      setError(toApiError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="ck-section">
+      <div className="ck-panel-head">
+        <h3 className="ck-section-title">合并重复资产</h3>
+        <Button variant="text" size="small" onClick={() => setOpen((v) => !v)}>
+          {open ? "收起" : "合并到另一条"}
+        </Button>
+      </div>
+      {open && (
+        <div style={{ display: "grid", gap: 10 }}>
+          {error ? <ErrorBlock error={error} /> : null}
+          <p className="ck-muted ck-small">
+            将本条记忆的正文/标签/使用量/图谱边合并进目标资产，并归档本条（建立 supersedes 关联保留溯源历史）。
+          </p>
+          <Select
+            value={targetId || undefined}
+            options={options}
+            placeholder="选择要保留的目标资产"
+            filterable
+            clearable
+            loading={peers.loading}
+            onChange={(v) => setTargetId(typeof v === "string" ? v : "")}
+          />
+          <label className="ck-check" style={{ fontSize: 13 }}>
+            <input type="checkbox" checked={appendContent} onChange={(e) => setAppendContent(e.target.checked)} />
+            <span>将本条正文追加到目标资产新版本</span>
+          </label>
+          <Input value={note} onChange={setNote} placeholder="合并说明（可选）" maxlength={200} />
+          <div>
+            <Popconfirm
+              content="确认把当前资产合并进所选目标资产？当前资产将被归档。"
+              onConfirm={() => void runMerge()}
+            >
+              <Button theme="warning" variant="outline" size="small" loading={busy} disabled={!targetId}>
+                确认合并并归档本条
+              </Button>
+            </Popconfirm>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

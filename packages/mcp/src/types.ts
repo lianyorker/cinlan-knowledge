@@ -78,6 +78,8 @@ export interface SearchHit {
   visibility: string;
   owner: string | null;
   deprecated: boolean;
+  superseded_by?: { asset_id: string; title: string };
+  contradicts_count?: number;
 }
 
 export interface OpenResult {

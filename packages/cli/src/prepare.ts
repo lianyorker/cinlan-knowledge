@@ -294,6 +294,7 @@ export async function prepare(options: PrepareOptions): Promise<PreparedLoadout>
       action: "loadout/resolve",
       body: {
         agent_id: agentId,
+        compact: true,
         ...(cached ? { if_digest: cached.digest } : {}),
         ...(options.budgetChars !== undefined ? { budget_chars: options.budgetChars } : {}),
         ...(options.maxBytes !== undefined ? { max_bytes: options.maxBytes } : {}),

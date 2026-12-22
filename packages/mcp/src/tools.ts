@@ -41,6 +41,8 @@ const TOOL_DESCRIPTIONS = {
     "基于当前团队可读记忆库（混合检索 + 1-hop 知识图谱关联）进行溯源综合问答，返回带 [1][2] 出处编号的答案与关联边。",
   knowledge_link:
     "在同团队两条可读记忆间建立或查询知识图谱语义关联（derived_from / supersedes / relates_to / contradicts / depends_on）。",
+  knowledge_extract:
+    "从原始长对话或排障日志中自动提炼 1~5 条独立结构化知识点，可选直接落入私有草稿收件箱并附带 PII 与重复预警。",
 } as const;
 
 export interface ToolDeps {
@@ -81,6 +83,8 @@ function toHit(h: AssetHit): SearchHit {
     visibility: h.visibility,
     owner: h.owner?.name ?? null,
     deprecated: h.deprecated,
+    ...(h.superseded_by ? { superseded_by: h.superseded_by } : {}),
+    ...(h.contradicts_count ? { contradicts_count: h.contradicts_count } : {}),
   };
 }
 
@@ -92,14 +96,16 @@ export const searchTool = {
     types: z.array(z.enum(["memory", "skill", "wiki", "codegraph"])).optional().describe("限定资产类型"),
     tags: z.array(z.string()).optional().describe("按标签收窄"),
     limit: z.number().int().min(1).max(SEARCH_LIMIT_MAX).optional().describe(`返回条数，默认 ${SEARCH_LIMIT_DEFAULT}`),
+    soft_or: z.boolean().optional().describe("多词严格 AND 与向量路均无命中时，允许以折权 OR 回退召回"),
   }),
-  async run(deps: ToolDeps, input: { query: string; types?: string[]; tags?: string[]; limit?: number }): Promise<{ hits: SearchHit[] }> {
+  async run(deps: ToolDeps, input: { query: string; types?: string[]; tags?: string[]; limit?: number; soft_or?: boolean }): Promise<{ hits: SearchHit[] }> {
     const body: Record<string, unknown> = {
       query: input.query,
       limit: input.limit ?? SEARCH_LIMIT_DEFAULT,
     };
     if (input.types !== undefined) body["types"] = input.types;
     if (input.tags !== undefined) body["tags"] = input.tags;
+    if (input.soft_or !== undefined) body["soft_or"] = input.soft_or;
     if (deps.ctx.team_id !== null) body["team_id"] = deps.ctx.team_id;
     // O-9 双路：注入了 embed 就把查询文本转向量，hub 侧 FTS+KNN 做 RRF。
     // 向量化失败（端点暂时不可达）降级纯 FTS——检索可用性优先于语义增益。
@@ -348,6 +354,7 @@ export const statusTool = {
         if (out.team === null && deps.ctx.team_id !== null) out.team = { id: deps.ctx.team_id, name: "" };
         const resolved = await call(deps, "loadout/resolve", {
           agent_id: a.id,
+          compact: true,
           ...(deps.ctx.baseline_budgets?.budget_chars !== undefined ? { budget_chars: deps.ctx.baseline_budgets.budget_chars } : {}),
           ...(deps.ctx.baseline_budgets?.max_bytes !== undefined ? { max_bytes: deps.ctx.baseline_budgets.max_bytes } : {}),
         });
@@ -538,6 +545,29 @@ export const linkTool = {
   },
 };
 
+export const extractTool = {
+  name: "knowledge_extract",
+  description: TOOL_DESCRIPTIONS.knowledge_extract,
+  inputSchema: z.object({
+    transcript: z.string().min(16).max(60000).describe("原始对话记录或排障日志文本（16..60000 字）"),
+    save_drafts: z.boolean().optional().describe("true 时直接将提炼出的候选写入私有草稿收件箱，默认 false（仅预览）"),
+    session_id: z.string().max(120).optional().describe("会话 ID（可选，用于多会话实证计数）"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: { transcript: string; save_drafts?: boolean; session_id?: string },
+  ): Promise<Record<string, unknown>> {
+    if (deps.ctx.team_id === null) throw new ToolError("INVALID_ARGUMENT: 当前会话未指定团队");
+    return await call(deps, "session/extract", {
+      team_id: deps.ctx.team_id,
+      transcript: input.transcript,
+      ...(input.save_drafts !== undefined ? { save_drafts: input.save_drafts } : {}),
+      ...(input.session_id !== undefined ? { session_id: input.session_id } : {}),
+      ...(deps.ctx.host ? { host: deps.ctx.host } : {}),
+    });
+  },
+};
+
 export const TOOLS = [
   searchTool,
   openTool,
@@ -551,4 +581,5 @@ export const TOOLS = [
   feedbackTool,
   askTool,
   linkTool,
+  extractTool,
 ] as const;

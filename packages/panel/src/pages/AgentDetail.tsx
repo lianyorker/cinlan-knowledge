@@ -59,23 +59,24 @@ function pinError(error: ApiError) {
 }
 
 /** 已保存解析始终来自 resolve；主动试算时用同一预算重新取得对照组。 */
-function useResolution(agentId: string | null, rows: Row[] | null, preset: BudgetPreset, trial: DraftBinding[] | null) {
+function useResolution(agentId: string | null, rows: Row[] | null, preset: BudgetPreset, trial: DraftBinding[] | null, compact: boolean) {
   const app = useApp();
   const state = useAsync(async (signal) => {
     if (!agentId || !rows) return null;
     const budget = BUDGET_PRESETS[preset];
+    const extra = compact ? { compact: true } : {};
     const [saved, preview] = await Promise.all([
-      app.call("loadout/resolve", { agent_id: agentId, ...budget }, { signal }),
-      trial ? app.call("loadout/preview", { ...toSetRequest(agentId, trial), ...budget }, { signal })
+      app.call("loadout/resolve", { agent_id: agentId, ...budget, ...extra }, { signal }),
+      trial ? app.call("loadout/preview", { ...toSetRequest(agentId, trial), ...budget, ...extra }, { signal })
         .then((result) => ({ result, error: null }), (cause: unknown) => ({ result: null, error: toApiError(cause) }))
         : null,
     ]);
-    return { rows, preset, trial, saved, preview };
-  }, [agentId, rows, preset, trial]);
+    return { rows, preset, trial, compact, saved, preview };
+  }, [agentId, rows, preset, trial, compact]);
 
   // useAsync 在依赖切换时会短暂保留上次数据；旧草稿、旧预算和刷新前的回包都不可复用。
   const current = state.data && state.data.rows === rows && state.data.preset === preset &&
-    state.data.trial === trial && !state.loading && !state.error ? state.data : null;
+    state.data.trial === trial && state.data.compact === compact && !state.loading && !state.error ? state.data : null;
   return {
     result: current?.saved ?? null, preview: current?.preview ?? null,
     error: state.error, loading: !state.error && !current, reload: state.reload,
@@ -103,6 +104,7 @@ function AgentDetail({ agentId }: { agentId: string }) {
   });
   const [added, setAdded] = useState<Asset[]>([]);
   const [comparing, setComparing] = useState<{ id: string; pin: number } | null>(null);
+  const [compact, setCompact] = useState(false);
   const [version, setVersion] = useState(0);
 
   const state = useAsync(async (signal) => {
@@ -121,7 +123,7 @@ function AgentDetail({ agentId }: { agentId: string }) {
   const draft = edits ?? saved;
   const dirty = isDirty(draft, saved);
   const budget = preset ?? defaultBudget(agent?.host ?? "");
-  const resolution = useResolution(agent?.status === "active" ? agent.id : null, rows ?? null, budget, trial);
+  const resolution = useResolution(agent?.status === "active" ? agent.id : null, rows ?? null, budget, trial, compact);
   const membership = app.verification!.teams.find((entry) => entry.team_id === agent?.team_id);
   const canManage = membership?.role === "admin";
   const team = app.teams.find((entry) => entry.id === agent?.team_id);
@@ -403,6 +405,7 @@ function AgentDetail({ agentId }: { agentId: string }) {
         </section>
 
         <ResolvePreview preset={budget} onPreset={(value) => { setTrial(null); setPreset(value); }}
+          compact={compact} onCompact={setCompact}
           dirty={dirty} owner={owner} disabled={saving || conflict} titles={titles} receipt={receipt}
           draft={draft} saved={saved} state={resolution} onTrial={() => setTrial([...draft])} />
 
@@ -410,6 +413,8 @@ function AgentDetail({ agentId }: { agentId: string }) {
           <details className="ck-options">
             <summary>Agent 信息</summary>
             <KV label="宿主">{hostLabel(agent.host)}</KV>
+            {agent.client_version && <KV label="客户端版本">v{agent.client_version}</KV>}
+            {agent.last_digest && <KV label="最近配装摘要"><code>{agent.last_digest}</code></KV>}
             <KV label="拥有者">{people.name(agent.owner_user_id)}</KV>
             <KV label="最近出现">{formatTime(agent.last_seen_at)}</KV>
             <KV label="创建时间">{formatTime(agent.created_at)}</KV>
@@ -686,6 +691,8 @@ function ResolvePreview(props: {
   onTrial(): void;
   preset: BudgetPreset;
   onPreset(preset: BudgetPreset): void;
+  compact: boolean;
+  onCompact(value: boolean): void;
   dirty: boolean;
   titles: Map<string, string>;
   owner: boolean;
@@ -713,6 +720,10 @@ function ResolvePreview(props: {
         }}
         style={{ width: "100%" }}
       />
+      <label className="ck-check" style={{ marginTop: 8, fontSize: 12, color: "var(--ck-muted)" }}>
+        <input type="checkbox" disabled={props.disabled} checked={props.compact} onChange={(e) => props.onCompact(e.target.checked)} />
+        <span>分层摘要压缩（与真实 MCP/Hook 投递一致，超预算优先压缩注入）</span>
+      </label>
       {props.dirty && <div className="ck-loadout-trial">
         <p className="ck-small" role="status">有未保存改动。下方基准仍是上次保存的绑定。试算不会保存或写入用量。</p>
         <Button variant="outline" disabled={props.disabled || state.loading} onClick={props.onTrial}>
@@ -757,13 +768,19 @@ function ResolvedList(props: { result: ResolveResult; budget: Budget; titles: Ma
         <span>{formatNumber(result.chars)} / {formatNumber(budget.budget_chars)} 字符</span>
         <span>{formatBytes(result.bytes)}{budget.max_bytes && ` / ${formatBytes(budget.max_bytes)}`}</span>
         <progress value={result.chars} max={budget.budget_chars} aria-label="字符预算占用" />
-        <span>纳入 {result.items.length} 条 · 其中 {result.downgraded} 条受限降级 · 跳过 {result.skipped.length} 条</span>
+        <span>
+          纳入 {result.items.length} 条
+          {result.compacted ? ` · 其中 ${result.compacted} 条分层压缩` : ""}
+          {" · "}其中 {result.downgraded} 条受限降级 · 跳过 {result.skipped.length} 条
+        </span>
       </div>
       {result.items.length === 0 ? <p>本次解析未包含可用条目。</p> : (
         <ul className="ck-resolved">
           {result.items.map((item) => (
             <li key={item.asset_id}>
-              <Tag theme={item.downgraded ? "warning" : item.mode === "tool" ? "primary" : "success"} variant="light">{deliveryLabel(item)}</Tag>
+              <Tag theme={item.downgraded ? "warning" : item.compacted ? "primary" : item.mode === "tool" ? "primary" : "success"} variant="light">
+                {item.compacted ? "压缩注入" : deliveryLabel(item)}
+              </Tag>
               <span className="ck-muted ck-small">v{item.version} · {formatNumber(item.chars)} 字符</span>
               <div>{item.title}</div>
             </li>

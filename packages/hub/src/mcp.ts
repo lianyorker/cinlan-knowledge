@@ -186,6 +186,7 @@ async function instructionsFor(rpc: KnowledgeRpc, facts: AgentFacts | null, ctx:
       agent_id: facts.agent.id,
       budget_chars: INSTRUCTIONS_MAX_CHARS,
       max_bytes: INSTRUCTIONS_MAX_BYTES,
+      compact: true,
     })) as ResolveResult;
   } catch (err) {
     return errorInstructions(codeOf(err));

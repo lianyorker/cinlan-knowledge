@@ -93,7 +93,7 @@ test("fresh: resolve carries no if_digest even with a cache, and the cache takes
       body["if_digest"] === full["digest"] ? { data: { ...full, not_modified: true, text: "", items: [], skills: [] } } : { data: full },
     );
     const out = await prepare({ config: cfg(), agent: AGENT, host: "dsh", home, fresh: true, fetchImpl: hub.fetchImpl });
-    assert.deepEqual(hub.calls[1]!.body, { agent_id: "ag_1" });
+    assert.deepEqual(hub.calls[1]!.body, { agent_id: "ag_1", compact: true });
     assert.deepEqual(out.skills, skills);
     assert.deepEqual(JSON.parse(readFileSync(loadoutCachePath(home, "ag_1"), "utf8")).skills, skills);
   }));

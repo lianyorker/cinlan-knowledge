@@ -109,7 +109,22 @@ export function AgentsPage() {
                   meta={`所有者 · ${people.name(row.owner_user_id)}`} onOpen={() => open(row)} />
               ),
             },
-            { colKey: "host", title: "宿主客户端", width: "23%", cell: ({ row }) => hostLabel(row.host) },
+            {
+              colKey: "host",
+              title: "宿主与版本",
+              width: "26%",
+              cell: ({ row }) => (
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <span>
+                    {hostLabel(row.host)}
+                    {row.client_version ? <Tag size="small" variant="outline" style={{ marginLeft: 6 }}>v{row.client_version}</Tag> : null}
+                  </span>
+                  {row.last_digest ? (
+                    <span className="ck-muted ck-small">摘要 <code>{row.last_digest.slice(0, 10)}</code></span>
+                  ) : null}
+                </div>
+              ),
+            },
             {
               colKey: "status",
               title: "状态",
