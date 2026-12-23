@@ -14,6 +14,8 @@
     "e2e": "node scripts/e2e-loadout.mjs",
     "e2e:panel": "node scripts/e2e-panel.mjs",
     "e2e:gate": "node scripts/e2e-gate.mjs",
-    "eval:memory": "node scripts/eval-memory.mjs"
+    "eval:memory": "node scripts/eval-memory.mjs",
+    "bench:accuracy": "node scripts/bench-accuracy.mjs",
+    "bench:perf": "node scripts/bench-perf.mjs"
   }
 }

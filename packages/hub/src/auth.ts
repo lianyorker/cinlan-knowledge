@@ -41,10 +41,13 @@ const READ_ACTIONS = new Set([
   "guard/scan",
   "cognitive/trends",
   "cognitive/test-extract",
+  "trajectory/list",
+  "decision/list",
+  "hypothesis/list",
 ]);
 
 /** 管理面动作：需要 admin 作用域（旧版 scopes=null 全权限 key 自动放行）。 */
-const ADMIN_ACTION_PREFIXES = ["user/", "user-key/", "system/", "evolution/", "cognitive/"];
+const ADMIN_ACTION_PREFIXES = ["user/", "user-key/", "system/", "evolution/", "cognitive/", "cluster/"];
 const ADMIN_EXACT = new Set(["team/create", "team/delete"]);
 
 export function requiredScopeForAction(action: string): KeyScope {

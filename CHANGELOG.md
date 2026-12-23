@@ -2,6 +2,27 @@
 
 All notable changes to **Cinlan Memory Hub (`cinlan-knowledge`)** are documented in this file.
 
+## [3.0.0] - 2026-12-24
+
+Major release introducing the **Domain-Agnostic Autonomous Thinking Brain**, **Enterprise Multi-Node HA Clustering (PostgreSQL 17 `pgvector` + zero-dependency TCP Redis 7 Pub/Sub)**, **5-Platform Native CI & Multi-Arch Docker**, **Reproducible Accuracy & Latency Benchmarks**, and an **Interactive Official Homepage (`/home`)** (Schema v8, zero-downtime migration preserving 100% existing asset hashes).
+
+### Autonomous Thinking Brain (Phase A)
+- **Schema v8 (`trajectory`, `decision_model`, `hypothesis`)**: Domain-agnostic capture of task goals, preconditions, attempted approaches, outcomes (`success | failure | partial`), lessons, and observed constraints — never hardcoded to any single vertical.
+- **Background Autonomous Dreaming (`brain/dream`)**: Synthesizes abstract Decision Models (`preconditions → strategy branches → anti-patterns`) and cross-domain blind-spot Hypotheses (`suggested_paths` + `verification`) offline, with both LLM-powered and deterministic zero-LLM heuristic modes. Strictly isolates `personal=true` (private traces → private hypotheses) from team mode (`personal=false`, admin-only, `visibility = 'team'` inputs only).
+- **Proactive Context Compiler & Feedback Promotion**: `context/compile` dynamically injects matched `<decision_models>` and `<proactive_hypotheses>` with XML frame-escape neutralization; `hypothesis/resolve` (`validated` + `promote_memory: true`) automatically promotes proven hypotheses into verified `experience` memories and broadcasts via SSE + `brain.hypothesis` webhook.
+- **18 Isomorphic MCP Tools & Autonomous Thinking Console**: Added `knowledge_record_trajectory`, `knowledge_hypotheses`, and `knowledge_dream` to both stdio (`ck mcp`) and Streamable HTTP (`POST /mcp`); added 4th tab **"Autonomous Thinking" / "自主思考与假设"** in `/panel/brain`.
+- **4-Way Retrieval Upgrades**: Added temporal phrase stripping + 2.1× in-window ranking boost, 1-hop `asset_link` graph expansion (`relates_to | depends_on | derived_from`, strictly RBAC-guarded), and finer-grained bilingual local embedding concept clusters.
+
+### 5-Platform Native Delivery & Multi-Node HA Cluster (Phase B)
+- **PostgreSQL 17 `pgvector` Adapter (`PostgresStorageAdapter`)**: Full Schema v8 DDL (`buildPostgresSchemaSql`) with `pgvector` HNSW cosine indexes and `pg_trgm` full-text indexes.
+- **Zero-Dependency TCP Redis 7 RESP2 Pub/Sub Bus (`RedisClusterBus`)**: Cross-node real-time SSE fan-out with `origin_node` echo suppression and strict privacy invariant (`visibility === "private"` events never cross the shared bus), plus read-only `cluster/status` telemetry.
+- **Multi-Arch Docker & HA Compose + 5-Platform CI**: Added multi-stage `Dockerfile` (`linux/amd64`, `linux/arm64`), `docker-compose.cluster.yml` + `deploy/nginx-cluster.conf` (2x Hub + Nginx LB with SSE zero-buffering + PG17 + Redis 7), `.github/workflows/ci.yml` (Linux x86_64/ARM64, macOS arm64/x86_64, Windows x86_64), and `.github/workflows/docker.yml`.
+
+### Reproducible Benchmarks & Interactive Official Homepage (Phase C & D)
+- **60-Case Long-Horizon Accuracy Benchmark (`pnpm bench:accuracy`)**: Measured **93.3% (56/60)** for Cinlan v3.0 4-Way Engine vs **36.7% (22/60)** Pure FTS5 baseline (100% single-session, 80% 2-hop entity/graph, 100% temporal reasoning, 100% supersedes update, 80% zero-API cross-lingual, 100% privacy/expiration/guard defense), generating `docs/assets/benchmark-accuracy.svg`.
+- **Performance & Footprint Benchmark (`pnpm bench:perf`)**: Measured 1k assets (`10.99 ms` search p50, `0.67 ms` compile p50, `392 writes/s`, `130.4 MB` RSS, `4.64 MB` DB) and 5k assets (`44.36 ms` search p50, `1.60 ms` compile p50, `233 writes/s`, `168.4 MB` RSS, `21.43 MB` DB), generating `docs/assets/benchmark-latency.svg`.
+- **Interactive Official Homepage (`/home` & `/panel/home`)**: Public no-login landing page featuring a draggable 4D cognitive memory graph canvas, live benchmark charts, autonomous thinking pipeline, 5-platform & HA cluster architecture, copyable quickstart tabs, and bilingual zh/en + dark/light support, alongside upgraded `README.md` & `README-us.md`.
+
 ## [2.0.0] - 2026-12-23
 
 Major release evolving **Cinlan Memory Hub** from a governed Memory & Skill Hub into a full **Cognitive Cloud Brain OS** for super-agents and multi-agent engineering swarms (Schema v7, zero-downtime migration preserving 100% existing asset hashes).

@@ -184,7 +184,23 @@ export function Shell({ children, dark, toggleTheme }: { children: ReactNode; da
 
 function Brand() {
   const { tr } = useI18n();
-  return <div className="ck-brand"><BrandMark size={32} /><span>{tr("星澜", "Cinlan")} <small>Memory</small></span></div>;
+  const navigate = useNavigate();
+  return (
+    <a
+      href="/panel/home"
+      className="ck-brand"
+      title={tr("访问星澜官方首页", "Visit Official Homepage")}
+      style={{ textDecoration: "none", color: "inherit" }}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        e.preventDefault();
+        navigate("/panel/home");
+      }}
+    >
+      <BrandMark size={32} />
+      <span>{tr("星澜", "Cinlan")} <small>Memory</small></span>
+    </a>
+  );
 }
 
 function GitHubIcon() {

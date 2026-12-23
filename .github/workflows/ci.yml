@@ -1,0 +1,72 @@
+name: CI (5-Platform Matrix)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86_64
+            os: ubuntu-latest
+            run_bench: true
+          - label: Linux ARM64
+            os: ubuntu-24.04-arm
+            run_bench: false
+          - label: macOS Apple Silicon (arm64)
+            os: macos-14
+            run_bench: false
+          - label: macOS Intel (x86_64)
+            os: macos-13
+            run_bench: false
+          - label: Windows x86_64
+            os: windows-latest
+            run_bench: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build all workspace packages
+        run: pnpm -r build
+
+      - name: Typecheck
+        run: pnpm -r typecheck
+
+      - name: Unit & Integration Tests
+        run: pnpm -r test
+
+      - name: Memory Engine Regression Gate
+        run: pnpm eval:memory
+
+      - name: Accuracy Benchmark Gate
+        if: matrix.run_bench
+        run: pnpm bench:accuracy
+
+      - name: Pack CLI Distribution (ck.tgz)
+        run: node scripts/pack-ck.mjs

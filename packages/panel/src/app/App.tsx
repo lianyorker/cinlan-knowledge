@@ -12,6 +12,7 @@ import { ReviewsPage } from "../pages/Reviews.js";
 import { EmptyState, LoadingState } from "./ui.js";
 import { useI18n } from "../lib/i18n.js";
 
+const HomePage = lazy(() => import("../pages/Home.js").then((m) => ({ default: m.HomePage })));
 const BrainPage = lazy(() => import("../pages/Brain.js").then((m) => ({ default: m.BrainPage })));
 const SearchPage = lazy(() => import("../pages/Search.js").then((m) => ({ default: m.SearchPage })));
 const AgentsPage = lazy(() => import("../pages/Agents.js").then((m) => ({ default: m.AgentsPage })));
@@ -45,8 +46,12 @@ export function App() {
     catch { /* 浏览器禁用本地存储时仍可在当前页面切换。 */ }
   };
 
-  // 不把登录页留在历史栈里；原有深链仍在验证后原地打开。
+  // 不把登录页留在历史栈里；原有深链仍在验证后原地打开；官方首页 /panel/home 无需登录即可直接访问。
   useEffect(() => {
+    if (app.route.name === "home") {
+      document.title = tr("星澜记忆中枢 · 自主思考的云端认知大脑", "Cinlan Memory · Autonomous Cognitive Cloud Brain");
+      return;
+    }
     if (app.key !== null && app.verification === null && app.verifying) {
       document.title = tr("星澜记忆", "Cinlan Memory");
       return;
@@ -64,6 +69,16 @@ export function App() {
   }, [app.key, app.verification, app.verifying, app.route, lang, tr]);
 
   const globalConfig = lang === "en" ? enUS : zhCN;
+
+  if (app.route.name === "home") {
+    return (
+      <ConfigProvider globalConfig={globalConfig}>
+        <Suspense fallback={<LoadingState />}>
+          <HomePage key={lang} dark={dark} toggleTheme={toggleTheme} isSignedIn={app.key !== null && app.verification !== null} />
+        </Suspense>
+      </ConfigProvider>
+    );
+  }
 
   if (app.key !== null && app.verification === null && app.verifying) {
     return (

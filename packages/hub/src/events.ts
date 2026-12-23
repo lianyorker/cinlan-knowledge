@@ -6,6 +6,7 @@ import { authenticate, hasKeyScope, originAllowed } from "./auth.js";
 import type { HubConfig } from "./config.js";
 import { sendJson } from "./http.js";
 import { fail } from "@cinlan/knowledge-sdk";
+import { InMemoryClusterBus, type ClusterBus } from "./cluster.js";
 
 /**
  * 蜂群实时共享黑板事件总线（Swarm SSE Stream — `GET /api/v1/events`）：
@@ -33,6 +34,19 @@ interface Subscriber {
 
 const subscribers = new Map<string, Subscriber>();
 let seq = 0;
+let activeBus: ClusterBus = new InMemoryClusterBus();
+
+export function getClusterBus(): ClusterBus {
+  return activeBus;
+}
+
+export function attachClusterBus(bus: ClusterBus, db: Db): void {
+  activeBus.close();
+  activeBus = bus;
+  bus.onRemoteEvent((ev) => {
+    deliverLocalSwarmEvent(db, ev);
+  });
+}
 
 export function activeSseSubscribers(): number {
   return subscribers.size;
@@ -163,14 +177,8 @@ export function handleSseEvents(
   res.on("close", cleanup);
 }
 
-/** 按严格团队成员关系与 `canRead` 资产权限广播蜂群事件，杜绝跨租户/私有记忆泄露。 */
-export function publishSwarmEvent(db: Db, event: Omit<SwarmEvent, "id" | "at"> & { id?: string; at?: string }): void {
+function deliverLocalSwarmEvent(db: Db, full: SwarmEvent): void {
   if (subscribers.size === 0) return;
-  const full: SwarmEvent = {
-    ...event,
-    id: event.id ?? `evt_${++seq}_${Date.now()}`,
-    at: event.at ?? core.nowIso(),
-  };
 
   let assetObj: ReturnType<typeof core.toAsset> | null = null;
   if (full.asset_id) {
@@ -205,5 +213,19 @@ export function publishSwarmEvent(db: Db, event: Omit<SwarmEvent, "id" | "at"> &
       clearInterval(sub.timer);
       subscribers.delete(sub.id);
     }
+  }
+}
+
+/** 按严格团队成员关系与 `canRead` 资产权限广播蜂群事件，并在集群模式下经 Redis 总线跨节点扇出。 */
+export function publishSwarmEvent(db: Db, event: Omit<SwarmEvent, "id" | "at"> & { id?: string; at?: string }): void {
+  const full: SwarmEvent = {
+    ...event,
+    id: event.id ?? `evt_${++seq}_${Date.now()}`,
+    at: event.at ?? core.nowIso(),
+  };
+  deliverLocalSwarmEvent(db, full);
+  // 私有事件不跨节点明文广播给无关节点（集群模式下由所有者所在节点直推或由接收端二次校验）
+  if (full.visibility !== "private") {
+    activeBus.publish(full);
   }
 }

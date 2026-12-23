@@ -14,8 +14,11 @@ import type {
   AssetWarnings,
   AuditRecord,
   BackupInfo,
+  ClusterStatus,
   CompactReport,
   CompiledContext,
+  DecisionModel,
+  DecisionStrategy,
   Entity,
   EntityDetail,
   EntityKind,
@@ -23,6 +26,8 @@ import type {
   FeedbackOutcome,
   FeedbackSummary,
   GuardFinding,
+  Hypothesis,
+  HypothesisStatus,
   Id,
   ImportedAsset,
   ImportStatus,
@@ -49,6 +54,8 @@ import type {
   Team,
   TeamMember,
   TeamRole,
+  Trajectory,
+  TrajectoryOutcome,
   UsageKind,
   UsageGroupBy,
   UsageSummary,
@@ -1027,6 +1034,7 @@ export interface RpcActions {
       budget_chars?: number;
       max_skills?: number;
       include_living_pages?: boolean;
+      include_proactive?: boolean;
     };
     res: CompiledContext;
   };
@@ -1086,6 +1094,100 @@ export interface RpcActions {
       entities: { canonical: string; kind: EntityKind }[];
       guard_findings: GuardFinding[];
     };
+  };
+  /** 自主思考内核：记录领域无关的任务推理轨迹（目标、前提、方法、成败与负约束）。 */
+  "trajectory/record": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      scope?: string;
+      goal: string;
+      approach: string;
+      preconditions?: string;
+      outcome: TrajectoryOutcome;
+      lessons?: string;
+      constraints?: string[];
+      tags?: string[];
+      related_asset_ids?: Id[];
+      visibility?: "private" | "team";
+    };
+    res: { trajectory: Trajectory; warnings?: { guard?: GuardFinding[] } };
+  };
+  /** 自主思考内核：列出当前主体在团队内可读的推理轨迹。 */
+  "trajectory/list": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      scope?: string;
+      outcome?: TrajectoryOutcome;
+      limit?: number;
+    };
+    res: { trajectories: Trajectory[] };
+  };
+  /** 自主思考内核：列出团队/作用域下已沉淀的抽象决策模型。 */
+  "decision/list": {
+    req: { team_id?: Id; team?: string; scope?: string; status?: "active" | "superseded" | "archived"; limit?: number };
+    res: { decisions: DecisionModel[] };
+  };
+  /** 自主思考内核：创建或演化更新一条决策模型（TA / SA）。 */
+  "decision/upsert": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      scope?: string;
+      slug: Slug;
+      title: string;
+      domain_tags?: string[];
+      preconditions: string;
+      strategies: DecisionStrategy[];
+      anti_patterns?: string[];
+      confidence?: number;
+      status?: "active" | "superseded" | "archived";
+    };
+    res: { decision: DecisionModel; created: boolean };
+  };
+  /** 自主思考内核：列出后台自主推演生成的盲区假设与备选路径。 */
+  "hypothesis/list": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      scope?: string;
+      status?: HypothesisStatus;
+      limit?: number;
+    };
+    res: { hypotheses: Hypothesis[] };
+  };
+  /** 自主思考内核：验证/采纳/驳回一条后台假设（验证通过可自动沉淀为实证记忆，形成学习闭环）。 */
+  "hypothesis/resolve": {
+    req: {
+      hypothesis_id: Id;
+      status: Exclude<HypothesisStatus, "open">;
+      note?: string;
+      promote_memory?: boolean;
+    };
+    res: { hypothesis: Hypothesis; promoted_asset_id?: Id };
+  };
+  /** 自主思考内核：触发一轮后台自主思考循环（Trajectory → Decision Model + 跨领域盲区假设推演 + SSE/Webhook 主动推送）。 */
+  "brain/dream": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      scope?: string;
+      personal?: boolean;
+      dry_run?: boolean;
+    };
+    res: {
+      mode: "llm" | "heuristic";
+      model: string | null;
+      trajectories_analyzed: number;
+      decisions_evolved: DecisionModel[];
+      hypotheses_created: Hypothesis[];
+    };
+  };
+  /** 集群与存储总线运行时状态（SA 只读遥测）。 */
+  "cluster/status": {
+    req: Record<string, never>;
+    res: ClusterStatus;
   };
 }
 

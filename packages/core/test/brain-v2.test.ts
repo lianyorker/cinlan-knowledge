@@ -222,7 +222,7 @@ test("Scope isolation, Living Pages, Active Context Compiler, LLM log redaction,
 
     // Storage adapter health check
     const backend = createStorageBackend({ kind: "sqlite", file: ":memory:" });
-    assert.equal(backend.health().schema_version, 7);
+    assert.equal(backend.health().schema_version, 8);
     backend.close();
   } finally {
     closeDatabase(db);

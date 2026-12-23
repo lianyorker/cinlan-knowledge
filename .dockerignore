@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+**/node_modules
+dist
+.test-out
+tmp
+*.log
+*.tgz
+*.tar.gz
+*.db
+*.db-shm
+*.db-wal
+.DS_Store

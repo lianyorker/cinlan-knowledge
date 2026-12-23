@@ -1,0 +1,41 @@
+{
+  "version": "3.0.0",
+  "measured_at": "2026-12-23T18:09:24.079Z",
+  "node": "v24.9.0",
+  "platform": "win32-x64",
+  "sqlite_vec": true,
+  "scales": [
+    {
+      "assets": 1000,
+      "write_ops_per_sec": 392,
+      "search_ms": {
+        "p50": 10.99,
+        "p95": 14.21,
+        "p99": 18.76
+      },
+      "compile_ms": {
+        "p50": 0.67,
+        "p95": 0.87,
+        "p99": 2.35
+      },
+      "rss_mb": 130.4,
+      "db_mb": 4.64
+    },
+    {
+      "assets": 5000,
+      "write_ops_per_sec": 233,
+      "search_ms": {
+        "p50": 44.36,
+        "p95": 51.72,
+        "p99": 57.45
+      },
+      "compile_ms": {
+        "p50": 1.6,
+        "p95": 2.52,
+        "p99": 5.93
+      },
+      "rss_mb": 168.4,
+      "db_mb": 21.43
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 /** 构建产物挂在 hub 的 /panel/ 下（architecture.md §6），路由都带这个前缀。 */
 export const BASE = "/panel";
 
-const PAGES = ["space", "brain", "search", "assets", "inbox", "reviews", "agents", "teams", "access", "usage", "audit", "evolution", "guide", "login"] as const;
+const PAGES = ["home", "space", "brain", "search", "assets", "inbox", "reviews", "agents", "teams", "access", "usage", "audit", "evolution", "guide", "login"] as const;
 export type PageName = (typeof PAGES)[number];
 
 /** 两个可深链的详情页（panel-design.md §6.3）；其余详情用抽屉 + 查询串。 */

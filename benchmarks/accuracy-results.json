@@ -1,0 +1,71 @@
+{
+  "version": "3.0.0",
+  "measured_at": "2026-12-23T18:15:45.961Z",
+  "node": "v24.9.0",
+  "platform": "win32-x64",
+  "sqlite_vec": true,
+  "corpus_assets": 147,
+  "overall": {
+    "total": 60,
+    "cinlan_pass": 56,
+    "fts_pass": 22,
+    "cinlan_pct": 93.33333333333333,
+    "fts_pct": 36.666666666666664
+  },
+  "categories": [
+    {
+      "id": "single_session",
+      "label": "1. Single-Session Fact Recall (R@5)",
+      "total": 10,
+      "cinlan_pass": 10,
+      "fts_pass": 10,
+      "cinlan_pct": 100,
+      "fts_pct": 100
+    },
+    {
+      "id": "multi_hop_entity",
+      "label": "2. Multi-Session 2-Hop Entity Synthesis (R@5)",
+      "total": 10,
+      "cinlan_pass": 8,
+      "fts_pass": 8,
+      "cinlan_pct": 80,
+      "fts_pct": 80
+    },
+    {
+      "id": "temporal_window",
+      "label": "3. Temporal Window Reasoning (Top-1)",
+      "total": 10,
+      "cinlan_pass": 10,
+      "fts_pass": 4,
+      "cinlan_pct": 100,
+      "fts_pct": 40
+    },
+    {
+      "id": "knowledge_update",
+      "label": "4. Knowledge Update & Superseding (Top-1)",
+      "total": 10,
+      "cinlan_pass": 10,
+      "fts_pass": 0,
+      "cinlan_pct": 100,
+      "fts_pct": 0
+    },
+    {
+      "id": "cross_lingual",
+      "label": "5. Cross-Lingual Semantic Recall (R@5)",
+      "total": 10,
+      "cinlan_pass": 8,
+      "fts_pass": 0,
+      "cinlan_pct": 80,
+      "fts_pct": 0
+    },
+    {
+      "id": "privacy_guard",
+      "label": "6. Privacy Isolation, Expiration & Guard Defense",
+      "total": 10,
+      "cinlan_pass": 10,
+      "fts_pass": 0,
+      "cinlan_pct": 100,
+      "fts_pct": 0
+    }
+  ]
+}

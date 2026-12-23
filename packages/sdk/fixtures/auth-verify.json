@@ -18,7 +18,7 @@
       "teams": [
         { "team_id": "team_222222222222222222222222", "team": "cinlan", "role": "admin" }
       ],
-      "server_version": "2.0.0"
+      "server_version": "3.0.0"
     }
   }
 }

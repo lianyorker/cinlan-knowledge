@@ -25,6 +25,8 @@ export * from "./pages.js";
 export * from "./context.js";
 export * from "./telemetry.js";
 export * from "./storage.js";
+export * from "./storage-pg.js";
+export * from "./thinking.js";
 export * from "./similarity.js";
 export * from "./link.js";
 export * from "./feedback.js";

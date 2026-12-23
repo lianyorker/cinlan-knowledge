@@ -324,7 +324,15 @@ export function searchAssets(
 
   const team_id = hasTeam ? resolveTeam(db, teamRef).id : undefined;
 
-  const terms = splitTerms(rawQuery!);
+  const now = new Date();
+  const implicitWindow = !explicitSince && !explicitUntil ? parseTemporalQuery(rawQuery!, now) : null;
+  const lexicalQuery = (() => {
+    if (!implicitWindow?.matchedText) return rawQuery!;
+    const stripped = rawQuery!.replace(implicitWindow.matchedText, " ").replace(/\s+/g, " ").trim();
+    return stripped.length >= 2 ? stripped : rawQuery!;
+  })();
+
+  const terms = splitTerms(lexicalQuery);
   if (terms.length === 0) return { hits: [] };
 
   // 基础过滤（FTS 路与向量路共用）：可读集合 + 状态 + 非过期 + 团队 / 类型 / 标签
@@ -401,8 +409,8 @@ export function searchAssets(
 
   // 自然语言长问句（或开启 soft_or）严格 AND 为空时，自动提取高辨识度核心实词跑词法软召回，
   // 让词法信号与语义向量路协同融合，不再让长问句退化为单靠向量盲捞。
-  const nlQuery = isNaturalLanguageQuery(rawQuery!, terms);
-  const extractedKeywords = rows.length === 0 && (softOr || nlQuery) ? extractQueryKeywords(rawQuery!) : [];
+  const nlQuery = isNaturalLanguageQuery(lexicalQuery, terms);
+  const extractedKeywords = rows.length === 0 && (softOr || nlQuery) ? extractQueryKeywords(lexicalQuery) : [];
 
   // ---- 向量路（O-9）：KNN overfetch 后在同一 SQL 里过权限/状态/过期/团队/类型/标签 ----
   if (queryVector !== undefined && (!vecAvailable(db) || !vecTableExists(db))) {
@@ -500,9 +508,49 @@ export function searchAssets(
     }
   }
 
+  // ---- 第 3b 路：知识图谱 1-hop 关联边扩展（relates_to / depends_on / derived_from，严守 ACCESSIBLE_SQL） ----
+  const linkNeighborScore = new Map<string, number>();
+  const topEntitySeeds = [...entityRecall.entries()]
+    .sort((a, b) => b[1].score - a[1].score)
+    .slice(0, 6)
+    .map(([id]) => id);
+  const linkSeedIds = [...new Set([...rows.slice(0, 6).map((r) => r.id), ...topEntitySeeds])];
+  let linkRows: HitRow[] = [];
+  if (linkSeedIds.length > 0) {
+    const seedPh = linkSeedIds.map((_, i) => `:ls${i}`).join(", ");
+    const seedParams: Record<string, string | number | null> = {};
+    linkSeedIds.forEach((id, i) => (seedParams[`ls${i}`] = id));
+    const edges = db
+      .prepare(
+        `SELECT from_asset_id, to_asset_id, weight
+           FROM asset_link
+          WHERE relation IN ('relates_to', 'depends_on', 'derived_from')
+            AND (from_asset_id IN (${seedPh}) OR to_asset_id IN (${seedPh}))
+          ORDER BY weight DESC
+          LIMIT 32`,
+      )
+      .all(seedParams) as unknown as { from_asset_id: string; to_asset_id: string; weight: number }[];
+    const seedSet = new Set(linkSeedIds);
+    for (const e of edges) {
+      const other = seedSet.has(e.from_asset_id) ? e.to_asset_id : e.from_asset_id;
+      if (seedSet.has(other)) continue;
+      linkNeighborScore.set(other, Math.max(linkNeighborScore.get(other) ?? 0, Number(e.weight ?? 1)));
+    }
+    const existingAll = new Set([...rows.map((r) => r.id), ...vecRows.map((r) => r.id), ...entityRows.map((r) => r.id)]);
+    const extraLinkIds = [...linkNeighborScore.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id)
+      .filter((id) => !existingAll.has(id))
+      .slice(0, 12);
+    if (extraLinkIds.length > 0) {
+      const ph = extraLinkIds.map((_, i) => `:lr${i}`).join(", ");
+      const lrParams: Record<string, string | number | null> = { ...baseParams, cap: 12 };
+      extraLinkIds.forEach((id, i) => (lrParams[`lr${i}`] = id));
+      linkRows = queryFts([...baseWhere, `a.id IN (${ph})`], lrParams);
+    }
+  }
+
   // ---- 第 4 路：自然语言隐式时间窗增益（不硬删无时间旧记忆，但对窗内命中显著提权） ----
-  const now = new Date();
-  const implicitWindow = !explicitSince && !explicitUntil ? parseTemporalQuery(rawQuery!, now) : null;
   const inTemporalWindow = (row: HitRow): boolean => {
     if (!implicitWindow) return false;
     const ts = row.occurred_at || row.updated_at;
@@ -512,7 +560,14 @@ export function searchAssets(
   };
 
   // 批量加载候选集的 30 天打开热度、90 天效用反馈与知识图谱替代/冲突信号，驱动排序质量加权
-  const candidateIds = [...new Set([...rows.map((r) => r.id), ...vecRows.map((r) => r.id), ...entityRows.map((r) => r.id)])];
+  const candidateIds = [
+    ...new Set([
+      ...rows.map((r) => r.id),
+      ...vecRows.map((r) => r.id),
+      ...entityRows.map((r) => r.id),
+      ...linkRows.map((r) => r.id),
+    ]),
+  ];
   const openedMap = opened30dMap(db, candidateIds, now);
   const fbMap = candidateIds.length > 0 ? feedbackScoresByAsset(db, 90, now) : new Map();
   const graphSignals = graphSignalMaps(db, candidateIds, now.toISOString(), principal);
@@ -520,7 +575,7 @@ export function searchAssets(
     const baseMult = qualityMultiplier(parseProofCount(row.source), openedMap.get(row.id) ?? 0, fbMap.get(row.id));
     const supMult = graphSignals.supersededBy.has(row.id) ? 0.55 : 1;
     const scopeMult = scope && row.scope === scope && scope !== "global" ? 1.2 : 1;
-    const tempMult = inTemporalWindow(row) ? 1.25 : 1;
+    const tempMult = implicitWindow ? (inTemporalWindow(row) ? 2.1 : 0.45) : 1;
     const dirMult = row.memory_kind === "directive" ? 1.15 : 1;
     return baseMult * supMult * scopeMult * tempMult * dirMult;
   };
@@ -542,7 +597,7 @@ export function searchAssets(
   // ---- 四路精排融合（FTS + 向量 + 实体 2-hop 扩散 + 时间窗）：纯 FTS 精确查询保持原有单路分数，多路触发走 RRF 精排 ----
   const RRF_K = 60;
   let final: { row: HitRow; score: number }[];
-  const useMultiLaneFusion = (queryVector !== undefined && vecRows.length > 0) || entityRows.length > 0;
+  const useMultiLaneFusion = (queryVector !== undefined && vecRows.length > 0) || entityRows.length > 0 || linkRows.length > 0;
   if (useMultiLaneFusion) {
     const rrf = new Map<string, number>();
     const bump = (rs: HitRow[], weight = 1): void => {
@@ -557,12 +612,19 @@ export function searchAssets(
     const all = new Map(ranked.slice(0, fuseCap).map(({ row }) => [row.id, row] as const));
     for (const row of vecRows.slice(0, fuseCap)) all.set(row.id, row);
     for (const row of entityRows) all.set(row.id, row);
+    for (const row of linkRows) all.set(row.id, row);
 
     // 实体图谱路按扩散得分排序注入第 3 路 RRF 票
     const entityRankedRows = [...all.values()]
       .filter((r) => entityRecall.has(r.id))
       .sort((a, b) => (entityRecall.get(b.id)?.score ?? 0) - (entityRecall.get(a.id)?.score ?? 0));
     if (entityRankedRows.length > 0) bump(entityRankedRows.slice(0, fuseCap), 0.72);
+
+    // 知识图谱 1-hop 关联边扩展注入第 3b 路 RRF 票
+    const linkRankedRows = [...all.values()]
+      .filter((r) => linkNeighborScore.has(r.id))
+      .sort((a, b) => (linkNeighborScore.get(b.id) ?? 0) - (linkNeighborScore.get(a.id) ?? 0));
+    if (linkRankedRows.length > 0) bump(linkRankedRows.slice(0, fuseCap), 1.15);
 
     const rerankKeywords = extractedKeywords.length > 0 ? extractedKeywords : scoreTerms;
     final = [...all.values()]

@@ -57,6 +57,12 @@ const TOOL_DESCRIPTIONS = {
     "主动上下文编译器：按当前任务与项目作用域，在预算内动态组合硬铁律（Directive）+ 项目活页面（Living Pages）+ 4 路任务召回 + 匹配技能，彻底替代易溢出的静态配装。",
   knowledge_pages:
     "查看或刷新团队/项目作用域下的常驻活页面（Living Pages，如架构地图、工程红线、关键决策、演进手册），获取自动维护的最新系统全景文档。",
+  knowledge_record_trajectory:
+    "记录本次任务的领域无关推理轨迹（目标、前提条件、采用方法、成功/失败/部分成功结果、教训与负约束），供后台大脑归纳决策模型与推演备选思路。",
+  knowledge_hypotheses:
+    "查看大脑后台推演出的盲区假设/备选路径与抽象决策模型，或提交实证结论（validated/rejected/dismissed）以形成越用越聪明的闭环。",
+  knowledge_dream:
+    "触发一轮后台自主思考循环（Dreaming）：从近期轨迹与领域记忆中提炼抽象决策模型、推演未探索的备选路径假设，并通过 SSE/Webhook 主动广播。",
 } as const;
 
 export interface ToolDeps {
@@ -712,6 +718,120 @@ export const pagesTool = {
   },
 };
 
+export const recordTrajectoryTool = {
+  name: "knowledge_record_trajectory",
+  description: TOOL_DESCRIPTIONS.knowledge_record_trajectory,
+  inputSchema: z.object({
+    goal: z.string().min(1).max(300).describe("任务目标"),
+    approach: z.string().min(1).max(4000).describe("采取的方法或关键步骤"),
+    outcome: z.enum(["success", "failure", "partial"]).describe("执行结果：success / failure / partial"),
+    preconditions: z.string().max(1200).optional().describe("触发前提或环境边界特征"),
+    lessons: z.string().max(2400).optional().describe("核心教训或意外发现"),
+    constraints: z.array(z.string()).max(12).optional().describe("负约束 / 已证实走不通的死路"),
+    tags: z.array(z.string()).max(12).optional().describe("领域标签"),
+    scope: z.string().max(80).optional().describe("项目作用域（默认 global）"),
+    visibility: z.enum(["private", "team"]).optional().describe("可见性：默认 private；选 team 可供团队大脑推演"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: {
+      goal: string;
+      approach: string;
+      outcome: "success" | "failure" | "partial";
+      preconditions?: string;
+      lessons?: string;
+      constraints?: string[];
+      tags?: string[];
+      scope?: string;
+      visibility?: "private" | "team";
+    },
+  ): Promise<Record<string, unknown>> {
+    if (deps.ctx.team_id === null) throw new ToolError("INVALID_ARGUMENT: 当前会话未指定团队");
+    return await call(deps, "trajectory/record", {
+      team_id: deps.ctx.team_id,
+      goal: input.goal,
+      approach: input.approach,
+      outcome: input.outcome,
+      ...(input.preconditions !== undefined ? { preconditions: input.preconditions } : {}),
+      ...(input.lessons !== undefined ? { lessons: input.lessons } : {}),
+      ...(input.constraints !== undefined ? { constraints: input.constraints } : {}),
+      ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+    });
+  },
+};
+
+export const hypothesesTool = {
+  name: "knowledge_hypotheses",
+  description: TOOL_DESCRIPTIONS.knowledge_hypotheses,
+  inputSchema: z.object({
+    action: z.enum(["list", "decisions", "resolve"]).optional().describe("list 查看假设（默认）/ decisions 查看抽象决策模型 / resolve 提交假设验证结论"),
+    scope: z.string().max(80).optional().describe("作用域过滤"),
+    status: z.enum(["open", "validated", "rejected", "dismissed"]).optional().describe("list 时过滤状态，或 resolve 时填 validated/rejected/dismissed"),
+    hypothesis_id: z.string().max(64).optional().describe("resolve 时必填假设 ID"),
+    note: z.string().max(1000).optional().describe("resolve 时的实证说明"),
+    promote_memory: z.boolean().optional().describe("validated 时是否自动沉淀为实证记忆，默认 true"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: {
+      action?: "list" | "decisions" | "resolve";
+      scope?: string;
+      status?: "open" | "validated" | "rejected" | "dismissed";
+      hypothesis_id?: string;
+      note?: string;
+      promote_memory?: boolean;
+    },
+  ): Promise<Record<string, unknown>> {
+    if (deps.ctx.team_id === null) throw new ToolError("INVALID_ARGUMENT: 当前会话未指定团队");
+    if (input.action === "decisions") {
+      return await call(deps, "decision/list", {
+        team_id: deps.ctx.team_id,
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      });
+    }
+    if (input.action === "resolve") {
+      if (!input.hypothesis_id || !input.status || input.status === "open") {
+        throw new ToolError("INVALID_ARGUMENT: resolve 需要 hypothesis_id 与 status (validated|rejected|dismissed)");
+      }
+      return await call(deps, "hypothesis/resolve", {
+        hypothesis_id: input.hypothesis_id,
+        status: input.status,
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.promote_memory !== undefined ? { promote_memory: input.promote_memory } : {}),
+      });
+    }
+    return await call(deps, "hypothesis/list", {
+      team_id: deps.ctx.team_id,
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    });
+  },
+};
+
+export const dreamTool = {
+  name: "knowledge_dream",
+  description: TOOL_DESCRIPTIONS.knowledge_dream,
+  inputSchema: z.object({
+    scope: z.string().max(80).optional().describe("聚焦推演的项目作用域，默认 global"),
+    personal: z.boolean().optional().describe("true 为个人私有推演（任意成员可用）；false 为团队推演（需管理员）"),
+    dry_run: z.boolean().optional().describe("true 时仅预览推演结果不写库"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: { scope?: string; personal?: boolean; dry_run?: boolean },
+  ): Promise<Record<string, unknown>> {
+    if (deps.ctx.team_id === null) throw new ToolError("INVALID_ARGUMENT: 当前会话未指定团队");
+    return await call(deps, "brain/dream", {
+      team_id: deps.ctx.team_id,
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      ...(input.personal !== undefined ? { personal: input.personal } : {}),
+      ...(input.dry_run !== undefined ? { dry_run: input.dry_run } : {}),
+    });
+  },
+};
+
 export const TOOLS = [
   searchTool,
   openTool,
@@ -728,4 +848,7 @@ export const TOOLS = [
   extractTool,
   compileContextTool,
   pagesTool,
+  recordTrajectoryTool,
+  hypothesesTool,
+  dreamTool,
 ] as const;

@@ -1,297 +1,215 @@
-# 星澜记忆中枢（cinlan-knowledge）
+<div align="center">
+
+<img src="./packages/panel/public/cinlan-mark.png" width="76" height="76" alt="Cinlan Memory" />
+
+# 星澜记忆中枢（Cinlan Memory Hub）
+
+**会自主思考的 Agent 云端长期记忆与认知大脑操作系统**
 
 <p>
-  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/Release-v2.0.0-2563EB?style=flat-square" alt="Release v2.0.0" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Release-v3.0.0-2563EB?style=flat-square" alt="Release v3.0.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0D9488?style=flat-square" alt="Apache-2.0 License" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
-  <a href="#系统架构"><img src="https://img.shields.io/badge/Storage-SQLite%20%2B%20FTS5%20%2B%20sqlite--vec-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite + FTS5 + sqlite-vec" /></a>
-  <a href="#15-个同源-mcp-工具全景"><img src="https://img.shields.io/badge/MCP-15%20Tools%20stdio%20%26%20HTTP-6E56CF?style=flat-square" alt="15 Isomorphic MCP Tools" /></a>
-  <a href="#适配宿主矩阵"><img src="https://img.shields.io/badge/Hosts-8%2B%20%26%20OpenAI%20SDK-0EA5E9?style=flat-square" alt="8+ Coding Hosts & SDK" /></a>
+  <a href="#五平台原生兼容与集群扩展"><img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-0284C7?style=flat-square" alt="5 Platforms" /></a>
+  <a href="#18-个双面同源-mcp-工具"><img src="https://img.shields.io/badge/MCP-18%20Tools%20stdio%20%26%20HTTP-6E56CF?style=flat-square" alt="18 Isomorphic MCP Tools" /></a>
+  <a href="#实测准确性与性能基准"><img src="https://img.shields.io/badge/60--Case%20Accuracy-93.3%25-10B981?style=flat-square" alt="93.3% Accuracy" /></a>
 </p>
 
-**简体中文** | [English](./README-us.md) · [GitHub 仓库](https://github.com/lianyorker/cinlan-knowledge)
+**简体中文** · [English](./README-us.md) · [交互式官方首页（`/home`）](#web-控制台与在线官方首页) · [GitHub Releases](https://github.com/lianyorker/cinlan-knowledge/releases)
 
-面向超级 Agent、多 Agent 蜂群与工程团队的**云端认知记忆大脑（Cognitive Cloud Brain OS）**。
-
-在一个进程、一个端口（默认 `8424`）、一个 SQLite 数据库文件内，把代码仓库、会话经历、工程铁律、常驻活页面（Living Pages）、实体图谱、可执行技能（`SKILL.md`）与运维手册统一沉淀为**受权限治理、可四路联想、可自进化、跨宿主实时同步**的云端知识基础设施。
+</div>
 
 ---
 
-## 核心特性
+## 为什么选择星澜记忆？
 
-- **四类知识资产 + 项目作用域 + 认识论分型 + 四档权限治理**
-  统一管理 `memory`（支持 `directive` 铁律 / `world` 事实 / `experience` 经历 / `observation` 观察 四类认识论分型与 `global` / `project:<repo>` 作用域隔离）、`skill`（可物化技能包）、`wiki` 与 `codegraph`。新资产默认 `private`，按需显式共享为 `restricted`、`team` 或 `agent`，配合审批门与 **Memory Guard**（PII 凭据 + Prompt Injection 提示词投毒预检）杜绝越权与记忆投毒。
-- **四路并行检索 + 轻量实体图谱 + 多步 Agentic Reflect 反思**
-  融合 **FTS5 词面匹配 + `sqlite-vec` 稠密向量 + 2-hop 实体图谱联想 + 中英双语自然语言时间解析**（支持“上周”/`last 7 days`/`since`/`until` 与 `occurred_at` 双时间戳），每跳严格内嵌 `ACCESSIBLE_SQL` 零侧信道泄露。`asset/ask` 支持 `low / medium / high` 三档预算自主反思循环，返回带 `[1][2]` 出处的答案、推理轨迹与追查实体清单。
-- **常驻源查询活页面（Living Pages）+ 主动上下文编译器 + Git 一键冷启动**
-  - **Living Pages**：支持为任意项目一键初始化 4 份标准架构活页（组件地图、工程红线、关键决策、运维手册），新记忆写入自动标脏、按源查询从团队共享资产自动刷新并保留 ACL 过滤后的 `based_on` 溯源链。
-  - **主动上下文编译器（`context/compile`）**：按当前任务与项目作用域，在预算内动态编排 **Directive 硬铁律 + 活页面 + 4 路任务召回 + 匹配技能**，并执行 XML 框架防闭合转义，彻底消除静态配装预算溢出。
-  - **Experience → Skill 技能蒸馏**：自动聚类高频复现的排障/部署经验，蒸馏为标准可执行 `SKILL.md` 私有草稿进入收件箱。
-  - **Git 仓库一键冷启动**：`ck import --git <repo> --bootstrap-pages` 安全挖掘目录结构与提交演进历史并生成首批项目活页；CLI 钩子自动感知当前仓库 `project:<repo>` 作用域。
-- **蜂群实时共享黑板（SSE）+ 零依赖通用 SDK（`wrapOpenAI`）**
-  新增 `GET /api/v1/events` 强鉴权 SSE 事件流（按团队成员与 `canRead` 逐条过滤、单 Key/全局连接数防 DoS），多 Agent 实时感知新共享知识与活页刷新；`@cinlan/knowledge-sdk` 内置 `CinlanBrainClient` 与 `wrapOpenAI` 透明中间件，一行代码为任意非 MCP 自研 Agent 赋能 fail-open 云端记忆。
-- **15 个双面同源 MCP 工具 + 8+ 主流宿主 + 双语认知大脑控制台**
-  内置 `/panel/brain` 认知大脑页面（活页面管理、实体图谱探索、摄入趋势图与技能蒸馏）、3D 旋涡记忆星图、`/panel/evolution` LLM Requests 可观测日志与零写入 Retain/Memory Guard 沙盒、全站中英双语切换与单机自治热运维。
+大多数记忆工具只做到“把历史对话塞进向量库再搜出来”，停留在**被动检索**阶段；一旦跨项目、跨团队、跨宿主协作或面对需要**跳出既有提示词、自己举一反三**的复杂任务，静态检索就会失效。
+
+**星澜记忆中枢 v3.0** 为超级 Agent、多 Agent 蜂群与工程团队构建了完整的**云端认知记忆 + 自主思考基础设施**：
+
+- **不止记住，更能自主推演（Autonomous Thinking Brain v3.0）**：领域无关地沉淀成功/失败推理轨迹（`Trajectory`）→ 抽象可跨场景迁移的策略演化树（`Decision Model`）→ 后台自主推演用户未显式提及的盲区方案与验证路径（`Dreaming Hypothesis`）→ 新会话自动通过 `context/compile` 与 SSE 主动投喂；实证成立即自动转正为高置信经验记忆。
+- **四路并行检索 + 知识图谱 1-hop/2-hop + 双语时间窗**：单次检索并行融合 **FTS5 词面 + 稠密语义向量 + 实体与知识图谱联想 + 中英双语自然语言时间解析**，叠加 `supersedes` 替代降权与效用反馈闭环，每跳内嵌 `ACCESSIBLE_SQL` 严格零越权。
+- **单机极简 → 高可用多节点集群平滑演进**：个人或中小团队可零外部依赖单进程启动（SQLite WAL + FTS5 + `sqlite-vec`，5,000 条向量资产仅占 **168 MB** 内存）；百人以上组织可一键拉起 **Nginx LB + 多 Hub 无状态节点 + PostgreSQL 17 (`pgvector` HNSW) + Redis 7 Pub/Sub 跨节点事件总线**。
+- **企业级隐私隔离与记忆投毒防护**：四档权限模型（`private / restricted / team / agent`）+ 审批门 + **Memory Guard**（实时拦截 PII 密钥泄露与 Prompt Injection 框架闭合攻击）+ 不可篡改审计日志。
 
 ---
 
-## 系统架构
+## 实测准确性与性能基准
+
+所有指标均由仓库内置脚本在完全隔离的本地数据库上离线实测生成，**零云端刷分、零手工修饰**，欢迎随时一行命令复跑验证：
+
+```bash
+pnpm bench:accuracy   # 60 题 × 6 大维度长程多会话准确性评测
+pnpm bench:perf       # 1,000 / 5,000 条向量资产吞吐、延迟与内存占用实测
+pnpm eval:memory      # 四大认知引擎 SLO 回归门禁
+```
+
+<p align="center">
+  <img src="./docs/assets/benchmark-accuracy.svg" alt="Cinlan Memory v3.0 Accuracy Benchmark" width="100%" />
+</p>
+
+| 评测维度（60 题长程多会话隔离实测） | Cinlan v3.0 四路认知引擎 | 纯 FTS5 词面基线 | 关键机制 |
+|---|---:|---:|---|
+| 1. 单会话精确事实召回 (R@5) | **100.0%** (10/10) | 100.0% (10/10) | BM25 + 标题/标签加权 |
+| 2. 跨会话 2-Hop 实体与图谱联想 (R@5) | **80.0%** (8/10) | 80.0% (8/10) | 实体图谱 + `asset_link` 1-hop 扩展 |
+| 3. 双语自然语言时间窗推理 (Top-1) | **100.0%** (10/10) | 40.0% (4/10) | 自动剥离时间短语 + `occurred_at` 窗内提权 |
+| 4. 知识迭代与 Supersedes 替代消歧 (Top-1) | **100.0%** (10/10) | 0.0% (0/10) | `supersedes` 替代边 + 负反馈降权 |
+| 5. 零 API 本地跨语言语义召回 (R@5) | **80.0%** (8/10) | 0.0% (0/10) | 内置双语多尺度语义向量 + RRF 精排 |
+| 6. 隐私隔离、过期阻断与投毒防护 | **100.0%** (10/10) | 0.0% (0/10) | `ACCESSIBLE_SQL` + 过期过滤 + XML 防闭合 |
+| **综合总分（Overall）** | **93.3% (56/60)** | **36.7% (22/60)** | **+56.6% 绝对提升（纯本地零 API）** |
+
+<p align="center">
+  <img src="./docs/assets/benchmark-latency.svg" alt="Cinlan Memory v3.0 Latency and Footprint" width="100%" />
+</p>
+
+| 数据规模（含 FTS5 + `sqlite-vec` 向量 + 实体图谱） | 写入吞吐 | 4 路检索 p50 / p95 / p99 | 主动编译 `context/compile` p50 / p95 | 进程 RSS 内存 | SQLite 库体积 |
+|---:|---:|---:|---:|---:|---:|
+| **1,000 条资产** | **392 ops/s** | **10.99 / 14.21 / 18.76 ms** | **0.67 / 0.87 ms** | **130.4 MB** | **4.64 MB** |
+| **5,000 条资产** | **233 ops/s** | **44.36 / 51.72 / 57.45 ms** | **1.60 / 2.52 ms** | **168.4 MB** | **21.43 MB** |
+
+> 生产参考：单节点运行 750+ 资产、1024 维外部向量与 6,000+ 实体图谱，实测常驻峰值内存约 **303 MB**，整库磁盘约 **91 MB**。
+
+---
+
+## 自主思考大脑（Autonomous Thinking Brain v3.0）
+
+星澜记忆不写死任何单一行业或场景规则，而是提供**完全领域无关的四阶段自主认知闭环**：
 
 ```text
-         管理与协作面                                   多宿主运行面（开发者本机 / 远端环境）
-  Web 控制台 (/panel/ 3D 星图与治理) ─┐          ┌─ 宿主 ── stdio MCP ──────────▶ ck mcp   ─┐
-  ck import (--docs / --source) ──────┤          ├─ 宿主 ── 启动/每轮/收尾钩子 ─▶ ck hook  ─┤
-  ck rpc / Webhook 事件订阅 ──────────┤          ├─ 宿主 ── 免安装直连 (/mcp) ──────────────┤
-                                      ▼          ▼                                          │
-                  ┌─────────────────────────────────────────────────────────────────────────┴─┐
-                  │ hub   POST /api/v1/<domain>/<action>  │  POST /mcp  │  /panel/  │  /dl/   │
-                  │       Bearer Key 认证 · 细粒度 Key Scopes · 滑动窗口限流 · Gzip/Brotli    │
-                  ├───────────────────────────────────────────────────────────────────────────┤
-                  │ cognitive & evolution                                                     │
-                  │       混合向量化 · Auto-Tag · Auto-Reflect · 图谱发现 · RAG · Webhook     │
-                  ├───────────────────────────────────────────────────────────────────────────┤
-                  │ core  meta │ asset │ access │ loadout │ review │ link │ similarity │ pii  │
-                  │       search (FTS5 + vec0 + 二阶段精排) │ feedback │ evolution │ audit    │
-                  ├───────────────────────────────────────────────────────────────────────────┤
-                  │ SQLite 单文件（WAL · 关系与多版本表 · FTS5 全文索引 · sqlite-vec 向量表） │
-                  └───────────────────────────────────────────────────────────────────────────┘
+  ┌──────────────────────────┐     ┌──────────────────────────────┐
+  │ 1. Trajectory 推理轨迹    │────▶│ 2. Decision Model 抽象决策树 │
+  │ 目标 · 前提 · 尝试 · 负约束 │     │ 前提条件 → 多分支策略 → 反模式 │
+  └──────────────────────────┘     └──────────────┬───────────────┘
+                                                  │  brain/dream (LLM 或零模型确定性推演)
+                                                  ▼
+  ┌──────────────────────────┐     ┌──────────────────────────────┐
+  │ 4. 实证反馈与经验转正     │◀────│ 3. Proactive Hypotheses 假设 │
+  │ 验证成立 → 自动晋升经验记忆 │     │ 跨领域推演盲区路径 B/C + 验证步 │
+  └──────────────────────────┘     └──────────────┬───────────────┘
+                                                  ▼
+                 context/compile 主动注入新会话 + SSE / Webhook 实时广播
 ```
+
+- **严格隐私隔离**：`brain/dream` 严格区分个人推演（`personal=true`，仅读本人私有轨迹并生成私有假设）与团队推演（`personal=false`，需团队管理员权限，且**绝不摄入任何成员的私有轨迹或私有记忆**）。
+- **零外部模型可用**：未配置外部 LLM 时自动启用确定性启发式策略归纳与交叉推演，接入 OpenAI 兼容 LLM 后可自动升级为深度语义推理。
+
+---
+
+## 五平台原生兼容与集群扩展
+
+| 平台 / 架构 | `ck` CLI（纯 JS 零原生依赖） | Hub 服务端（Node ≥ 24 + `sqlite-vec`） | CI 自动验证 |
+|---|:---:|:---:|:---:|
+| **Linux (x86_64)** | 原生支持 | 原生支持（含预编译 `sqlite-vec`） | `ubuntu-latest` |
+| **Linux (ARM64 / aarch64)** | 原生支持 | 原生支持（含预编译 `sqlite-vec`） | `ubuntu-24.04-arm` |
+| **macOS (Apple Silicon / arm64)** | 原生支持 | 原生支持（含预编译 `sqlite-vec`） | `macos-14` |
+| **macOS (Intel / x86_64)** | 原生支持 | 原生支持（含预编译 `sqlite-vec`） | `macos-13` |
+| **Windows (x86_64)** | 原生支持 | 原生支持（含预编译 `sqlite-vec`） | `windows-latest` |
+| **Docker Multi-Arch** | 内置 `/dl/ck.tgz` | `linux/amd64` & `linux/arm64` | Buildx CI |
+
+### 部署模式对比
+
+| 维度 | 单机极简模式（默认） | 高并发多节点 HA 集群模式 |
+|---|---|---|
+| **存储引擎** | SQLite WAL + FTS5 + `sqlite-vec`（单文件） | PostgreSQL 17 + `pgvector` HNSW + `pg_trgm`（`PostgresStorageAdapter`） |
+| **实时事件总线** | 进程内 SSE 黑板 | 零依赖原生 TCP **Redis 7 RESP2 Pub/Sub**（跨节点 SSE 广播 + 回声抑制） |
+| **负载均衡** | 单节点直连或单反代 | Nginx `least_conn` + `/api/v1/events` & `/mcp` 零缓冲流式透传 |
+| **一键启动** | `node packages/hub/lib/bin.js serve` | `docker compose -f docker-compose.cluster.yml up -d --build` |
+| **隐私边界** | 单机强隔离 | `visibility === "private"` 事件**永不发往共享 Redis 总线** |
 
 ---
 
 ## 快速开始
 
-### 一、服务端部署与启动（管理员）
+### 1. 客户端 3 分钟接入（适用于任意平台）
+
+```bash
+# 安装零原生依赖的 ck CLI（从团队 Hub 直接下载）
+npm install -g https://<your-hub-domain>/dl/ck.tgz
+
+# 登录（个人 Key 以 0600 权限保存在 ~/.cinlan-knowledge/）
+ck login --hub https://<your-hub-domain>
+
+# 一键绑定本机编程宿主（Claude Code / Codex / Windsurf / Gemini CLI / OpenCode / Hermes 等）
+ck bind --team <team-slug>
+
+# 为任意 Git 仓库冷启动知识库并初始化 4 份常驻活页面（Living Pages）
+ck import --git . --team <team-slug> --bootstrap-pages
+```
+
+### 2. 服务端单机部署
 
 环境要求：**Node.js ≥ 24**、**pnpm 10.33.0**。
 
 ```bash
-# 1. 安装依赖并全量构建（含前端控制台与 ck 客户端分发包）
 pnpm install
 pnpm pack:ck
 
-# 2. 准备配置文件 knowledge.config.json
-cat > knowledge.config.json << 'EOF'
-{
-  "dataDir": "./data",
-  "listen": { "host": "127.0.0.1", "port": 8424, "allowedOrigins": [] },
-  "limits": { "maxBodyBytes": 26214400, "maxContentBytes": 262144, "maxFileBytes": 5242880 },
-  "log": { "level": "info" },
-  "embedding": { "dims": 256, "provider": "local" },
-  "backup": { "every": "24h", "keep": 14 },
-  "evolution": {
-    "every": "6h",
-    "adopt_after_hours": 24,
-    "archive_after_days": 14,
-    "auto_loadout": true,
-    "auto_budget_chars": 12000,
-    "auto_inject_max": 6,
-    "auto_catalog_max": 25
-  }
-}
-EOF
+# 初始化首个系统管理员（明文 Key 只展示一次）
+node packages/hub/lib/bin.js bootstrap --config ./knowledge.config.json --name admin --display-name "管理员"
 
-# 3. 初始化首个系统管理员（仅首次执行，明文 Key 只显示一次，请妥善保存）
-node packages/hub/dist/bin.js bootstrap --config ./knowledge.config.json --name admin --display-name "管理员"
-
-# 4. 将客户端安装包放入下载目录（供团队成员一键 npm i -g 安装）
+# 拷贝 CLI 分发包供团队成员安装
 mkdir -p ./data/dl && cp ./dist/ck.tgz ./data/dl/ck.tgz
 
-# 5. 启动 Hub 服务
-node packages/hub/dist/bin.js serve --config ./knowledge.config.json
+# 启动 Hub（默认监听 8424，控制台 /panel/，官方首页 /home）
+node packages/hub/lib/bin.js serve --config ./knowledge.config.json
 ```
 
-启动后浏览器访问 `http://127.0.0.1:8424/panel/` 登录控制台：
-- 在 **团队** 创建团队并添加成员；
-- 在 **自进化与模型** 可免重启在线配置 OpenAI 兼容 LLM、远端语义向量模型（如 `baai/bge-m3` `1024d`）与事件通知 Webhook。
-
----
-
-### 二、团队成员 3 分钟接入（客户端）
-
-成员拿到管理员签发的个人密钥（或在控制台 **访问控制** 自行签发密钥）后，在本机终端执行：
+### 3. Docker 多节点 HA 集群一键启动
 
 ```bash
-# 1. 从团队 Hub 直接全局安装 ck CLI
-npm install -g https://<your-hub-domain>/dl/ck.tgz
+export CK_PG_PASSWORD="change_to_a_strong_secret"
+docker compose -f docker-compose.cluster.yml up -d --build
 
-# 2. 登录（回车后粘贴个人 Key，以 0600 权限保存在 ~/.cinlan-knowledge/）
-ck login --hub https://<your-hub-domain>
-
-# 3. 一键预览并写入宿主配置（以 claude-code 为例，先不带 --write 预览，确认无误加 --write 落盘）
-ck setup --host claude-code --agent <team-slug>/my-agent --write
-
-# 4. 全链路自检（核对配置、连通性、版本、钩子、Skill 目录与配装解析）
-ck doctor --host claude-code
+# 查看集群拓扑与 Redis Pub/Sub 连接状态
+curl -s -X POST http://127.0.0.1:8424/api/v1/cluster/status \
+  -H "Authorization: Bearer $CK_ADMIN_KEY" -H "Content-Type: application/json" -d '{}'
 ```
 
-> 装不了 Node.js / `ck` 的受限环境可直接使用 **A0 免安装 HTTP MCP**，详见控制台 `/panel/guide` 自动生成的客户端配置片段。
+### 4. 三行代码接入任意非 MCP 自研 Agent（TypeScript SDK）
 
----
+```ts
+import OpenAI from "openai";
+import { CinlanBrainClient, wrapOpenAI } from "@cinlan/knowledge-sdk";
 
-### 三、开启「零督促自动回忆 + 会话自动沉淀」（推荐）
+const brain = new CinlanBrainClient({
+  hubUrl: "https://<your-hub-domain>",
+  apiKey: process.env.CK_USER_KEY!,
+  team: "engineering",
+  scope: "project:core-api",
+});
 
-在支持生命周期钩子的宿主（如 Claude Code `~/.claude/settings.json`）中配置 `UserPromptSubmit` 与 `SessionEnd`，即可实现**发问前自动带入相关历史方案、结束后自动提炼草稿**：
-
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "ck hook prompt-recall --host claude-code --agent <team-slug>/my-agent",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "SessionEnd": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "ck hook session-end --host claude-code --agent <team-slug>/my-agent",
-            "timeout": 15
-          }
-        ]
-      }
-    ]
-  }
-}
+// 每次对话自动编译注入 Directives + 活页面 + 决策模型 + 后台推演假设（严格 fail-open）
+const openai = wrapOpenAI(new OpenAI(), brain);
 ```
 
 ---
 
-## 适配宿主矩阵
+## 18 个双面同源 MCP 工具
 
-| 宿主标识（`--host`） | 客户端名称 | 接入通道 | 启动配装与技能物化 |
-| --- | --- | --- | --- |
-| `claude-code` | Claude Code | `stdio` / `http` MCP + `SessionStart` / `UserPromptSubmit` / `SessionEnd` 钩子 | `~/.claude/skills` 自动物化 |
-| `windsurf` | Windsurf (Cascade) | `stdio` / `http` MCP | `~/.codeium/windsurf/skills` 自动物化 |
-| `codex` | Codex CLI | `stdio` / `http` MCP + `hooks.json` 信任签名自动注册 | `~/.agents/skills` 自动物化 |
-| `gemini-cli` | Gemini CLI | `stdio` / `http` MCP + `SessionStart` 钩子 | `~/.gemini/skills` 自动物化 |
-| `opencode` | OpenCode | `stdio` (`local`) / `http` (`remote`) MCP | `~/.config/opencode/skills` 自动物化 |
-| `hermes` | Hermes Agent | `stdio` / `http` MCP + `pre_llm_call` 钩子与批准表同步 | `~/.hermes/skills` 自动物化 |
-| `cinlan-harness` | Cinlan Harness | YAML 标记块结构化接入 | `~/.cinlan-harness/skills` 自动物化 |
-| `dsh` | DSH | YAML 标记块结构化接入 | `~/.dsh/skills` 自动物化 |
-| `generic` | 其他任意 MCP 客户端 | `ck setup --host generic --agent <team>/<name>` 打印标准片段 | 按客户端支持配置 |
+本地 stdio（`ck mcp`）与远端免安装 Streamable HTTP（`POST /mcp`）提供完全一致的 **18 个核心工具**：
+
+| 分组 | 工具名 | 核心用途 |
+|---|---|---|
+| **检索与深度反思 (4)** | `knowledge_search` / `knowledge_open` / `knowledge_history` / `knowledge_ask` | 四路检索（BM25+向量+实体/图谱+时间窗）、按版本读全文、版本演进与多步 Agentic Reflect 问答 |
+| **沉淀与生命周期 (4)** | `knowledge_save` / `knowledge_forget` / `knowledge_restore` / `knowledge_extract` | 带 Memory Guard 防护写入记忆、软遗忘与恢复、从会话文本按策略抽取记忆候选 |
+| **协作治理与图谱 (5)** | `knowledge_share` / `knowledge_status` / `knowledge_feedback` / `knowledge_link` / `knowledge_session_report` | 权限提升与审批、配装状态、效用反馈闭环、知识图谱关联边、会话用量上报 |
+| **认知活页与上下文 (2)** | `knowledge_pages` / `knowledge_compile_context` | 读取/刷新常驻活页面（Living Pages）、按当前任务动态编译结构化 `<cinlan_brain>` 上下文 |
+| **自主思考内核 v3.0 (3)** | `knowledge_record_trajectory` / `knowledge_hypotheses` / `knowledge_dream` | 沉淀任务推理轨迹、读取/验证并转正后台假设、触发个人或团队自主思考循环 |
 
 ---
 
-## 15 个同源 MCP 工具全景
+## Web 控制台与在线官方首页
 
-所有工具在 `ck mcp`（stdio）与 `POST /mcp`（HTTP）双端逐字段同源：
+启动 Hub 后可直接访问：
 
-| 分类 | 工具名 | 用途说明 |
-| --- | --- | --- |
-| **检索与反思** | `knowledge_search` | 四路并行检索（FTS5 + 向量 + 2-hop 实体图谱 + 时间解析）；支持 `scope` / `memory_kinds` / `since` / `until` / `types` / `tags` |
-| | `knowledge_open` | 按资产 ID（及可选历史版本号）读取完整正文与附属文件列表，并记录真实打开热度 |
-| | `knowledge_ask` | 支持 `budget=low\|medium\|high` 的多步 Agentic Reflect 溯源反思问答，返回带 `[1][2]` 出处的结论、推理轨迹与追查实体 |
-| | `knowledge_compile_context` | **主动上下文编译器**：按任务与项目作用域动态组装 Directive + 活页面 + 4 路任务召回 + 技能路由 |
-| | `knowledge_pages` | 查阅或刷新团队/项目作用域下的常驻活页面（Living Pages） |
-| | `knowledge_history` | 查看指定可读资产的已提交版本演进历史 |
-| **沉淀与进化** | `knowledge_save` | 新建本人私有记忆（支持 `scope` / `memory_kind` / `occurred_at` 与自动去重）或提交新版本纠正 |
-| | `knowledge_session_report` | 会话内批量上报 1~5 条原子候选记忆，直落私有收件箱草稿并累计跨会话实证数 |
-| | `knowledge_extract` | 按 `concise` / `exhaustive` / `verbatim` / `git` 策略自动提炼结构化草稿并附带 Memory Guard 预警 |
-| | `knowledge_feedback` | 对记忆标记 `helpful` / `outdated` / `wrong`，直接驱动检索排序与自进化优胜劣汰 |
-| **共享与治理** | `knowledge_share` | 申请将私有资产提升为团队共享（按团队策略直通或生成审批单） |
-| | `knowledge_link` | 查询、创建或删除资产间的有向知识图谱边（`supersedes` / `contradicts` / `depends_on` / `derived_from` / `relates_to`） |
-| | `knowledge_forget` | 归档当前团队下本人的私有记忆（立即退出检索与新配装） |
-| | `knowledge_restore` | 恢复本人已归档的私有记忆 |
-| | `knowledge_status` | 自检连通性、用户/团队/Agent、配装来源回执、缓存一致性、待审数量及当前密钥 `key_scopes` 权限模式 |
+- **`/home`（`/panel/home`）**：免登录交互式官方首页（可拖动旋转的 4 维认知记忆网络、实测准确性与延迟仪表盘、自主思考流水线与一键复制部署命令）。
+- **`/panel/space`**：3D 旋涡记忆星图与投递预算预览。
+- **`/panel/brain`**：认知大脑工作台（常驻活页面、零噪声实体图谱、摄入趋势与技能蒸馏、**自主思考与假设**四大页签）。
+- **`/panel/evolution`**：LLM / 向量模型热配置、LLM Requests 可观测日志、零落库抽取/防护沙盒与集群运维状态。
 
 ---
 
-## `ck` 命令行速查
+## 安全与开源协议
 
-```bash
-# 身份与体检
-ck login --hub <url> [--no-verify]
-ck doctor [--host <host>]
-ck --version
-
-# 宿主配置接线与技能物化同步
-ck setup --host <host> --agent <team>/<name> [--transport stdio|http] [--rules] [--write]
-ck skills sync --host <host> --agent <team>/<name>
-
-# 运行时通道与自动化钩子
-ck mcp --host <host> --agent <team>/<name> [--baseline brief|full]
-ck hook session-start --host <host> --agent <team>/<name>
-ck hook prompt-recall --host <host> --agent <team>/<name> [--prompt <text>]
-ck hook session-end --host <host> --agent <team>/<name> [--file <transcript-path>]
-
-# Git 仓库一键冷启动（挖掘目录架构与近期提交，可选 --share 共享与 --bootstrap-pages 生成 4 份标准活页面）
-ck import --git <repo-dir> --team <slug> [--scope project:<name>] [--commits 40] [--share] [--bootstrap-pages] [--dry-run]
-
-# 批量导入 Markdown 文档目录 / Wiki 知识库（解析 Frontmatter，支持 --share 团队共享与增量 --update）
-ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--share] [--dry-run] [--update]
-
-# 递归批量导入任意目录树下的技能包（SKILL.md + 附属脚本/模板，支持高达 600 文件/技能包）
-ck import --skills <dir> --team <slug> [--tags a,b] [--share] [--yes] [--dry-run] [--update]
-
-# 批量导入本机客户端既有技能（SKILL.md）
-ck import --source <host> [--team <slug>] [--workspace <dir>] [--share] [--yes] [--dry-run] [--update]
-
-# 外置向量同步、单资产/团队心智反射与通用 RPC 调试
-ck embeddings sync --url <base> --model <model> [--api-key <key>] [--team <slug>] [--dry-run]
-ck reflect --team <slug> --url <base> --model <model> [--api-key <key>] [--dry-run]
-ck rpc <domain/action> '<json-body>'
-```
-
----
-
-## 安全、权限与运维设计
-
-- **最小权限密钥（Key Scopes）与零停机轮换**：支持签发仅含 `read`、`write`、`mcp`、`admin` 子集的受限密钥（例如给只读 Agent 仅授 `["read", "mcp"]`）；支持 `user-key/rotate` 一键签发同配置新密钥并原子吊销旧密钥；数据库仅存储密钥 SHA-256 摘要。
-- **防泄密审计**：`audit` 表仅追加（append-only），内核层强制拦截任何包含正文、文件字节、密码或密钥字样的字段；控制台支持按条件筛选并一键导出 **CSV（UTF-8 BOM）** 与 **JSON**。
-- **异步事件 Webhook**：支持为 `review.pending`（新审批待办）、`evolution.reflect`（心智模型蒸馏完成）、`system.error`（后台调度异常）配置 HTTP/HTTPS 推送与 `X-CK-Signature`（HMAC-SHA256）验签，超时隔离永不阻塞主事务。
-- **在线热运维**：控制台一键触发 `system/backup`（`VACUUM INTO` 一致性热快照与自动轮转）、`system/integrity`（全库现行版本哈希与 FTS 索引一致性复算）和 `system/compact`（清理孤儿向量分块、陈旧拒稿并执行 `VACUUM + PRAGMA optimize` 回收磁盘空间）。
-
----
-
-## 仓库结构与质量门禁
-
-```text
-cinlan-knowledge/
-  packages/
-    sdk/       @cinlan/knowledge-sdk    RPC 契约类型、实体定义、统一信封与错误码枚举
-    core/      @cinlan/knowledge-core   零 HTTP 领域内核（权限矩阵、配装、检索精排、图谱、自进化、审计、备份）
-    mcp/       @cinlan/knowledge-mcp    15 个同源 MCP 工具定义与 instructions 渲染
-    hub/       @cinlan/knowledge-hub    HTTP 服务、/mcp 端点、认知与自进化调度、热配置、Webhook 与静态面板托管
-    cli/       @cinlan/knowledge-cli    ck 命令行工具（接入、体检、钩子、技能同步、文档与技能导入）
-    panel/     @cinlan/knowledge-panel  Web 管理控制台（React 19 + TDesign + Three.js 3D 旋涡星图）
-  agents/      8 大宿主接入声明（host.json）与配置模板
-  scripts/     ck.tgz 独立打包脚本、记忆智能基准评测与端到端隔离验收套件
-  docs/        架构蓝图、数据模型、API 规范与运营 SOP
-```
-
-### 本地开发与全量验收
-
-```bash
-pnpm build          # 全仓拓扑构建
-pnpm typecheck      # 6 个子包严格类型检查
-pnpm test           # 全量单元测试（权限矩阵、防泄露、双面 MCP 同源、自进化、导入与钩子）
-pnpm eval:memory    # 记忆智能基准评测（跨语言混合召回 Recall@5、自动配装不变量、负反馈安全、自进化收敛）
-pnpm e2e            # 后端全生命周期配装、共享审批与吊销隔离 E2E
-pnpm e2e:panel      # 无头浏览器控制台 11 项全流程 + 320px~1920px 响应式零溢出验收
-pnpm pack:ck        # 产出可独立分发的 dist/ck.tgz
-```
-
----
-
-## 设计与运维文档索引
-
-- [docs/blueprint.md](docs/blueprint.md) —— 架构不变量、分层边界与红线约定
-- [docs/architecture.md](docs/architecture.md) —— 核心组件、主数据流、运行面通道与部署形态
-- [docs/hosts.md](docs/hosts.md) —— 宿主适配矩阵、A0–A3 接入等级与新增宿主规范
-- [docs/loadout.md](docs/loadout.md) —— 配装解析算法、预算控制、分层压缩与 Skill 物化机制
-- [docs/data-model.md](docs/data-model.md) —— SQLite Schema、可见性权限矩阵、版本状态机与审批策略
-- [docs/api.md](docs/api.md) —— HTTP RPC 与 `/mcp` 协议契约、错误码枚举及请求示例
-- [docs/install.md](docs/install.md) —— 生产环境部署、Systemd 托管、备份恢复与故障排查指南
-- [docs/sop.md](docs/sop.md) —— 研发验收门禁与日常团队知识治理运营 SOP
-- [docs/decisions.md](docs/decisions.md) —— 关键架构取舍记录与演进台账
-- [docs/comparison.md](docs/comparison.md) —— 架构定位、能力边界与演进路线
+- **安全基线**：Bearer Token 常量时间比对（`timingSafeEqual`）、Key Scopes 最小权限、防 SSRF 远端回调校验、Memory Guard PII/投毒拦截、XML 边界防闭合转义、只增不改元数据审计日志。
+- **开源协议**：本项目基于 [Apache-2.0 License](./LICENSE) 开源。

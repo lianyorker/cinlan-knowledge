@@ -18,6 +18,8 @@ import { loadConfig } from "./config.js";
 import { backfillEmbeddings, runConsolidation } from "./cognitive.js";
 import { dispatchWebhook } from "./notify.js";
 import { loadRuntimeOverride } from "./runtime-config.js";
+import { attachClusterBus, getClusterBus } from "./events.js";
+import { InMemoryClusterBus, RedisClusterBus } from "./cluster.js";
 
 /** 发布目录与仓库同构（install.md §3）：panel 的构建产物在兄弟包 `packages/panel/dist`。 */
 const PANEL_DIR = fileURLToPath(new URL("../../panel/dist", import.meta.url));
@@ -53,6 +55,11 @@ async function bootstrap(argv: string[]): Promise<void> {
   mkdirSync(config.dataDir, { recursive: true });
   mkdirSync(join(config.dataDir, "dl"), { recursive: true });
   const db = openDatabase({ file: join(config.dataDir, "knowledge.db") });
+  if (config.cluster?.redisUrl) {
+    attachClusterBus(new RedisClusterBus(config.cluster.redisUrl, config.cluster.nodeId), db);
+  } else if (config.cluster?.nodeId) {
+    attachClusterBus(new InMemoryClusterBus(config.cluster.nodeId), db);
+  }
   try {
     if (countUsers(db) > 0) die(`already bootstrapped: ${config.dataDir} has users`);
     const user = createUser(db, { name, display_name: displayName, is_system_admin: true });
@@ -80,6 +87,11 @@ async function serve(argv: string[]): Promise<void> {
   // 合并控制台热保存的运行时覆盖配置（<dataDir>/cognitive.runtime.json）
   loadRuntimeOverride(config);
   const db = openDatabase({ file: join(config.dataDir, "knowledge.db") });
+  if (config.cluster?.redisUrl) {
+    attachClusterBus(new RedisClusterBus(config.cluster.redisUrl, config.cluster.nodeId), db);
+  } else if (config.cluster?.nodeId) {
+    attachClusterBus(new InMemoryClusterBus(config.cluster.nodeId), db);
+  }
   // O-9：配置了 embedding 才建 vec0 索引；扩展加载失败时纯 FTS 降级启动（openDatabase 已尽力加载）
   if (config.embedding !== undefined && !ensureVec0(db, config.embedding.dims)) {
     process.stderr.write(
@@ -280,6 +292,7 @@ async function serve(argv: string[]): Promise<void> {
     if (backupTimer !== null) clearInterval(backupTimer);
     if (evolutionTimer !== null) clearInterval(evolutionTimer);
     if (cognitiveTimer !== null) clearInterval(cognitiveTimer);
+    getClusterBus().close();
     server.close(() => {
       closeDatabase(db);
       process.exit(0);
@@ -298,6 +311,11 @@ async function backup(argv: string[]): Promise<void> {
   if (existsSync(out)) die(`refusing to overwrite existing file: ${out}`);
   mkdirSync(config.dataDir, { recursive: true });
   const db = openDatabase({ file: join(config.dataDir, "knowledge.db") });
+  if (config.cluster?.redisUrl) {
+    attachClusterBus(new RedisClusterBus(config.cluster.redisUrl, config.cluster.nodeId), db);
+  } else if (config.cluster?.nodeId) {
+    attachClusterBus(new InMemoryClusterBus(config.cluster.nodeId), db);
+  }
   try {
     backupTo(db, out);
     process.stdout.write(JSON.stringify({ backed_up: out }) + "\n");

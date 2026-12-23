@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Input } from "tdesign-react";
 import { MoonIcon, SunnyIcon } from "tdesign-icons-react";
-import { useApp } from "../app/context.js";
+import { useApp, useNavigate } from "../app/context.js";
 import { BrandMark } from "../app/BrandMark.js";
 import { toApiError } from "../app/ui.js";
 import { describeErrorCode } from "../lib/errors.js";
@@ -10,6 +10,7 @@ import { useI18n } from "../lib/i18n.js";
 /** 登录：面板与 Hub 同源，地址不需要用户填写；User Key 从表单输入 → `auth/verify`。 */
 export function LoginPage(props: { dark?: boolean; toggleTheme?(): void } = {}) {
   const app = useApp();
+  const navigate = useNavigate();
   const { lang, toggleLang, tr } = useI18n();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,6 +37,14 @@ export function LoginPage(props: { dark?: boolean; toggleTheme?(): void } = {}) 
   return (
     <div className="ck-login">
       <div className="ck-login-toolbar">
+        <button
+          type="button"
+          className="ck-icon-btn"
+          style={{ width: "auto", padding: "0 12px", fontSize: 12.5, fontWeight: 600 }}
+          onClick={() => navigate("/panel/home")}
+        >
+          {tr("官网首页", "Home")}
+        </button>
         <button
           type="button"
           className="ck-icon-btn ck-lang-btn"

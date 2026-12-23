@@ -101,7 +101,7 @@ export function sanitizeCompiledText(text: string): { text: string; redactions: 
     return "";
   });
   out = out.replace(
-    /<(\/?)(cinlan_knowledge[a-z_]*|cinlan_brain[a-z_]*|directives|living_pages|recalled_memories|core|skills|catalog|tools|system)(\s[^<>]*)?>/gi,
+    /<(\/?)(cinlan_knowledge[a-z_]*|cinlan_brain[a-z_]*|directives|living_pages|recalled_memories|decision_models|proactive_hypotheses|core|skills|catalog|tools|system)(\s[^<>]*)?>/gi,
     (_m, slash: string, tag: string, attrs?: string) => {
       redactions++;
       return `&lt;${slash}${tag}${attrs ?? ""}&gt;`;

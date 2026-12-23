@@ -26,7 +26,9 @@ import {
   extractMemoriesWithStrategy,
   refreshLivingPages,
 } from "./brain.js";
-import { publishSwarmEvent } from "./events.js";
+import { publishSwarmEvent, activeSseSubscribers, getClusterBus } from "./events.js";
+import { runDreamCycle } from "./dreaming.js";
+import { buildClusterStatus } from "./cluster.js";
 import {
   applyRuntimeConfig,
   buildCognitiveStatus,
@@ -1487,6 +1489,7 @@ register("context/compile", async (ctx, body) => {
     "budget_chars",
     "max_skills",
     "include_living_pages",
+    "include_proactive",
   ]);
   let queryEmbedding: number[] | undefined;
   if (typeof body["task"] === "string" && body["task"].trim() !== "" && ctx.config?.embedding?.provider !== undefined) {
@@ -1535,6 +1538,126 @@ register("cognitive/test-extract", async (ctx, body) => {
     entities: res.entities,
     guard_findings: res.guard_findings,
   };
+});
+
+// ---------------------------------------------------------------------------
+// 自主思考大脑 v3.0：轨迹沉淀 / 抽象决策模型 / 后台盲区假设推演 / 集群状态
+// ---------------------------------------------------------------------------
+
+write("trajectory/record", (ctx, body) => {
+  rejectUnknownKeys(body, [
+    "team_id",
+    "team",
+    "scope",
+    "goal",
+    "approach",
+    "preconditions",
+    "outcome",
+    "lessons",
+    "constraints",
+    "tags",
+    "related_asset_ids",
+    "visibility",
+  ]);
+  const out = core.recordTrajectory(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "trajectory", id: out.trajectory.id },
+    detail: { team: out.trajectory.team_id, scope: out.trajectory.scope, outcome: out.trajectory.outcome, visibility: out.trajectory.visibility },
+    afterCommit: () => {
+      publishSwarmEvent(ctx.db, {
+        type: "trajectory.recorded",
+        team_id: out.trajectory.team_id,
+        scope: out.trajectory.scope,
+        visibility: out.trajectory.visibility,
+        actor_user_id: ctx.user.id,
+        summary: out.trajectory.goal.slice(0, 100),
+      });
+    },
+  };
+});
+
+register("trajectory/list", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "outcome", "limit"]);
+  return core.listTrajectories(ctx.db, ctx.principal, body);
+});
+
+register("decision/list", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "status", "limit"]);
+  return core.listDecisionModels(ctx.db, ctx.principal, body);
+});
+
+write("decision/upsert", (ctx, body) => {
+  rejectUnknownKeys(body, [
+    "team_id",
+    "team",
+    "scope",
+    "slug",
+    "title",
+    "domain_tags",
+    "preconditions",
+    "strategies",
+    "anti_patterns",
+    "confidence",
+    "status",
+  ]);
+  const out = core.upsertDecisionModel(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "decision_model", id: out.decision.id },
+    detail: { slug: out.decision.slug, scope: out.decision.scope, created: out.created },
+    afterCommit: () => {
+      publishSwarmEvent(ctx.db, {
+        type: "decision.evolved",
+        team_id: out.decision.team_id,
+        scope: out.decision.scope,
+        decision_id: out.decision.id,
+        visibility: "team",
+        actor_user_id: ctx.user.id,
+        summary: out.decision.title,
+      });
+    },
+  };
+});
+
+register("hypothesis/list", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "status", "limit"]);
+  return core.listHypotheses(ctx.db, ctx.principal, body);
+});
+
+write("hypothesis/resolve", (ctx, body) => {
+  rejectUnknownKeys(body, ["hypothesis_id", "status", "note", "promote_memory"]);
+  const out = core.resolveHypothesis(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "hypothesis", id: out.hypothesis.id },
+    detail: { status: out.hypothesis.status, promoted_asset_id: out.promoted_asset_id ?? null },
+    afterCommit: () => {
+      publishSwarmEvent(ctx.db, {
+        type: "hypothesis.resolved",
+        team_id: out.hypothesis.team_id,
+        scope: out.hypothesis.scope,
+        hypothesis_id: out.hypothesis.id,
+        visibility: out.hypothesis.visibility,
+        actor_user_id: ctx.user.id,
+        summary: `${out.hypothesis.status}: ${out.hypothesis.title}`,
+      });
+    },
+  };
+});
+
+register("brain/dream", async (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "personal", "dry_run"]);
+  return await runDreamCycle(ctx.db, ctx.principal, ctx.config, body, ctx.request_id);
+});
+
+register("cluster/status", (ctx) => {
+  core.requireSystemAdmin(ctx.user);
+  return buildClusterStatus({
+    storage: ctx.config?.cluster?.storage ?? "sqlite",
+    bus: getClusterBus(),
+    sseLocalSubscribers: activeSseSubscribers(),
+  });
 });
 
 // VACUUM 不能在事务里跑，所以不经 write()：先出备份，再单独记一条审计。

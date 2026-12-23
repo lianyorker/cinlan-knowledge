@@ -104,6 +104,15 @@ export const P1_ACTIONS = [
   "cognitive/llm-logs",
   "cognitive/trends",
   "cognitive/test-extract",
+  // v3.0 自主思考大脑与企业级集群
+  "trajectory/record",
+  "trajectory/list",
+  "decision/list",
+  "decision/upsert",
+  "hypothesis/list",
+  "hypothesis/resolve",
+  "brain/dream",
+  "cluster/status",
 ] as const satisfies readonly ActionName[];
 
 const P1_SET: ReadonlySet<string> = new Set(P1_ACTIONS);

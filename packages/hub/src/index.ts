@@ -34,4 +34,14 @@ export {
   publishSwarmEvent,
   activeSseSubscribers,
   closeAllSseSubscribers,
+  attachClusterBus,
+  getClusterBus,
 } from "./events.js";
+export { runDreamCycle } from "./dreaming.js";
+export {
+  InMemoryClusterBus,
+  RedisClusterBus,
+  parseRespMessages,
+  buildClusterStatus,
+  type ClusterBus,
+} from "./cluster.js";

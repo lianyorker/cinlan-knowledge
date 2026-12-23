@@ -48,7 +48,14 @@ export interface CognitiveConfig {
   llm?: CognitiveLlmConfig;
 }
 
-export const WEBHOOK_EVENTS: readonly WebhookEvent[] = ["review.pending", "evolution.reflect", "system.error"] as const;
+export const WEBHOOK_EVENTS: readonly WebhookEvent[] = ["review.pending", "evolution.reflect", "brain.hypothesis", "system.error"] as const;
+
+export interface ClusterConfig {
+  storage?: "sqlite" | "postgres";
+  postgresUrl?: string;
+  redisUrl?: string;
+  nodeId?: string;
+}
 
 export interface WebhookConfig {
   /** 是否开启异步事件推送；缺省在存在 url 时视为 true。 */
@@ -82,6 +89,8 @@ export interface HubConfig {
   cognitive?: CognitiveConfig;
   /** 异步事件通知 Webhook（审批提醒 / 心智模型蒸馏完成 / 后台调度异常）。 */
   webhook?: WebhookConfig;
+  /** 可选多节点集群配置（PostgreSQL + Redis Pub/Sub 跨节点事件扇出）。 */
+  cluster?: ClusterConfig;
 }
 
 export interface ConfigLoadResult {
@@ -416,6 +425,37 @@ export function loadConfig(file: string): ConfigLoadResult {
     }
   }
 
+  let cluster: ClusterConfig | undefined;
+  if (src.cluster !== undefined) {
+    const given = src.cluster as Record<string, unknown> | null;
+    if (given === null || typeof given !== "object" || Array.isArray(given)) {
+      problems.push("cluster: object { storage?, postgresUrl?, redisUrl?, nodeId? }");
+    } else {
+      const storage = given.storage === undefined ? "sqlite" : given.storage;
+      if (storage !== "sqlite" && storage !== "postgres") {
+        problems.push('cluster.storage: "sqlite" | "postgres"');
+      }
+      const postgresUrl = parseOptionalNonEmptyString(given, "postgresUrl", "cluster", problems);
+      if (postgresUrl && !/^postgres(?:ql)?:\/\//i.test(postgresUrl)) {
+        problems.push("cluster.postgresUrl: must start with postgres:// or postgresql://");
+      }
+      if (storage === "postgres" && !postgresUrl) {
+        problems.push("cluster.postgresUrl: required when cluster.storage is postgres");
+      }
+      const redisUrl = parseOptionalNonEmptyString(given, "redisUrl", "cluster", problems);
+      if (redisUrl && !/^redis:\/\//i.test(redisUrl)) {
+        problems.push("cluster.redisUrl: must start with redis://");
+      }
+      const nodeId = parseOptionalNonEmptyString(given, "nodeId", "cluster", problems);
+      cluster = {
+        storage: storage === "postgres" ? "postgres" : "sqlite",
+        ...(postgresUrl ? { postgresUrl } : {}),
+        ...(redisUrl ? { redisUrl } : {}),
+        ...(nodeId ? { nodeId } : {}),
+      };
+    }
+  }
+
   if (problems.length > 0) return { config: null, problems };
 
   return {
@@ -429,6 +469,7 @@ export function loadConfig(file: string): ConfigLoadResult {
       ...(evolution ? { evolution } : {}),
       ...(cognitive ? { cognitive } : {}),
       ...(webhook ? { webhook } : {}),
+      ...(cluster ? { cluster } : {}),
     },
     problems: [],
   };

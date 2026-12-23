@@ -1,0 +1,90 @@
+# High-Availability Multi-Node Cluster Stack for Cinlan Memory Hub v3.0
+# Includes: Nginx LB + 2x Hub Nodes + Redis 7 Pub/Sub Bus + PostgreSQL 17 (pgvector)
+#
+# Quick start:
+#   docker compose -f docker-compose.cluster.yml up -d --build
+#   # Inspect cluster status: POST http://localhost:8424/api/v1/cluster/status
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cinlan_memory
+      POSTGRES_USER: cinlan
+      POSTGRES_PASSWORD: ${CK_PG_PASSWORD:-change_me_in_production}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cinlan -d cinlan_memory"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  hub-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      CK_NODE_ID: hub-1
+      CK_REDIS_URL: redis://redis:6379
+      CK_PG_URL: postgres://cinlan:${CK_PG_PASSWORD:-change_me_in_production}@postgres:5432/cinlan_memory
+    volumes:
+      - hub1_data:/data
+    command:
+      - serve
+      - --config
+      - /data/hub.json
+
+  hub-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      CK_NODE_ID: hub-2
+      CK_REDIS_URL: redis://redis:6379
+      CK_PG_URL: postgres://cinlan:${CK_PG_PASSWORD:-change_me_in_production}@postgres:5432/cinlan_memory
+    volumes:
+      - hub2_data:/data
+    command:
+      - serve
+      - --config
+      - /data/hub.json
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - hub-1
+      - hub-2
+    ports:
+      - "${CK_HTTP_PORT:-8424}:80"
+    volumes:
+      - ./deploy/nginx-cluster.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  pg_data:
+  hub1_data:
+  hub2_data:

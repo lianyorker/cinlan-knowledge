@@ -234,20 +234,23 @@ test("T10: official client completes the handshake against the face", async () =
   }
 });
 
-test("T10: tools/list exposes exactly the fifteen knowledge tools", async () => {
+test("T10: tools/list exposes exactly the eighteen knowledge tools", async () => {
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
       "knowledge_ask",
       "knowledge_compile_context",
+      "knowledge_dream",
       "knowledge_extract",
       "knowledge_feedback",
       "knowledge_forget",
       "knowledge_history",
+      "knowledge_hypotheses",
       "knowledge_link",
       "knowledge_open",
       "knowledge_pages",
+      "knowledge_record_trajectory",
       "knowledge_restore",
       "knowledge_save",
       "knowledge_search",

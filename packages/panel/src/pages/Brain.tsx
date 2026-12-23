@@ -5,16 +5,31 @@ import {
   Activity,
   BookOpen,
   Brain,
+  CheckCircle2,
+  Compass,
   FileText,
+  Lightbulb,
   Network,
   Pause,
   Play,
   Plus,
+  Route as RouteIcon,
   Sparkles,
   Trash2,
   Wand2,
+  XCircle,
 } from "lucide-react";
-import type { ActionRes, Entity, EntityDetail, EntityKind, LivingPage } from "@cinlan/knowledge-sdk";
+import type {
+  ActionRes,
+  DecisionModel,
+  Entity,
+  EntityDetail,
+  EntityKind,
+  Hypothesis,
+  LivingPage,
+  Trajectory,
+  TrajectoryOutcome,
+} from "@cinlan/knowledge-sdk";
 import { buildPath, useApp, useNavigate } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
 import { formatTime } from "../lib/format.js";
@@ -22,7 +37,7 @@ import { canManageTeam } from "../lib/roles.js";
 import { localizedRecord, tr } from "../lib/i18n.js";
 import "./brain.css";
 
-type BrainTab = "pages" | "entities" | "trends";
+type BrainTab = "pages" | "entities" | "trends" | "thinking";
 
 const ENTITY_KIND_LABELS: Record<EntityKind, string> = localizedRecord(
   {
@@ -78,6 +93,21 @@ export function BrainPage() {
   const [minExp, setMinExp] = useState<number>(2);
   const [distillResult, setDistillResult] = useState<ActionRes<"evolution/distill-skills"> | null>(null);
 
+  // Autonomous Thinking state (v3.0)
+  const [thinkingScope, setThinkingScope] = useState("");
+  const [trajOpen, setTrajOpen] = useState(false);
+  const [trajGoal, setTrajGoal] = useState("");
+  const [trajApproach, setTrajApproach] = useState("");
+  const [trajPreconditions, setTrajPreconditions] = useState("");
+  const [trajScope, setTrajScope] = useState("global");
+  const [trajOutcome, setTrajOutcome] = useState<TrajectoryOutcome>("partial");
+  const [trajLessons, setTrajLessons] = useState("");
+  const [trajConstraints, setTrajConstraints] = useState("");
+  const [trajTags, setTrajTags] = useState("");
+  const [trajVis, setTrajVis] = useState<"private" | "team">("team");
+  const [lastDreamSummary, setLastDreamSummary] = useState<string | null>(null);
+  const [promotedByHyp, setPromotedByHyp] = useState<Record<string, string>>({});
+
   const pagesState = useAsync(
     (signal) =>
       team
@@ -115,6 +145,24 @@ export function BrainPage() {
   const entityDetailState = useAsync(
     (signal) => (activeEntityId ? app.call("entity/get", { entity_id: activeEntityId, limit: 30 }, { signal }) : Promise.resolve(null)),
     [activeEntityId],
+  );
+
+  const thinkingState = useAsync(
+    async (signal) => {
+      if (!team || tab !== "thinking") return null;
+      const sc = thinkingScope.trim() || undefined;
+      const [hypRes, decRes, trajRes] = await Promise.all([
+        app.call("hypothesis/list", { team, ...(sc ? { scope: sc } : {}), limit: 40 }, { signal }),
+        app.call("decision/list", { team, ...(sc ? { scope: sc } : {}), limit: 30 }, { signal }),
+        app.call("trajectory/list", { team, ...(sc ? { scope: sc } : {}), limit: 30 }, { signal }),
+      ]);
+      return {
+        hypotheses: hypRes.hypotheses,
+        decisions: decRes.decisions,
+        trajectories: trajRes.trajectories,
+      };
+    },
+    [team, tab, thinkingScope, reloadKey],
   );
 
   const pages: LivingPage[] = pagesState.data?.pages ?? [];
@@ -254,6 +302,83 @@ export function BrainPage() {
       }
     });
 
+  const handleRecordTrajectory = () =>
+    runAction("record-traj", async () => {
+      if (!trajGoal.trim() || !trajApproach.trim()) {
+        MessagePlugin.warning(tr("请填写任务目标和已尝试方法。", "Please enter both task goal and approach."));
+        return;
+      }
+      const constraints = trajConstraints
+        .split(/[,，\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const tags = trajTags
+        .split(/[,，\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await app.call("trajectory/record", {
+        team,
+        scope: trajScope.trim() || "global",
+        goal: trajGoal.trim(),
+        approach: trajApproach.trim(),
+        preconditions: trajPreconditions.trim() || undefined,
+        outcome: trajOutcome,
+        lessons: trajLessons.trim() || undefined,
+        constraints,
+        tags,
+        visibility: isAdmin ? trajVis : "private",
+      });
+      setTrajOpen(false);
+      setTrajGoal("");
+      setTrajApproach("");
+      setTrajPreconditions("");
+      setTrajLessons("");
+      setTrajConstraints("");
+      setTrajTags("");
+      MessagePlugin.success(tr("推理轨迹已记录，可供后台自主推演消化。", "Trajectory recorded for autonomous thinking."));
+      refreshAll();
+    });
+
+  const handleDream = (personal: boolean) =>
+    runAction(personal ? "dream-personal" : "dream-team", async () => {
+      const out = await app.call("brain/dream", {
+        team,
+        ...(thinkingScope.trim() ? { scope: thinkingScope.trim() } : {}),
+        personal,
+      });
+      const scopeLabel = personal ? tr("个人私有", "personal") : tr("团队共享", "team");
+      const msg = tr(
+        `自主思考完成（${out.mode} · ${scopeLabel}）：分析 ${out.trajectories_analyzed} 条轨迹，演化 ${out.decisions_evolved.length} 个策略模型，提出 ${out.hypotheses_created.length} 条盲区假设。`,
+        `Dream cycle complete (${out.mode} · ${scopeLabel}): analyzed ${out.trajectories_analyzed} trajectories, evolved ${out.decisions_evolved.length} decision model(s), dreamed ${out.hypotheses_created.length} hypothesis(es).`,
+      );
+      setLastDreamSummary(msg);
+      MessagePlugin.success(msg);
+      refreshAll();
+    });
+
+  const handleResolveHypothesis = (hyp: Hypothesis, status: "validated" | "rejected" | "dismissed") =>
+    runAction(`hyp-${hyp.id}-${status}`, async () => {
+      const out = await app.call("hypothesis/resolve", {
+        hypothesis_id: hyp.id,
+        status,
+        promote_memory: status === "validated",
+      });
+      if (out.promoted_asset_id) {
+        setPromotedByHyp((prev) => ({ ...prev, [hyp.id]: out.promoted_asset_id! }));
+      }
+      MessagePlugin.success(
+        status === "validated"
+          ? tr(
+              out.promoted_asset_id ? `假设已实证并转正为经验记忆（${out.promoted_asset_id}）` : "假设已标记为实证成立",
+              out.promoted_asset_id ? `Validated & promoted to experience memory (${out.promoted_asset_id})` : "Hypothesis validated",
+            )
+          : status === "rejected"
+            ? tr("假设已标记证伪（用于反例校准）", "Hypothesis marked rejected")
+            : tr("假设已忽略归档", "Hypothesis dismissed"),
+      );
+      refreshAll();
+    });
+
   const ep = trendsState.data?.epistemic_totals ?? { directive: 0, world: 0, experience: 0, observation: 0 };
   const epTotal = Math.max(1, ep.directive + ep.world + ep.experience + ep.observation);
   const graphTotals = trendsState.data?.graph_totals ?? {
@@ -327,6 +452,9 @@ export function BrainPage() {
         </button>
         <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "trends"} onClick={() => setTab("trends")}>
           <Sparkles size={15} />{tr("摄入趋势与技能进化", "Trends & Skill Distillation")}
+        </button>
+        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "thinking"} onClick={() => setTab("thinking")}>
+          <Lightbulb size={15} />{tr("自主思考与假设", "Autonomous Thinking")}
         </button>
       </div>
 
@@ -715,6 +843,332 @@ export function BrainPage() {
           </div>
         </>
       )}
+
+      {/* TAB 4: Autonomous Thinking & Proactive Hypotheses (v3.0) */}
+      {tab === "thinking" && (
+        <>
+          <div className="brain-toolbar">
+            <div className="brain-toolbar-group">
+              <Input
+                style={{ width: 220 }}
+                value={thinkingScope}
+                placeholder={tr("按作用域筛选（留空查看全部）", "Filter scope (blank = all)")}
+                clearable
+                onChange={(v) => setThinkingScope(String(v))}
+              />
+            </div>
+            <div className="brain-toolbar-group">
+              <Button variant="outline" icon={<Plus size={14} />} onClick={() => setTrajOpen(true)}>
+                {tr("记录推理轨迹", "Record Trajectory")}
+              </Button>
+              <Button variant="outline" icon={<Lightbulb size={14} />} loading={busy === "dream-personal"} onClick={() => void handleDream(true)}>
+                {tr("个人自主推演", "Personal Dream")}
+              </Button>
+              {isAdmin && (
+                <Button theme="primary" icon={<Sparkles size={14} />} loading={busy === "dream-team"} onClick={() => void handleDream(false)}>
+                  {tr("团队自主思考 (Dream)", "Run Team Dream")}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {lastDreamSummary && (
+            <div className="brain-dream-banner">{lastDreamSummary}</div>
+          )}
+
+          {thinkingState.loading ? (
+            <LoadingState text={tr("正在读取自主思考模型与假设队列…", "Loading autonomous thinking models & hypotheses…")} />
+          ) : thinkingState.error ? (
+            <ErrorBlock error={thinkingState.error} onRetry={thinkingState.reload} />
+          ) : (
+            <div className="brain-thinking-stack">
+              {/* 1. Proactive Hypotheses */}
+              <div className="brain-card">
+                <div className="brain-section-head">
+                  <h3><Lightbulb size={16} />{tr("后台推演盲区假设（主动注入上下文）", "Dreamed Hypotheses (Proactively Compiled)")}</h3>
+                  <span className="brain-kpi-sub">
+                    {tr(
+                      `共 ${thinkingState.data?.hypotheses.length ?? 0} 条 · 验证成立将自动转正为经验记忆`,
+                      `${thinkingState.data?.hypotheses.length ?? 0} total · Validating promotes to verified experience`,
+                    )}
+                  </span>
+                </div>
+                {(thinkingState.data?.hypotheses.length ?? 0) === 0 ? (
+                  <EmptyState
+                    title={tr("尚无后台推演假设", "No hypotheses dreamed yet")}
+                    hint={tr("先记录任务推理轨迹，再点击上方「自主思考 (Dream)」让大脑归纳新策略并提出未覆盖的假设路径。", "Record a task trajectory and run Dream to synthesize decision models and novel hypotheses.")}
+                  />
+                ) : (
+                  <div className="brain-thinking-grid">
+                    {(thinkingState.data?.hypotheses ?? []).map((h: Hypothesis) => (
+                      <div key={h.id} className="brain-thinking-item">
+                        <div className="brain-page-item-top">
+                          <span>{h.title}</span>
+                          <div className="brain-toolbar-group">
+                            <Tag size="small" variant="light" theme={h.visibility === "private" ? "warning" : "primary"}>
+                              {h.visibility === "private" ? tr("私有", "Private") : tr("团队", "Team")}
+                            </Tag>
+                            <Tag
+                              size="small"
+                              variant="light"
+                              theme={
+                                h.status === "validated"
+                                  ? "success"
+                                  : h.status === "rejected"
+                                    ? "danger"
+                                    : h.status === "dismissed"
+                                      ? "default"
+                                      : "primary"
+                              }
+                            >
+                              {h.status}
+                            </Tag>
+                          </div>
+                        </div>
+                        <div className="brain-page-item-meta">
+                          <code>{h.scope}</code>
+                          <span>·</span>
+                          <span>{tr("置信度", "Conf")} {Math.round(h.confidence * 100)}%</span>
+                          <span>·</span>
+                          <span>{tr("新颖度", "Novelty")} {Math.round(h.novelty_score * 100)}%</span>
+                          <span>·</span>
+                          <span>{formatTime(h.created_at)}</span>
+                        </div>
+                        <p className="brain-thinking-text">
+                          <strong>{tr("触发模式：", "Pattern: ")}</strong>{h.problem_pattern}
+                        </p>
+                        {h.reasoning && <p className="brain-thinking-text">{h.reasoning}</p>}
+                        {h.suggested_paths.length > 0 && (
+                          <ul className="brain-path-list">
+                            {h.suggested_paths.map((p, idx) => (
+                              <li key={idx}>
+                                <strong>{p.title}</strong>
+                                {p.rationale ? ` — ${p.rationale}` : ""}
+                                {p.verification ? (
+                                  <span className="brain-verify-pill">
+                                    {tr("验证：", "Verify: ")}{p.verification}
+                                  </span>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {promotedByHyp[h.id] && (
+                          <div className="brain-page-item-meta" style={{ marginTop: 6 }}>
+                            <a
+                              href={buildPath({ name: "assets", query: { team, id: promotedByHyp[h.id] } })}
+                              className="brain-chip-link"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                navigate(buildPath({ name: "assets", query: { team, id: promotedByHyp[h.id] } }));
+                              }}
+                            >
+                              {tr("已转正记忆 →", "Promoted Memory →")} {promotedByHyp[h.id]}
+                            </a>
+                          </div>
+                        )}
+                        {h.status === "open" && (
+                          <div className="brain-toolbar-group" style={{ marginTop: 8 }}>
+                            <Button
+                              size="small"
+                              theme="success"
+                              variant="outline"
+                              icon={<CheckCircle2 size={13} />}
+                              loading={busy === `hyp-${h.id}-validated`}
+                              onClick={() => void handleResolveHypothesis(h, "validated")}
+                            >
+                              {tr("实证转正", "Validate & Promote")}
+                            </Button>
+                            <Button
+                              size="small"
+                              theme="danger"
+                              variant="outline"
+                              icon={<XCircle size={13} />}
+                              loading={busy === `hyp-${h.id}-rejected`}
+                              onClick={() => void handleResolveHypothesis(h, "rejected")}
+                            >
+                              {tr("证伪", "Reject")}
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="text"
+                              loading={busy === `hyp-${h.id}-dismissed`}
+                              onClick={() => void handleResolveHypothesis(h, "dismissed")}
+                            >
+                              {tr("忽略", "Dismiss")}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Abstract Decision Models */}
+              <div className="brain-card">
+                <div className="brain-section-head">
+                  <h3><Compass size={16} />{tr("抽象策略决策模型（前提 → 多分支策略 → 反模式）", "Abstract Decision Models (Preconditions → Strategies → Anti-Patterns)")}</h3>
+                  <span className="brain-kpi-sub">{thinkingState.data?.decisions.length ?? 0}</span>
+                </div>
+                {(thinkingState.data?.decisions.length ?? 0) === 0 ? (
+                  <EmptyState
+                    title={tr("尚无抽象决策模型", "No decision models yet")}
+                    hint={tr("运行自主思考后，大脑会自动从多条相似任务轨迹中提炼可跨场景迁移的策略树。", "Run Dream to abstract reusable precondition → strategy trees from trajectories.")}
+                  />
+                ) : (
+                  <div className="brain-thinking-grid">
+                    {(thinkingState.data?.decisions ?? []).map((m: DecisionModel) => (
+                      <div key={m.id} className="brain-thinking-item">
+                        <div className="brain-page-item-top">
+                          <span>{m.title}</span>
+                          <Tag size="small" variant="light" theme="primary">{m.domain_tags[0] || "general"}</Tag>
+                        </div>
+                        <div className="brain-page-item-meta">
+                          <code>{m.scope}</code>
+                          <span>·</span>
+                          <span>{tr("置信度", "Conf")} {Math.round(m.confidence * 100)}%</span>
+                          <span>·</span>
+                          <span>{tr(`证据 ${m.evidence_count} 条`, `${m.evidence_count} evidence`)}</span>
+                        </div>
+                        {m.preconditions && (
+                          <p className="brain-thinking-text">
+                            <strong>{tr("适用前提：", "Preconditions: ")}</strong>{m.preconditions}
+                          </p>
+                        )}
+                        {m.strategies.length > 0 && (
+                          <ul className="brain-path-list">
+                            {m.strategies.slice(0, 4).map((s, idx) => (
+                              <li key={idx}>
+                                <strong>{s.name}</strong>
+                                {s.when ? ` (${s.when})` : ""}
+                                {s.steps.length > 0 ? ` — ${s.steps.slice(0, 2).join(" → ")}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {m.anti_patterns.length > 0 && (
+                          <div className="brain-antipatterns">
+                            <strong>{tr("规避反模式：", "Anti-patterns: ")}</strong>
+                            {m.anti_patterns.join(" · ")}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Recent Trajectories */}
+              <div className="brain-card">
+                <div className="brain-section-head">
+                  <h3><RouteIcon size={16} />{tr("近期任务推理轨迹（成功 / 失败 / 部分成功）", "Recent Reasoning Trajectories")}</h3>
+                  <span className="brain-kpi-sub">{thinkingState.data?.trajectories.length ?? 0}</span>
+                </div>
+                {(thinkingState.data?.trajectories.length ?? 0) === 0 ? (
+                  <EmptyState
+                    title={tr("尚无推理轨迹记录", "No trajectories recorded yet")}
+                    hint={tr("Agent 可通过 MCP 工具 knowledge_record_trajectory 或右上角按钮沉淀结构化尝试与阻断约束。", "Agents record trajectories via knowledge_record_trajectory or the button above.")}
+                  />
+                ) : (
+                  <div className="brain-page-list">
+                    {(thinkingState.data?.trajectories ?? []).map((t: Trajectory) => (
+                      <div key={t.id} className="brain-thinking-item">
+                        <div className="brain-page-item-top">
+                          <span>{t.goal}</span>
+                          <div className="brain-toolbar-group">
+                            <Tag size="small" variant="light" theme={t.visibility === "private" ? "warning" : "default"}>
+                              {t.visibility}
+                            </Tag>
+                            <Tag
+                              size="small"
+                              variant="light"
+                              theme={t.outcome === "success" ? "success" : t.outcome === "failure" ? "danger" : "warning"}
+                            >
+                              {t.outcome}
+                            </Tag>
+                          </div>
+                        </div>
+                        <div className="brain-page-item-meta">
+                          <code>{t.scope}</code>
+                          {t.constraints.length > 0 && (
+                            <>
+                              <span>·</span>
+                              <span>{tr("约束", "Constraints")}: {t.constraints.join(", ")}</span>
+                            </>
+                          )}
+                          <span>·</span>
+                          <span>{formatTime(t.created_at)}</span>
+                        </div>
+                        <p className="brain-thinking-text">
+                          <strong>{tr("尝试方案：", "Approach: ")}</strong>{t.approach}
+                        </p>
+                        {t.lessons && (
+                          <p className="brain-thinking-text">
+                            <strong>{tr("复盘教训：", "Lessons: ")}</strong>{t.lessons}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Record Trajectory Dialog */}
+      <Dialog
+        visible={trajOpen}
+        header={tr("记录任务推理轨迹", "Record Reasoning Trajectory")}
+        confirmBtn={tr("保存轨迹", "Save Trajectory")}
+        cancelBtn={tr("取消", "Cancel")}
+        confirmLoading={busy === "record-traj"}
+        onClose={() => setTrajOpen(false)}
+        onConfirm={() => void handleRecordTrajectory()}
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Input value={trajGoal} placeholder={tr("任务目标（如 排查网关跨节点内存增长与超时）", "Task goal")} onChange={(v) => setTrajGoal(String(v))} />
+          <Textarea
+            value={trajApproach}
+            placeholder={tr("已尝试方法/策略（必填，描述具体思路与路径）", "Approach attempted (required)")}
+            autosize={{ minRows: 2, maxRows: 4 }}
+            onChange={(v) => setTrajApproach(String(v))}
+          />
+          <Input value={trajPreconditions} placeholder={tr("触发前提与环境上下文（可选）", "Preconditions / environment context (optional)")} onChange={(v) => setTrajPreconditions(String(v))} />
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <Input value={trajScope} placeholder={tr("作用域（如 global / project:xxx）", "Scope")} onChange={(v) => setTrajScope(String(v))} />
+            <Select
+              value={trajOutcome}
+              options={[
+                { value: "success", label: tr("成功 (success)", "Success") },
+                { value: "partial", label: tr("部分受阻 (partial)", "Partial") },
+                { value: "failure", label: tr("失败/阻断 (failure)", "Failure") },
+              ]}
+              onChange={(v) => setTrajOutcome(String(v) as TrajectoryOutcome)}
+            />
+          </div>
+          {isAdmin && (
+            <Select
+              value={trajVis}
+              options={[
+                { value: "team", label: tr("团队可见（参与团队自主思考）", "Team visible") },
+                { value: "private", label: tr("仅自己可见（参与个人推演）", "Private only") },
+              ]}
+              onChange={(v) => setTrajVis(String(v) as "private" | "team")}
+            />
+          )}
+          <Input value={trajConstraints} placeholder={tr("遇到的约束或环境边界（逗号分隔）", "Observed constraints (comma-separated)")} onChange={(v) => setTrajConstraints(String(v))} />
+          <Input value={trajTags} placeholder={tr("领域标签（逗号分隔，如 infra, gateway）", "Domain tags (comma-separated)")} onChange={(v) => setTrajTags(String(v))} />
+          <Textarea
+            value={trajLessons}
+            placeholder={tr("复盘教训与关键信号（可选）", "Lessons learned & key signals (optional)")}
+            autosize={{ minRows: 2, maxRows: 4 }}
+            onChange={(v) => setTrajLessons(String(v))}
+          />
+        </div>
+      </Dialog>
 
       {/* Create Living Page Dialog */}
       <Dialog

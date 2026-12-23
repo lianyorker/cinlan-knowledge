@@ -63,6 +63,10 @@ export const auditActions: Record<string, string> = localizedRecord(
     "page/refresh": "刷新常驻活页面",
     "page/bootstrap": "初始化项目标准活页面",
     "evolution/distill-skills": "经历蒸馏可执行技能",
+    "trajectory/record": "记录任务推理轨迹",
+    "decision/upsert": "演化抽象决策模型",
+    "hypothesis/resolve": "裁决自主推演假设",
+    "brain/dream": "运行后台自主思考推演",
   },
   {
     "asset/create": "Create Asset",
@@ -126,12 +130,16 @@ export const auditActions: Record<string, string> = localizedRecord(
     "page/refresh": "Refresh Living Page",
     "page/bootstrap": "Bootstrap Default Living Pages",
     "evolution/distill-skills": "Distill Skills from Experiences",
+    "trajectory/record": "Record Reasoning Trajectory",
+    "decision/upsert": "Evolve Decision Model",
+    "hypothesis/resolve": "Resolve Dreamed Hypothesis",
+    "brain/dream": "Run Autonomous Dream Cycle",
   },
 );
 
 export const auditTargets: Record<string, string> = localizedRecord(
-  { asset: "资产", agent: "Agent", review: "审批单", team: "团队", user: "用户", "user-key": "用户密钥", system: "系统", living_page: "活页面" },
-  { asset: "Asset", agent: "Agent", review: "Review", team: "Team", user: "User", "user-key": "User Key", system: "System", living_page: "Living Page" },
+  { asset: "资产", agent: "Agent", review: "审批单", team: "团队", user: "用户", "user-key": "用户密钥", system: "系统", living_page: "活页面", trajectory: "推理轨迹", decision_model: "决策模型", hypothesis: "推演假设" },
+  { asset: "Asset", agent: "Agent", review: "Review", team: "Team", user: "User", "user-key": "User Key", system: "System", living_page: "Living Page", trajectory: "Trajectory", decision_model: "Decision Model", hypothesis: "Hypothesis" },
 );
 
 export function auditWindow(since: string, until: string) {

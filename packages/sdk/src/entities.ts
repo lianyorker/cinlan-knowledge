@@ -25,7 +25,9 @@ export type FeedbackOutcome = "helpful" | "outdated" | "wrong";
 export type LinkRelation = "derived_from" | "supersedes" | "relates_to" | "contradicts" | "depends_on";
 export type LinkSource = "manual" | "auto";
 export type KeyScope = "read" | "write" | "mcp" | "admin";
-export type WebhookEvent = "review.pending" | "evolution.reflect" | "system.error";
+export type WebhookEvent = "review.pending" | "evolution.reflect" | "brain.hypothesis" | "system.error";
+export type TrajectoryOutcome = "success" | "failure" | "partial";
+export type HypothesisStatus = "open" | "validated" | "rejected" | "dismissed";
 
 export interface User {
   id: Id;
@@ -615,7 +617,10 @@ export interface CompiledContext {
     pages_chars: number;
     recall_chars: number;
     skills_chars: number;
+    proactive_chars?: number;
   };
+  proactive_decisions?: number;
+  proactive_hypotheses?: number;
   generated_at: string;
 }
 
@@ -629,6 +634,87 @@ export interface SkillDistillSuggestion {
   reused?: boolean;
 }
 
+/** 通用任务推理轨迹：领域无关地沉淀目标、前提、方法、结果与负约束，驱动决策模型与假设推演。 */
+export interface Trajectory {
+  id: Id;
+  team_id: Id;
+  scope: string;
+  actor_user_id: Id;
+  actor_agent_id: Id | null;
+  goal: string;
+  approach: string;
+  preconditions: string;
+  outcome: TrajectoryOutcome;
+  lessons: string;
+  constraints: string[];
+  tags: string[];
+  related_asset_ids: Id[];
+  visibility: "private" | "team";
+  status: "active" | "archived";
+  created_at: string;
+}
+
+export interface DecisionStrategy {
+  name: string;
+  when: string;
+  steps: string[];
+  expected_signal?: string;
+}
+
+/** 可复用的抽象决策模型（策略演化树）：从多次成功与失败轨迹中归纳出前提 → 策略分支 → 负约束反模式。 */
+export interface DecisionModel {
+  id: Id;
+  team_id: Id;
+  scope: string;
+  slug: Slug;
+  title: string;
+  domain_tags: string[];
+  preconditions: string;
+  strategies: DecisionStrategy[];
+  anti_patterns: string[];
+  confidence: number;
+  evidence_count: number;
+  status: "active" | "superseded" | "archived";
+  created_by: Id;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HypothesisPath {
+  title: string;
+  rationale: string;
+  verification: string;
+}
+
+/** 后台自主推演生成的盲区假设与备选路径：在用户未显式提及思路 B/C 时提前推演并主动投喂。 */
+export interface Hypothesis {
+  id: Id;
+  team_id: Id;
+  scope: string;
+  title: string;
+  problem_pattern: string;
+  reasoning: string;
+  suggested_paths: HypothesisPath[];
+  novelty_score: number;
+  confidence: number;
+  status: HypothesisStatus;
+  visibility: "private" | "team";
+  source_ids: Id[];
+  created_by: Id;
+  validated_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClusterStatus {
+  node_id: string;
+  storage: "sqlite" | "postgres";
+  bus: "memory" | "redis";
+  redis_connected: boolean;
+  sse_local_subscribers: number;
+  multi_node_ready: boolean;
+}
+
 export interface SwarmEvent {
   id: string;
   type:
@@ -639,11 +725,17 @@ export interface SwarmEvent {
     | "link.created"
     | "evolution.tick"
     | "skill.distilled"
-    | "review.pending";
+    | "review.pending"
+    | "trajectory.recorded"
+    | "decision.evolved"
+    | "hypothesis.dreamed"
+    | "hypothesis.resolved";
   team_id: Id;
   scope?: string;
   asset_id?: Id;
   page_id?: Id;
+  hypothesis_id?: Id;
+  decision_id?: Id;
   visibility?: Visibility;
   actor_user_id?: Id;
   summary?: string;

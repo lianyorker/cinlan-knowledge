@@ -15,6 +15,7 @@ import { nowIso, sha256Hex } from "./ids.js";
 import { getAgent, requireTeamRole, resolveTeam } from "./meta.js";
 import { listLivingPages, normalizeScope } from "./pages.js";
 import { searchAssets } from "./search.js";
+import { matchProactiveIntelligence } from "./thinking.js";
 import { optBool, optInt, optString, Validator } from "./validate.js";
 
 /**
@@ -68,6 +69,7 @@ export function compileContext(
   const budgetChars = optInt(v, body, "budget_chars", 1000, 120000) ?? 12000;
   const maxSkills = optInt(v, body, "max_skills", 0, 30) ?? 8;
   const includePages = optBool(v, body, "include_living_pages") ?? true;
+  const includeProactive = optBool(v, body, "include_proactive") ?? true;
   v.done();
 
   const team = resolveTeam(db, { team_id: body["team_id"], team: body["team"] });
@@ -90,17 +92,21 @@ export function compileContext(
   const dirBlocks: string[] = [];
   const pageBlocks: string[] = [];
   const recallBlocks: string[] = [];
+  const decisionBlocks: string[] = [];
+  const hypothesisBlocks: string[] = [];
   const skillLines: string[] = [];
   let skippedCount = 0;
   let guardRedactions = 0;
 
   // 预算分区（留 380 字符给外框 XML 与工具说明）
   const usable = Math.max(600, budgetChars - 380);
-  const dirCap = Math.floor(usable * 0.36);
-  const pageCap = includePages ? Math.floor(usable * 0.24) : 0;
-  const skillCap = maxSkills > 0 ? Math.floor(usable * 0.12) : 0;
+  const dirCap = Math.floor(usable * 0.32);
+  const pageCap = includePages ? Math.floor(usable * 0.22) : 0;
+  const proactiveCap = includeProactive ? Math.floor(usable * 0.16) : 0;
+  const skillCap = maxSkills > 0 ? Math.floor(usable * 0.10) : 0;
   let dirUsed = 0;
   let pageUsed = 0;
+  let proactiveUsed = 0;
   let recallUsed = 0;
   let skillUsed = 0;
 
@@ -290,8 +296,38 @@ export function compileContext(
     }
   }
 
+  // ---- 3b. 自主思考主动投喂区（抽象决策模型 + 后台推演盲区假设：主动提供用户未提及的备选路径与负约束） ----
+  if (includeProactive && proactiveCap >= 160) {
+    const matched = matchProactiveIntelligence(db, effectivePrincipal, {
+      team_id: team.id,
+      scope,
+      task,
+      maxDecisions: 2,
+      maxHypotheses: 2,
+    });
+    for (const dm of matched.decisions) {
+      const stratLines = dm.strategies
+        .slice(0, 3)
+        .map((s) => `  - 策略「${sanitize(s.name)}」（触发：${sanitize(clip(s.when, 70))}）→ ${sanitize(clip(s.steps.join(" → "), 120))}`);
+      const anti = dm.anti_patterns.length > 0 ? `\n  - 负约束反模式：${sanitize(clip(dm.anti_patterns.slice(0, 3).join("；"), 140))}` : "";
+      const block = `### 决策模型：${sanitize(dm.title)} (置信度 ${dm.confidence})\n前提：${sanitize(clip(dm.preconditions, 120))}\n${stratLines.join("\n")}${anti}`;
+      if (proactiveUsed + block.length + 2 > proactiveCap) break;
+      decisionBlocks.push(block);
+      proactiveUsed += block.length + 2;
+    }
+    for (const hyp of matched.hypotheses) {
+      const altLines = hyp.suggested_paths
+        .slice(0, 2)
+        .map((p) => `  - 备选思路「${sanitize(p.title)}」：${sanitize(clip(p.rationale, 110))}（验证：${sanitize(clip(p.verification, 80))}）`);
+      const block = `### 后台推演假设：${sanitize(hyp.title)} (${hyp.id})\n盲区模式：${sanitize(clip(hyp.problem_pattern, 120))}\n${altLines.join("\n")}`;
+      if (proactiveUsed + block.length + 2 > proactiveCap) break;
+      hypothesisBlocks.push(block);
+      proactiveUsed += block.length + 2;
+    }
+  }
+
   // ---- 4. 任务动态 4 路召回区（弹性吃满剩余预算！） ----
-  const recallCap = Math.max(240, usable - dirUsed - pageUsed - skillUsed);
+  const recallCap = Math.max(240, usable - dirUsed - pageUsed - proactiveUsed - skillUsed);
   if (task) {
     const recalled = searchAssets(db, effectivePrincipal, {
       team_id: team.id,
@@ -347,10 +383,12 @@ export function compileContext(
     parts.push(`<cinlan_brain team="${team.name}" scope="${scope}" digest="${digest}">`);
     if (dirBlocks.length > 0) parts.push(`\n<directives>\n${dirBlocks.join("\n\n")}\n</directives>`);
     if (pageBlocks.length > 0) parts.push(`\n<living_pages>\n${pageBlocks.join("\n\n")}\n</living_pages>`);
+    if (decisionBlocks.length > 0) parts.push(`\n<decision_models>\n${decisionBlocks.join("\n\n")}\n</decision_models>`);
+    if (hypothesisBlocks.length > 0) parts.push(`\n<proactive_hypotheses>\n${hypothesisBlocks.join("\n\n")}\n</proactive_hypotheses>`);
     if (recallBlocks.length > 0) parts.push(`\n<recalled_memories>\n${recallBlocks.join("\n\n")}\n</recalled_memories>`);
     if (skillLines.length > 0) parts.push(`\n<skills>\n${skillLines.join("\n")}\n</skills>`);
     parts.push(
-      "\n<tools>\n按需调 knowledge_search / knowledge_open / knowledge_ask / knowledge_pages 深查；沉淀新结论用 knowledge_save 或 knowledge_session_report。\n</tools>",
+      "\n<tools>\n按需调 knowledge_search / knowledge_open / knowledge_ask / knowledge_pages / knowledge_hypotheses 深查；任务结束用 knowledge_record_trajectory 沉淀推理轨迹与负约束。\n</tools>",
     );
     parts.push("</cinlan_brain>");
     return parts.join("\n");
@@ -375,7 +413,10 @@ export function compileContext(
       pages_chars: pageUsed,
       recall_chars: recallUsed,
       skills_chars: skillUsed,
+      ...(proactiveUsed > 0 ? { proactive_chars: proactiveUsed } : {}),
     },
+    ...(decisionBlocks.length > 0 ? { proactive_decisions: decisionBlocks.length } : {}),
+    ...(hypothesisBlocks.length > 0 ? { proactive_hypotheses: hypothesisBlocks.length } : {}),
     generated_at: now,
   };
 }
