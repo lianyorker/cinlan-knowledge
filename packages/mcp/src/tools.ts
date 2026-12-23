@@ -1,5 +1,15 @@
 import { z } from "zod";
-import type { Asset, AssetHit, AssetVersion, MemoryLayer, ResolveItem, Review } from "@cinlan/knowledge-sdk";
+import type {
+  Asset,
+  AssetHit,
+  AssetVersion,
+  MemoryKind,
+  MemoryLayer,
+  ReflectBudget,
+  ResolveItem,
+  RetainStrategy,
+  Review,
+} from "@cinlan/knowledge-sdk";
 import type {
   FeedbackResult,
   McpContext,
@@ -38,11 +48,15 @@ const TOOL_DESCRIPTIONS = {
   knowledge_feedback:
     "对一条可读记忆给出效用反馈（helpful 有用 / outdated 已过时 / wrong 有误），驱动自进化工作记忆自动加权或降权淘汰。",
   knowledge_ask:
-    "基于当前团队可读记忆库（混合检索 + 1-hop 知识图谱关联）进行溯源综合问答，返回带 [1][2] 出处编号的答案与关联边。",
+    "基于当前团队可读记忆库进行溯源综合问答与多步深度反思（支持 budget=low|medium|high 自主追查实体与证据），返回带 [1][2] 出处编号的答案、推理轨迹与关联边。",
   knowledge_link:
     "在同团队两条可读记忆间建立或查询知识图谱语义关联（derived_from / supersedes / relates_to / contradicts / depends_on）。",
   knowledge_extract:
-    "从原始长对话或排障日志中自动提炼 1~5 条独立结构化知识点，可选直接落入私有草稿收件箱并附带 PII 与重复预警。",
+    "从原始长对话、排障日志或 Git 变更中按指定策略（verbatim/concise/exhaustive/git）自动提炼结构化知识点，可选直落私有草稿并附带 Memory Guard 安全预警。",
+  knowledge_compile_context:
+    "主动上下文编译器：按当前任务与项目作用域，在预算内动态组合硬铁律（Directive）+ 项目活页面（Living Pages）+ 4 路任务召回 + 匹配技能，彻底替代易溢出的静态配装。",
+  knowledge_pages:
+    "查看或刷新团队/项目作用域下的常驻活页面（Living Pages，如架构地图、工程红线、关键决策、演进手册），获取自动维护的最新系统全景文档。",
 } as const;
 
 export interface ToolDeps {
@@ -54,6 +68,9 @@ export interface ToolDeps {
 
 /** memory 的分层取值（data-model.md §8）；类型钉在 sdk 的 MemoryLayer 上，写错值编译不过。 */
 const MEMORY_LAYERS = ["core", "profile", "atom"] as const satisfies readonly MemoryLayer[];
+const MEMORY_KINDS = ["directive", "world", "experience", "observation"] as const satisfies readonly MemoryKind[];
+const REFLECT_BUDGETS = ["low", "medium", "high"] as const satisfies readonly ReflectBudget[];
+const RETAIN_STRATEGIES = ["verbatim", "concise", "exhaustive", "git"] as const satisfies readonly RetainStrategy[];
 
 /** 工具错误：MCP 的 isError 文本固定为「错误枚举: 说明」，不吞错。 */
 class ToolError extends Error {}
@@ -83,6 +100,9 @@ function toHit(h: AssetHit): SearchHit {
     visibility: h.visibility,
     owner: h.owner?.name ?? null,
     deprecated: h.deprecated,
+    ...(h.scope && h.scope !== "global" ? { scope: h.scope } : {}),
+    ...(h.memory_kind ? { memory_kind: h.memory_kind } : {}),
+    ...(h.matched_entities && h.matched_entities.length > 0 ? { matched_entities: h.matched_entities } : {}),
     ...(h.superseded_by ? { superseded_by: h.superseded_by } : {}),
     ...(h.contradicts_count ? { contradicts_count: h.contradicts_count } : {}),
   };
@@ -92,19 +112,40 @@ export const searchTool = {
   name: "knowledge_search",
   description: TOOL_DESCRIPTIONS.knowledge_search,
   inputSchema: z.object({
-    query: z.string().min(1).describe("检索词；中文两字也有效"),
+    query: z.string().min(1).describe("检索词；支持中文两字、实体名与自然语言时间词（如'上周'/'last 7 days'）"),
     types: z.array(z.enum(["memory", "skill", "wiki", "codegraph"])).optional().describe("限定资产类型"),
     tags: z.array(z.string()).optional().describe("按标签收窄"),
+    scope: z.string().max(80).optional().describe("项目作用域（如 project:my-repo；自动同时匹配 global）"),
+    memory_kinds: z.array(z.enum(MEMORY_KINDS)).optional().describe("认识论分型过滤：directive/world/experience/observation"),
+    since: z.string().max(40).optional().describe("时间起点（ISO 日期，按发生/创建时间过滤）"),
+    until: z.string().max(40).optional().describe("时间终点（ISO 日期）"),
     limit: z.number().int().min(1).max(SEARCH_LIMIT_MAX).optional().describe(`返回条数，默认 ${SEARCH_LIMIT_DEFAULT}`),
     soft_or: z.boolean().optional().describe("多词严格 AND 与向量路均无命中时，允许以折权 OR 回退召回"),
   }),
-  async run(deps: ToolDeps, input: { query: string; types?: string[]; tags?: string[]; limit?: number; soft_or?: boolean }): Promise<{ hits: SearchHit[] }> {
+  async run(
+    deps: ToolDeps,
+    input: {
+      query: string;
+      types?: string[];
+      tags?: string[];
+      scope?: string;
+      memory_kinds?: MemoryKind[];
+      since?: string;
+      until?: string;
+      limit?: number;
+      soft_or?: boolean;
+    },
+  ): Promise<{ hits: SearchHit[] }> {
     const body: Record<string, unknown> = {
       query: input.query,
       limit: input.limit ?? SEARCH_LIMIT_DEFAULT,
     };
     if (input.types !== undefined) body["types"] = input.types;
     if (input.tags !== undefined) body["tags"] = input.tags;
+    if (input.scope !== undefined) body["scope"] = input.scope;
+    if (input.memory_kinds !== undefined) body["memory_kinds"] = input.memory_kinds;
+    if (input.since !== undefined) body["since"] = input.since;
+    if (input.until !== undefined) body["until"] = input.until;
     if (input.soft_or !== undefined) body["soft_or"] = input.soft_or;
     if (deps.ctx.team_id !== null) body["team_id"] = deps.ctx.team_id;
     // O-9 双路：注入了 embed 就把查询文本转向量，hub 侧 FTS+KNN 做 RRF。
@@ -246,12 +287,25 @@ export const saveTool = {
     content: z.string().min(1).describe("正文"),
     tags: z.array(z.string()).optional().describe("标签，最多 16 个"),
     layer: z.enum(MEMORY_LAYERS).optional().describe("记忆分层，默认 atom"),
+    scope: z.string().max(80).optional().describe("项目作用域（默认 global，或如 project:my-repo）"),
+    memory_kind: z.enum(MEMORY_KINDS).optional().describe("认识论分型：directive(铁律) / world(事实) / experience(经历) / observation(观察)"),
+    occurred_at: z.string().max(40).optional().describe("事件实际发生时间（ISO 日期，可选）"),
     id: z.string().optional().describe("修改自己已有资产时给 id"),
     base_version: z.number().int().min(1).optional().describe("与 id 同用：我修改时基于的版本号"),
   }),
   async run(
     deps: ToolDeps,
-    input: { title: string; content: string; tags?: string[]; layer?: MemoryLayer; id?: string; base_version?: number },
+    input: {
+      title: string;
+      content: string;
+      tags?: string[];
+      layer?: MemoryLayer;
+      scope?: string;
+      memory_kind?: MemoryKind;
+      occurred_at?: string;
+      id?: string;
+      base_version?: number;
+    },
   ): Promise<SaveResult | Record<string, unknown>> {
     if (input.id !== undefined) {
       if (input.base_version === undefined) {
@@ -263,6 +317,9 @@ export const saveTool = {
         title: input.title,
         content: input.content,
         tags: input.tags,
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.memory_kind !== undefined ? { memory_kind: input.memory_kind } : {}),
+        ...(input.occurred_at !== undefined ? { occurred_at: input.occurred_at } : {}),
       });
     }
     if (deps.ctx.team_id === null) {
@@ -276,6 +333,9 @@ export const saveTool = {
       content: input.content,
       tags: input.tags,
       layer: input.layer ?? "atom",
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      ...(input.memory_kind !== undefined ? { memory_kind: input.memory_kind } : {}),
+      ...(input.occurred_at !== undefined ? { occurred_at: input.occurred_at } : {}),
     });
     const asset = out["asset"] as { id: string; version: number; visibility: "private" };
     return { id: asset.id, version: asset.version, visibility: asset.visibility };
@@ -485,16 +545,30 @@ export const askTool = {
     question: z.string().min(1).max(500).describe("要向记忆库提问的问题"),
     types: z.array(z.enum(["memory", "skill", "wiki", "codegraph"])).optional().describe("限定资产类型"),
     tags: z.array(z.string()).optional().describe("按标签收窄"),
+    scope: z.string().max(80).optional().describe("项目作用域（如 project:my-repo）"),
+    memory_kinds: z.array(z.enum(MEMORY_KINDS)).optional().describe("认识论分型过滤"),
+    budget: z.enum(REFLECT_BUDGETS).optional().describe("反思深度档位：low(快速) / medium(实体追查+1轮深挖) / high(多轮深度反思)"),
     limit: z.number().int().min(1).max(12).optional().describe("参与综合的最多记忆条数，默认 6"),
   }),
   async run(
     deps: ToolDeps,
-    input: { question: string; types?: string[]; tags?: string[]; limit?: number },
+    input: {
+      question: string;
+      types?: string[];
+      tags?: string[];
+      scope?: string;
+      memory_kinds?: MemoryKind[];
+      budget?: ReflectBudget;
+      limit?: number;
+    },
   ): Promise<Record<string, unknown>> {
     const body: Record<string, unknown> = {
       question: input.question,
       ...(input.types !== undefined ? { types: input.types } : {}),
       ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      ...(input.memory_kinds !== undefined ? { memory_kinds: input.memory_kinds } : {}),
+      ...(input.budget !== undefined ? { budget: input.budget } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
       ...(deps.ctx.team_id !== null ? { team_id: deps.ctx.team_id } : {}),
     };
@@ -558,20 +632,82 @@ export const extractTool = {
   description: TOOL_DESCRIPTIONS.knowledge_extract,
   inputSchema: z.object({
     transcript: z.string().min(16).max(60000).describe("原始对话记录或排障日志文本（16..60000 字）"),
+    strategy: z.enum(RETAIN_STRATEGIES).optional().describe("提炼策略：concise(默认精炼) / exhaustive(详尽) / verbatim(原样切块) / git(代码演进)"),
+    scope: z.string().max(80).optional().describe("目标作用域（默认 global，或如 project:my-repo）"),
     save_drafts: z.boolean().optional().describe("true 时直接将提炼出的候选写入私有草稿收件箱，默认 false（仅预览）"),
     session_id: z.string().max(120).optional().describe("会话 ID（可选，用于多会话实证计数）"),
   }),
   async run(
     deps: ToolDeps,
-    input: { transcript: string; save_drafts?: boolean; session_id?: string },
+    input: { transcript: string; strategy?: RetainStrategy; scope?: string; save_drafts?: boolean; session_id?: string },
   ): Promise<Record<string, unknown>> {
     if (deps.ctx.team_id === null) throw new ToolError("INVALID_ARGUMENT: 当前会话未指定团队");
     return await call(deps, "session/extract", {
       team_id: deps.ctx.team_id,
       transcript: input.transcript,
+      ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
       ...(input.save_drafts !== undefined ? { save_drafts: input.save_drafts } : {}),
       ...(input.session_id !== undefined ? { session_id: input.session_id } : {}),
       ...(deps.ctx.host ? { host: deps.ctx.host } : {}),
+    });
+  },
+};
+
+export const compileContextTool = {
+  name: "knowledge_compile_context",
+  description: TOOL_DESCRIPTIONS.knowledge_compile_context,
+  inputSchema: z.object({
+    task: z.string().max(500).optional().describe("当前任务描述或问题，用于动态 4 路召回最相关的事实与技能"),
+    scope: z.string().max(80).optional().describe("当前项目作用域（如 project:my-repo，默认 global）"),
+    budget_chars: z.number().int().min(1000).max(120000).optional().describe("总字符预算，默认 12000"),
+    max_skills: z.number().int().min(0).max(30).optional().describe("最多路由的技能数，默认 8"),
+    include_living_pages: z.boolean().optional().describe("是否纳入当前作用域活页面，默认 true"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: { task?: string; scope?: string; budget_chars?: number; max_skills?: number; include_living_pages?: boolean },
+  ): Promise<Record<string, unknown>> {
+    if (deps.ctx.team_id === null) throw new ToolError("INVALID_ARGUMENT: 当前会话未指定团队");
+    return await call(deps, "context/compile", {
+      team_id: deps.ctx.team_id,
+      ...(deps.ctx.agent_id !== null ? { agent_id: deps.ctx.agent_id } : {}),
+      ...(input.task !== undefined ? { task: input.task } : {}),
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      ...(input.budget_chars !== undefined ? { budget_chars: input.budget_chars } : {}),
+      ...(input.max_skills !== undefined ? { max_skills: input.max_skills } : {}),
+      ...(input.include_living_pages !== undefined ? { include_living_pages: input.include_living_pages } : {}),
+    });
+  },
+};
+
+export const pagesTool = {
+  name: "knowledge_pages",
+  description: TOOL_DESCRIPTIONS.knowledge_pages,
+  inputSchema: z.object({
+    action: z.enum(["list", "refresh"]).optional().describe("操作：list 查看活页面（默认）/ refresh 刷新脏页（需管理员）"),
+    scope: z.string().max(80).optional().describe("按项目作用域过滤（如 global 或 project:my-repo）"),
+    include_content: z.boolean().optional().describe("list 时是否返回活页面完整 Markdown 正文，默认 true"),
+    page_id: z.string().max(64).optional().describe("refresh 时可选指定单个 page_id"),
+    force: z.boolean().optional().describe("refresh 时是否强制刷新未变脏页面"),
+  }),
+  async run(
+    deps: ToolDeps,
+    input: { action?: "list" | "refresh"; scope?: string; include_content?: boolean; page_id?: string; force?: boolean },
+  ): Promise<Record<string, unknown>> {
+    if (deps.ctx.team_id === null) throw new ToolError("INVALID_ARGUMENT: 当前会话未指定团队");
+    if (input.action === "refresh") {
+      return await call(deps, "page/refresh", {
+        team_id: deps.ctx.team_id,
+        ...(input.page_id !== undefined ? { page_id: input.page_id } : {}),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.force !== undefined ? { force: input.force } : {}),
+      });
+    }
+    return await call(deps, "page/list", {
+      team_id: deps.ctx.team_id,
+      ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      include_content: input.include_content !== false,
     });
   },
 };
@@ -590,4 +726,6 @@ export const TOOLS = [
   askTool,
   linkTool,
   extractTool,
+  compileContextTool,
+  pagesTool,
 ] as const;

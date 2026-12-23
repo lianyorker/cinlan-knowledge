@@ -321,15 +321,34 @@ export interface GraphSignalMaps {
  * 批量读取候选资产的知识图谱语义信号（供检索排序、显著性计算与 RAG 溯源预警共用）：
  * - 仅当替代方/冲突对端本身是 active 且未过期资产时生效，避免归档/弃用的旧条目反噬有效记忆。
  */
-export function graphSignalMaps(db: Db, assetIds: readonly string[], now = nowIso()): GraphSignalMaps {
+export function graphSignalMaps(
+  db: Db,
+  assetIds: readonly string[],
+  now = nowIso(),
+  principal?: Principal,
+): GraphSignalMaps {
   const supersededBy = new Map<string, { asset_id: string; title: string }>();
   const contradictsCount = new Map<string, number>();
   if (assetIds.length === 0) return { supersededBy, contradictsCount };
 
   const unique = [...new Set(assetIds)];
   const ph = unique.map(() => "?").join(", ");
+  const readableCache = new Map<string, boolean>();
+  const isReadable = (id: string): boolean => {
+    if (!principal) return true;
+    const hit = readableCache.get(id);
+    if (hit !== undefined) return hit;
+    let ok = false;
+    try {
+      ok = canRead(db, principal, reloadAsset(db, id));
+    } catch {
+      ok = false;
+    }
+    readableCache.set(id, ok);
+    return ok;
+  };
 
-  // 1) supersedes: from_asset_id 替代 to_asset_id
+  // 1) supersedes: from_asset_id 替代 to_asset_id（L-3 修复：按 principal 过滤对端可读性，绝不泄露他人私有标题与 ID）
   const supRows = db
     .prepare(
       `SELECT l.to_asset_id AS old_id, af.id AS new_id, af.title AS new_title
@@ -343,12 +362,12 @@ export function graphSignalMaps(db: Db, assetIds: readonly string[], now = nowIs
     )
     .all(...unique, now) as unknown as { old_id: string; new_id: string; new_title: string }[];
   for (const r of supRows) {
-    if (!supersededBy.has(r.old_id)) {
+    if (!supersededBy.has(r.old_id) && isReadable(r.new_id)) {
       supersededBy.set(r.old_id, { asset_id: r.new_id, title: r.new_title });
     }
   }
 
-  // 2) contradicts: 任一端命中且对端活跃非过期
+  // 2) contradicts: 任一端命中且对端活跃非过期且对当前调用方可访问
   const conRows = db
     .prepare(
       `SELECT l.from_asset_id, l.to_asset_id,
@@ -371,10 +390,10 @@ export function graphSignalMaps(db: Db, assetIds: readonly string[], now = nowIs
   const wanted = new Set(unique);
   const alive = (status: string, exp: string | null) => status === "active" && (exp === null || exp > now);
   for (const r of conRows) {
-    if (wanted.has(r.from_asset_id) && alive(r.to_status, r.to_exp)) {
+    if (wanted.has(r.from_asset_id) && alive(r.to_status, r.to_exp) && isReadable(r.to_asset_id)) {
       contradictsCount.set(r.from_asset_id, (contradictsCount.get(r.from_asset_id) ?? 0) + 1);
     }
-    if (wanted.has(r.to_asset_id) && alive(r.from_status, r.from_exp)) {
+    if (wanted.has(r.to_asset_id) && alive(r.from_status, r.from_exp) && isReadable(r.from_asset_id)) {
       contradictsCount.set(r.to_asset_id, (contradictsCount.get(r.to_asset_id) ?? 0) + 1);
     }
   }

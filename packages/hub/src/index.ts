@@ -23,3 +23,15 @@ export {
   buildCognitiveStatus,
   testCognitiveConnection,
 } from "./runtime-config.js";
+export {
+  refreshLivingPages,
+  askKnowledgeReflect,
+  extractMemoriesWithStrategy,
+  distillSkillsFromExperiences,
+} from "./brain.js";
+export {
+  handleSseEvents,
+  publishSwarmEvent,
+  activeSseSubscribers,
+  closeAllSseSubscribers,
+} from "./events.js";

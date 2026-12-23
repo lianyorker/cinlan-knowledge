@@ -14,14 +14,19 @@ import * as core from "@cinlan/knowledge-core";
 import type { Db, Principal, UpdateAssetInput } from "@cinlan/knowledge-core";
 import type { HubConfig } from "./config.js";
 import {
-  askKnowledge,
   backfillEmbeddings,
   embedQuerySafe,
-  extractSessionMemories,
   refreshAutoLoadoutIfEnabled,
   runConsolidation,
   schedulePostWriteEmbed,
 } from "./cognitive.js";
+import {
+  askKnowledgeReflect,
+  distillSkillsFromExperiences,
+  extractMemoriesWithStrategy,
+  refreshLivingPages,
+} from "./brain.js";
+import { publishSwarmEvent } from "./events.js";
 import {
   applyRuntimeConfig,
   buildCognitiveStatus,
@@ -497,6 +502,9 @@ register("asset/create", async (ctx, body) => {
     summary: optString(body, "summary"),
     tags: Array.isArray(body["tags"]) ? (body["tags"] as string[]) : undefined,
     layer: optString(body, "layer") as core.CreateAssetInput["layer"],
+    scope: optString(body, "scope"),
+    memory_kind: optString(body, "memory_kind") as core.CreateAssetInput["memory_kind"],
+    occurred_at: optString(body, "occurred_at"),
     files: optFiles(body),
   };
   // 若启用了服务端向量引擎，在事务外先以短超时（1.2s）机会式算一次查询向量，支撑跨措辞语义查重预警；失败自动退回词面检测
@@ -512,8 +520,9 @@ register("asset/create", async (ctx, body) => {
   let afterCommit: (() => void) | undefined;
   const data = core.withTx(ctx.db, () => {
     const out = core.createAsset(ctx.db, ctx.principal, team.id, input);
-    // PII / secrets 预检 + 语义查重/冲突预警（均仅告警不拦截）
+    // PII / secrets / Prompt Injection 预检 + 语义查重/冲突预警（均仅告警不拦截）
     const pii = core.scanAssetPii({ title: out.asset.title, summary: out.asset.summary, content: out.version.content });
+    const guard = core.scanAssetGuard({ title: out.asset.title, summary: out.asset.summary, content: out.version.content });
     const similar =
       !out.reused && (out.asset.type === "memory" || out.asset.type === "wiki")
         ? core.findSimilarAssets(ctx.db, ctx.principal, {
@@ -527,8 +536,12 @@ register("asset/create", async (ctx, body) => {
           })
         : [];
     const warnings =
-      pii.length > 0 || similar.length > 0
-        ? { ...(pii.length > 0 ? { pii } : {}), ...(similar.length > 0 ? { similar } : {}) }
+      pii.length > 0 || guard.length > 0 || similar.length > 0
+        ? {
+            ...(pii.length > 0 ? { pii } : {}),
+            ...(guard.length > 0 ? { guard } : {}),
+            ...(similar.length > 0 ? { similar } : {}),
+          }
         : undefined;
     core.writeAudit(ctx.db, {
       action: "asset/create",
@@ -540,15 +553,27 @@ register("asset/create", async (ctx, body) => {
       detail: {
         type: out.asset.type,
         visibility: out.asset.visibility,
+        ...(out.asset.scope && out.asset.scope !== "global" ? { scope: out.asset.scope } : {}),
+        ...(out.asset.memory_kind ? { memory_kind: out.asset.memory_kind } : {}),
         version: out.version.version,
         ...(out.reused ? { reused: true } : {}),
         ...(pii.length > 0 ? { pii_kinds: pii.map((p) => p.kind) } : {}),
+        ...(guard.some((g) => g.category === "prompt_injection") ? { prompt_injection_warn: true } : {}),
         ...(similar.length > 0 ? { similar_count: similar.length } : {}),
       },
     });
     afterCommit = () => {
       schedulePostWriteEmbed(ctx.db, ctx.config, out.asset.id);
       refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: team.id, ownerUserId: ctx.user.id });
+      publishSwarmEvent(ctx.db, {
+        type: "asset.created",
+        team_id: team.id,
+        scope: out.asset.scope ?? "global",
+        asset_id: out.asset.id,
+        visibility: out.asset.visibility,
+        actor_user_id: ctx.user.id,
+        summary: out.asset.title,
+      });
     };
     return {
       asset: {
@@ -593,6 +618,9 @@ write("asset/update", (ctx, body) => {
     title: optString(body, "title"),
     summary: optString(body, "summary"),
     tags: Array.isArray(body["tags"]) ? (body["tags"] as string[]) : undefined,
+    scope: optString(body, "scope"),
+    memory_kind: optString(body, "memory_kind") as UpdateAssetInput["memory_kind"],
+    occurred_at: optString(body, "occurred_at"),
     files: optFiles(body),
     change_note: optString(body, "change_note"),
   };
@@ -611,6 +639,15 @@ write("asset/update", (ctx, body) => {
       ? () => {
           schedulePostWriteEmbed(ctx.db, ctx.config, asset.id);
           refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id });
+          publishSwarmEvent(ctx.db, {
+            type: "asset.updated",
+            team_id: asset.team_id,
+            scope: input.scope ?? asset.scope ?? "global",
+            asset_id: asset.id,
+            visibility: asset.visibility,
+            actor_user_id: ctx.user.id,
+            summary: input.title ?? asset.title,
+          });
         }
       : out.review
         ? () => {
@@ -627,11 +664,11 @@ write("asset/update", (ctx, body) => {
   };
 });
 
-/** 版本回滚（deep-memory.md §5 #1）：读历史版本 → 直接落新版本（绕过 updateAsset 的无变化短路）。
- *  回滚 = 「现行版本回退到历史版本」，与 update 语义一致但强制产生新版本（即使内容相同，也要留痕）。
- *  直通时绕过 updateThroughGate 的无变化短路：直接 appendVersion + commitVersion。 */
+/** 版本回滚（deep-memory.md §5 #1）：读历史版本 → 回退现行版本。
+ *  H-1 安全修复：必须先通过 requireManage 校验；在 review_mode=all 的团队共享资产上走 updateThroughGate 审批门。 */
 write("asset/rollback", (ctx, body) => {
   const asset = assetOf(ctx, body);
+  core.requireManage(ctx.db, ctx.principal, asset);
   const targetVersion = reqNumber(body, "version");
   const detail = core.getAssetDetail(ctx.db, ctx.principal, asset.id, targetVersion);
   if (detail.version.state !== "committed") {
@@ -642,6 +679,26 @@ write("asset/rollback", (ctx, body) => {
     .prepare("SELECT path, bytes, sha256, data FROM asset_file WHERE asset_id = ? AND version = ? ORDER BY path")
     .all(asset.id, asset.current_version) as unknown as { path: string; bytes: number; sha256: string; data: Uint8Array }[];
   const filesInput = files.map((f) => ({ path: f.path, bytes: f.bytes, sha256: f.sha256, data: Buffer.from(f.data) }));
+
+  const team = core.getTeamById(ctx.db, asset.team_id);
+  if (team?.review_mode === "all" && asset.visibility !== "private") {
+    const out = core.updateThroughGate(ctx.db, ctx.principal, asset, {
+      base_version: asset.current_version,
+      title: detail.version.title,
+      summary: detail.version.summary,
+      content: detail.version.content,
+      tags: asset.tags,
+      change_note: `rollback to v${targetVersion}`,
+    });
+    return {
+      data: out.applied
+        ? { status: "applied" as const, asset: { id: asset.id, version: out.result.version, visibility: asset.visibility, status: asset.status } }
+        : { status: "pending_review" as const, review: out.review },
+      target: { type: "asset", id: asset.id },
+      detail: { from: asset.current_version, to: targetVersion, applied: out.applied },
+    };
+  }
+
   const result = core.withTx(ctx.db, () => {
     const { version } = core.appendVersion(ctx.db, asset, "committed", asset.current_version, ctx.user.id, {
       title: detail.version.title,
@@ -751,7 +808,18 @@ write("asset/set-visibility", (ctx, body) => {
       ...(similar.length > 0 ? { similar_count: similar.length } : {}),
     },
     afterCommit: out.applied
-      ? () => refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id })
+      ? () => {
+          refreshAutoLoadoutIfEnabled(ctx.db, ctx.config, { teamId: asset.team_id });
+          publishSwarmEvent(ctx.db, {
+            type: plan.plan.visibility === "team" ? "asset.shared" : "asset.updated",
+            team_id: asset.team_id,
+            scope: asset.scope ?? "global",
+            asset_id: asset.id,
+            visibility: plan.plan.visibility,
+            actor_user_id: ctx.user.id,
+            summary: asset.title,
+          });
+        }
       : out.review
         ? () => {
             void dispatchWebhook(ctx.config, "review.pending", {
@@ -1253,7 +1321,15 @@ register("cognitive/rebuild-embeddings", async (ctx, body) => {
 
 register("link/create", (ctx, body) => {
   rejectUnknownKeys(body, ["from_asset_id", "to_asset_id", "relation", "weight", "note"]);
-  return core.createAssetLink(ctx.db, ctx.principal, body, ctx.request_id);
+  const out = core.createAssetLink(ctx.db, ctx.principal, body, ctx.request_id);
+  publishSwarmEvent(ctx.db, {
+    type: "link.created",
+    team_id: out.link.team_id,
+    asset_id: out.link.from_asset_id,
+    actor_user_id: ctx.user.id,
+    summary: `${out.link.relation}:${out.link.from_asset_id}->${out.link.to_asset_id}`,
+  });
+  return out;
 });
 
 register("link/delete", (ctx, body) => {
@@ -1267,17 +1343,198 @@ register("link/list", (ctx, body) => {
 });
 
 // ---------------------------------------------------------------------------
-// AI 综合问答（asset/ask）与对话自动提炼（session/extract）
+// AI 综合问答（asset/ask — 支持 low/medium/high 多步反思）与策略化提炼（session/extract）
 // ---------------------------------------------------------------------------
 
 register("asset/ask", async (ctx, body) => {
-  rejectUnknownKeys(body, ["team_id", "team", "question", "types", "tags", "limit"]);
-  return await askKnowledge(ctx.db, ctx.principal, ctx.config, body);
+  rejectUnknownKeys(body, ["team_id", "team", "question", "types", "tags", "scope", "memory_kinds", "budget", "limit"]);
+  return await askKnowledgeReflect(ctx.db, ctx.principal, ctx.config, body);
 });
 
 register("session/extract", async (ctx, body) => {
-  rejectUnknownKeys(body, ["team_id", "team", "transcript", "session_id", "host", "save_drafts"]);
-  return await extractSessionMemories(ctx.db, ctx.principal, ctx.config, body, ctx.request_id);
+  rejectUnknownKeys(body, ["team_id", "team", "transcript", "session_id", "host", "scope", "strategy", "save_drafts"]);
+  const res = await extractMemoriesWithStrategy(ctx.db, ctx.principal, ctx.config, body, {
+    allowSave: true,
+    requestId: ctx.request_id,
+  });
+  return {
+    mode: res.mode,
+    model: res.model,
+    strategy: res.strategy,
+    candidates: res.candidates,
+    created_draft_ids: res.created_draft_ids,
+    skipped: res.skipped,
+    ...(res.guard_findings.length > 0 ? { guard_findings: res.guard_findings } : {}),
+  };
+});
+
+// ---------------------------------------------------------------------------
+// 认知大脑 v2：实体图谱 / 活页面 / 主动上下文编译 / 技能蒸馏 / 记忆防护 / 可观测性
+// ---------------------------------------------------------------------------
+
+register("entity/list", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "query", "kind", "scope", "limit"]);
+  return core.listEntities(ctx.db, ctx.principal, body);
+});
+
+register("entity/get", (ctx, body) => {
+  rejectUnknownKeys(body, ["entity_id", "team_id", "team", "canonical", "limit"]);
+  return core.getEntityDetail(ctx.db, ctx.principal, body);
+});
+
+write("entity/reindex", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "limit"]);
+  const team = core.resolveTeam(ctx.db, body);
+  const out = core.reindexTeamEntities(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "team", id: team.id },
+    detail: { assets_scanned: out.assets_scanned, entities_upserted: out.entities_upserted, mentions_written: out.mentions_written },
+  };
+});
+
+register("page/list", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "include_content"]);
+  return core.listLivingPages(ctx.db, ctx.principal, body);
+});
+
+write("page/create", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "slug", "title", "scope", "source_query", "instructions"]);
+  const out = core.createLivingPage(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "living_page", id: out.page.id },
+    detail: { team: out.page.team_id, slug: out.page.slug, scope: out.page.scope },
+  };
+});
+
+write("page/update", (ctx, body) => {
+  rejectUnknownKeys(body, ["page_id", "title", "source_query", "instructions", "status", "dirty"]);
+  const out = core.updateLivingPage(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "living_page", id: out.page.id },
+    detail: { status: out.page.status, dirty: out.page.dirty },
+  };
+});
+
+write("page/delete", (ctx, body) => {
+  rejectUnknownKeys(body, ["page_id"]);
+  const pageId = reqString(body, "page_id");
+  const out = core.deleteLivingPage(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "living_page", id: pageId },
+    detail: { deleted: true },
+  };
+});
+
+register("page/refresh", async (ctx, body) => {
+  rejectUnknownKeys(body, ["page_id", "team_id", "team", "scope", "force"]);
+  const out = await refreshLivingPages(ctx.db, ctx.principal, ctx.config, body);
+  if (out.refreshed.length > 0) {
+    core.writeAudit(ctx.db, {
+      action: "page/refresh",
+      request_id: ctx.request_id,
+      actor_user_id: ctx.user.id,
+      actor_agent_id: ctx.principal.agent?.id ?? null,
+      target_type: "living_page",
+      target_id: out.refreshed[0]!.id,
+      detail: { refreshed: out.refreshed.length, errors: out.errors.length },
+    });
+  }
+  return out;
+});
+
+register("page/bootstrap", async (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "refresh"]);
+  const out = core.withTx(ctx.db, () => {
+    const res = core.bootstrapDefaultPages(ctx.db, ctx.principal, body);
+    const sample = res.created[0] ?? res.existing[0];
+    if (sample) {
+      core.writeAudit(ctx.db, {
+        action: "page/bootstrap",
+        request_id: ctx.request_id,
+        actor_user_id: ctx.user.id,
+        actor_agent_id: ctx.principal.agent?.id ?? null,
+        target_type: "living_page",
+        target_id: sample.id,
+        detail: { scope: sample.scope, created: res.created.length, existing: res.existing.length },
+      });
+    }
+    return res;
+  });
+  if (body["refresh"] === true && (out.created.length > 0 || out.existing.length > 0)) {
+    const scope = (out.created[0] ?? out.existing[0])!.scope;
+    const teamId = (out.created[0] ?? out.existing[0])!.team_id;
+    const ref = await refreshLivingPages(ctx.db, ctx.principal, ctx.config, { team_id: teamId, scope, force: true });
+    const byId = new Map(ref.refreshed.map((p) => [p.id, p]));
+    return {
+      created: out.created.map((p) => byId.get(p.id) ?? p),
+      existing: out.existing.map((p) => byId.get(p.id) ?? p),
+    };
+  }
+  return out;
+});
+
+register("context/compile", async (ctx, body) => {
+  rejectUnknownKeys(body, [
+    "team_id",
+    "team",
+    "agent_id",
+    "scope",
+    "task",
+    "budget_chars",
+    "max_skills",
+    "include_living_pages",
+  ]);
+  let queryEmbedding: number[] | undefined;
+  if (typeof body["task"] === "string" && body["task"].trim() !== "" && ctx.config?.embedding?.provider !== undefined) {
+    queryEmbedding = await embedQuerySafe(ctx.db, ctx.config.embedding, body["task"].trim());
+  }
+  return core.compileContext(ctx.db, ctx.principal, body, { queryEmbedding });
+});
+
+register("evolution/distill-skills", async (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "min_experiences", "save_drafts", "dry_run"]);
+  return await distillSkillsFromExperiences(ctx.db, ctx.principal, ctx.config, body, ctx.request_id);
+});
+
+register("guard/scan", (_ctx, body) => {
+  rejectUnknownKeys(body, ["title", "summary", "content"]);
+  const content = reqString(body, "content");
+  const title = optString(body, "title");
+  const summary = optString(body, "summary");
+  const findings = core.scanAssetGuard({ title, summary, content });
+  const redacted_preview = core.redactSecrets(content).slice(0, 2000);
+  return { safe: findings.length === 0, findings, redacted_preview };
+});
+
+register("cognitive/llm-logs", (ctx, body) => {
+  core.requireSystemAdmin(ctx.user);
+  rejectUnknownKeys(body, ["limit", "operation", "only_errors"]);
+  return core.listLlmLogs(ctx.db, body);
+});
+
+register("cognitive/trends", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "days", "scope"]);
+  return core.cognitiveTrends(ctx.db, ctx.principal, body);
+});
+
+register("cognitive/test-extract", async (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "transcript", "strategy", "scope"]);
+  const res = await extractMemoriesWithStrategy(ctx.db, ctx.principal, ctx.config, body, {
+    allowSave: false,
+    requestId: ctx.request_id,
+  });
+  return {
+    mode: res.mode,
+    model: res.model,
+    strategy: res.strategy,
+    candidates: res.candidates,
+    entities: res.entities,
+    guard_findings: res.guard_findings,
+  };
 });
 
 // VACUUM 不能在事务里跑，所以不经 write()：先出备份，再单独记一条审计。

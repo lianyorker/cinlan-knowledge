@@ -44,6 +44,7 @@ before(async () => {
 
   const team = await ok("team/create", { name: "cinlan", title: "Cinlan" });
   teamId = (team.team as { id: string }).id;
+  await ok("team/update", { team_id: teamId, allow_self_approve: true });
   const lin = await ok("user/create-with-key", { name: "lin", display_name: "Lin", key_name: "p3" });
   linKey = (lin.key as { key: string }).key;
   await ok("team-member/add", { team_id: teamId, user_id: (lin.user as { id: string }).id, role: "member" });

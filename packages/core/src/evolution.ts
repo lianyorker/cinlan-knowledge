@@ -414,6 +414,7 @@ export function autoScheduleLoadouts(db: Db, options: AutoLoadoutOptions = {}): 
       db,
       rawCandidates.map((c) => c.id),
       nowStr,
+      principal,
     );
 
     const scored = rawCandidates
@@ -458,10 +459,20 @@ export function autoScheduleLoadouts(db: Db, options: AutoLoadoutOptions = {}): 
         item.salience >= 1.35 &&
         c.content_chars <= AUTO_INJECT_ATOM_MAX_CHARS;
 
+      // M-3 修复：未经人工采纳的自进化自动采纳捕获草稿（origin=capture 且 auto_adopted=true）
+      // 严禁直接进入 inject 系统提示词，只允许进入 tool 目录，阻断内容驱动型 prompt injection 持久化链路
+      let isAutoAdoptedCapture = false;
+      try {
+        const srcObj = JSON.parse(c.source) as { origin?: string; auto_adopted?: boolean };
+        isAutoAdoptedCapture = srcObj.origin === "capture" && srcObj.auto_adopted === true;
+      } catch {
+        isAutoAdoptedCapture = false;
+      }
       const eligibleForInject =
-        (isSkill && item.salience >= 0.8) ||
-        (isCoreOrProfile && item.salience >= 0.8 && c.content_chars <= AUTO_INJECT_ITEM_MAX_CHARS) ||
-        isHotConciseAtom;
+        !isAutoAdoptedCapture &&
+        ((isSkill && item.salience >= 0.8) ||
+          (isCoreOrProfile && item.salience >= 0.8 && c.content_chars <= AUTO_INJECT_ITEM_MAX_CHARS) ||
+          isHotConciseAtom);
 
       if (!eligibleForInject) continue;
       if (usedInjectChars + est > autoBudgetChars) continue;
@@ -571,6 +582,9 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
       // 同名会话记忆存在冲突时绝不静默采纳，留给收件箱人工裁决
       if (captureGroup(db, asset).some((a) => a.id !== asset.id)) continue;
       withTx(db, () => {
+        // M-3 标记：自动采纳的捕获记忆写 auto_adopted=true，供 autoScheduleLoadouts 降级为 tool 而非 inject
+        const nextSource = { ...asset.source, auto_adopted: true };
+        db.prepare("UPDATE asset SET source = ? WHERE id = ?").run(JSON.stringify(nextSource), asset.id);
         applyStatus(db, asset, "active");
         writeAudit(db, {
           action: "evolution/auto-adopt",

@@ -2,6 +2,28 @@
 
 All notable changes to **Cinlan Memory Hub (`cinlan-knowledge`)** are documented in this file.
 
+## [2.0.0] - 2026-12-23
+
+Major release evolving **Cinlan Memory Hub** from a governed Memory & Skill Hub into a full **Cognitive Cloud Brain OS** for super-agents and multi-agent engineering swarms (Schema v7, zero-downtime migration preserving 100% existing asset hashes).
+
+### Cognitive Engine & Retrieval
+- **Project Scope, Epistemic Kinds & Dual Timestamps (Schema v7)**: Every asset supports project-level isolation (`scope: "global" | "project:<slug>"`), epistemic classification (`directive | world | experience | observation`), and dual event/ingestion timestamps (`occurred_at` vs `created_at`).
+- **High-Signal Entity Graph & 4-Way Parallel Recall**: Deterministic bilingual entity extraction (capped at 16 entities/asset to eliminate edge explosion) powering 4-way retrieval in `asset/search` — **FTS5 lexical + `sqlite-vec` dense vector + 2-hop entity graph activation + bilingual natural-language temporal parsing** (`last 7 days`, `上周`, `2026-12`, explicit `since`/`until`), with strict `ACCESSIBLE_SQL` enforcement at every hop.
+- **Standing-Query Living Pages (`page/*`)**: Evergreen structured documentation views (`component-map`, `conventions`, `key-decisions`, `initiatives`, or custom queries) that auto-mark dirty on new writes, refresh strictly from team-visible sources with ACL-filtered `based_on` citations, and gracefully fall back to extractive synthesis when offline.
+- **Multi-Step Agentic Reflect (`asset/ask` with `budget: low | medium | high`)**: Autonomous multi-round evidence gathering, entity-graph expansion, and LLM follow-up sub-queries returning full `reasoning_steps` and `entities_consulted`.
+
+### Super-Agent Runtime, Security & Observability
+- **Active Context Compiler (`context/compile`)**: Dynamically allocates context budget across Directives + Living Pages + 4-way Task Recall + Skill Routing with XML frame-escape sanitization — solving static loadout budget overflow.
+- **Experience → Skill Auto-Distillation (`evolution/distill-skills`)**: Clusters repeated operational experiences into executable `SKILL.md` **private drafts** in the user's Inbox (never auto-published).
+- **Swarm Real-Time Shared Blackboard (`GET /api/v1/events`)**: Authenticated SSE event stream enforcing `read` scope, Origin allowlist, per-key (5) & global (100) anti-DoS caps, and per-subscriber team & `canRead` asset ACL filtering.
+- **Memory Guard (`guard/scan`) & Full Observability (`cognitive/llm-logs`, `cognitive/trends`, `cognitive/test-extract`)**: Deterministic PII/secret + Prompt Injection scanner, secret-redacted LLM telemetry log, daily ingestion & epistemic trends, and a zero-write Retain Strategy & Guard Sandbox (`concise | exhaustive | verbatim | git`).
+- **Universal Zero-Dependency SDK (`CinlanBrainClient` & `wrapOpenAI`) + Pluggable `StorageBackend`**: Drop-in memory injection & SSE subscription for any non-MCP custom agent, plus clean `SqliteStorageBackend` adapter abstraction.
+- **15 Isomorphic MCP Tools & Git Cold-Start (`ck import --git`)**: Added `knowledge_compile_context` and `knowledge_pages`, upgraded `knowledge_search`/`save`/`ask`/`extract` with scope, epistemic, temporal, budget, and strategy parameters; added safe shell-free `ck import --git <repo> --bootstrap-pages` and automatic Git scope detection in CLI hooks.
+- **Bilingual Web Console (`/panel/brain`)**: New **Cognitive Brain** workspace (Living Pages editor/viewer, Entity Graph explorer + detail drawer, Ingestion Trends SVG chart, Experience→Skill distiller), upgraded Search (scope/epistemic/time filters + Reflect budget & reasoning trace), and upgraded Evolution console (LLM Requests table + Retain & Guard Sandbox).
+
+### White-Box Security Audit Fixes
+- Verified end-to-end adversarial test suite (`packages/hub/test/security-whitebox.test.ts`): two-sided `ACCESSIBLE_SQL` enforcement on graph link trends, archived-agent rejection in `context/compile` and SSE streams, `cinlan_brain` XML frame-breakout neutralization, strict tenant isolation on SSE without admin bypass, and automatic secret redaction in `llm_log`.
+
 ## [1.0.0] - 2026-12-22
 
 First stable open-source release of **Cinlan Memory Hub (`cinlan-knowledge`)** — a single-process, single-SQLite, permission-governed, self-evolving Memory & Skill Hub for multi-agent workflows and engineering teams.

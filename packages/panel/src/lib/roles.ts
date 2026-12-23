@@ -44,13 +44,14 @@ export function menuGroupLabel(group: MenuGroup): string {
 }
 
 export interface MenuItem {
-  path: "/space" | "/search" | "/assets" | "/inbox" | "/reviews" | "/usage" | "/audit" | "/evolution" | "/agents" | "/teams" | "/access";
+  path: "/space" | "/brain" | "/search" | "/assets" | "/inbox" | "/reviews" | "/usage" | "/audit" | "/evolution" | "/agents" | "/teams" | "/access";
   label: string;
   group: MenuGroup;
 }
 
 const MENU: { path: MenuItem["path"]; zh: string; en: string; group: MenuGroup; adminOnly: boolean; saOnly?: boolean }[] = [
   { path: "/space", zh: "记忆空间", en: "Memory Space", group: "工作区", adminOnly: false },
+  { path: "/brain", zh: "认知大脑", en: "Cognitive Brain", group: "工作区", adminOnly: false },
   { path: "/inbox", zh: "收件箱", en: "Inbox", group: "工作区", adminOnly: false },
   { path: "/search", zh: "知识检索", en: "Search & Ask", group: "工作区", adminOnly: false },
   { path: "/agents", zh: "Agent 配装", en: "Agent Loadout", group: "工作区", adminOnly: false },

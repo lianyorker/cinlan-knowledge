@@ -6,12 +6,16 @@ import type {
   AssetStatus,
   AssetType,
   AssetVersion,
+  MemoryKind,
   MemoryLayer,
   ReviewStatus,
   SkillFile,
   Visibility,
 } from "@cinlan/knowledge-sdk";
 import type { Db } from "./db.js";
+import { syncAssetEntities } from "./entity.js";
+import { markPagesDirty, normalizeScope } from "./pages.js";
+import { normalizeIsoBound } from "./temporal.js";
 import {
   accessibleParams,
   ACCESSIBLE_SQL,
@@ -24,7 +28,7 @@ import {
 import type { Principal } from "./access.js";
 import { alreadyExists, forbidden, invalid, notFound, versionConflict } from "./errors.js";
 import { newId, nowIso, sha256Hex, stableStringify } from "./ids.js";
-import { getUserById, requireTeamRole, resolveTeam, resolveUserRef } from "./meta.js";
+import { getTeamById, getUserById, requireTeamRole, resolveTeam, resolveUserRef } from "./meta.js";
 import { makePage, readPage } from "./paging.js";
 import { withTx } from "./tx.js";
 import { optBool, optInt, optOneOf, optString, optTags, reqString, Validator } from "./validate.js";
@@ -47,6 +51,7 @@ const ASSET_TYPES: readonly AssetType[] = ["memory", "skill", "wiki", "codegraph
 const VISIBILITIES: readonly Visibility[] = ["private", "team", "restricted", "agent"];
 const STATUSES: readonly AssetStatus[] = ["draft", "active", "deprecated", "archived"];
 const LAYERS: readonly MemoryLayer[] = ["core", "profile", "atom"];
+const MEMORY_KINDS: readonly MemoryKind[] = ["directive", "world", "experience", "observation"];
 export const ACL_SUBJECTS: readonly AclSubjectType[] = ["user", "role", "agent"];
 export const ACL_PERMISSIONS: readonly AclPermission[] = ["read", "manage"];
 
@@ -219,6 +224,9 @@ interface AssetRow {
   usage_count: number;
   last_used_at: string | null;
   source: string;
+  scope?: string;
+  memory_kind?: string | null;
+  occurred_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -255,6 +263,9 @@ export function toAsset(row: AssetRow): Asset {
     usage_count: row.usage_count,
     last_used_at: row.last_used_at,
     source: JSON.parse(row.source) as Asset["source"],
+    scope: row.scope ?? "global",
+    memory_kind: (row.memory_kind as MemoryKind | null | undefined) ?? null,
+    occurred_at: row.occurred_at ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -338,6 +349,9 @@ export interface CreateAssetInput {
   summary?: string;
   tags?: string[];
   layer?: MemoryLayer;
+  scope?: string;
+  memory_kind?: MemoryKind;
+  occurred_at?: string | null;
   files?: SkillFile[];
   /** 主动记忆重试仅复用本人、同团队、完全相同的现行私有记忆。 */
   deduplicate?: boolean;
@@ -363,6 +377,7 @@ export function createAsset(
   const summary = optString(v, input, "summary", LIMITS.summary) ?? "";
   const tags = optTags(v, input, "tags") ?? [];
   const layer = optOneOf(v, input, "layer", LAYERS);
+  const memoryKind = optOneOf(v, input, "memory_kind", MEMORY_KINDS);
   const status = optOneOf(v, input, "status", STATUSES);
   if (status !== undefined && status !== "active" && status !== "draft") {
     v.issue("status on create must be active | draft");
@@ -370,6 +385,15 @@ export function createAsset(
   const name = optString(v, input, "name");
   if (Buffer.byteLength(content, "utf8") > LIMITS.content) v.issue(`content exceeds ${LIMITS.content} bytes`);
   if (layer !== undefined && type !== "memory") v.issue("layer only applies to memory");
+  if (memoryKind !== undefined && type !== "memory") v.issue("memory_kind only applies to memory");
+  const rawOccurred = input.occurred_at;
+  let occurredAt: string | null = null;
+  if (rawOccurred !== undefined && rawOccurred !== null && rawOccurred !== "") {
+    const parsedOcc = normalizeIsoBound(rawOccurred, "start");
+    if (!parsedOcc) v.issue("occurred_at must be a valid ISO-8601 date/time");
+    else occurredAt = parsedOcc;
+  }
+  const scope = normalizeScope(input.scope);
   if (type === "skill") {
     if (name === undefined) {
       v.issue("skill requires name");
@@ -404,6 +428,9 @@ export function createAsset(
       usage_count: 0,
       last_used_at: null,
       source: source ?? { origin: "tool", ...(principal.agent ? { agent_id: principal.agent.id } : {}) },
+      scope,
+      memory_kind: memoryKind ?? null,
+      occurred_at: occurredAt,
       created_at: now,
       updated_at: now,
     };
@@ -445,8 +472,8 @@ export function createAsset(
     try {
       db.prepare(
         `INSERT INTO asset (id, team_id, type, name, title, summary, layer, tags, owner_user_id, visibility, status,
-                            current_version, expires_at, usage_count, last_used_at, source, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            current_version, expires_at, usage_count, last_used_at, source, scope, memory_kind, occurred_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         asset.id,
         asset.team_id,
@@ -464,6 +491,9 @@ export function createAsset(
         asset.usage_count,
         asset.last_used_at,
         JSON.stringify(asset.source),
+        asset.scope ?? "global",
+        asset.memory_kind ?? null,
+        asset.occurred_at ?? null,
         asset.created_at,
         asset.updated_at,
       );
@@ -497,6 +527,17 @@ export function createAsset(
     }
     const seq = (db.prepare("SELECT seq FROM asset WHERE id = ?").get(asset.id) as { seq: number }).seq;
     reindexFts(db, seq, asset, version);
+    if (asset.status === "active") {
+      syncAssetEntities(db, asset.id, asset.team_id, {
+        title: asset.title,
+        summary: asset.summary,
+        tags: asset.tags,
+        scope: asset.scope ?? "global",
+        content: version.content,
+        status: asset.status,
+      });
+      markPagesDirty(db, asset.team_id, asset.scope ?? "global");
+    }
     return { asset, version, files };
   });
 }
@@ -554,6 +595,8 @@ export function listAssets(db: Db, principal: Principal, body: Record<string, un
   const includeTopics = optBool(v, body, "include_topics");
   const topic = optString(v, body, "topic", 32);
   const tags = optTags(v, body);
+  const scopeFilter = optString(v, body, "scope", 80)?.toLowerCase();
+  const memoryKindFilter = optOneOf(v, body, "memory_kind", MEMORY_KINDS);
   const hasOwnerRef = body["owner_user_id"] !== undefined || body["owner"] !== undefined;
   const hasTeamRef = body["team_id"] !== undefined || body["team"] !== undefined;
   v.done();
@@ -569,6 +612,8 @@ export function listAssets(db: Db, principal: Principal, body: Record<string, un
   if (visibility !== undefined) where.push("a.visibility = :vis");
   if (status !== undefined) where.push("a.status = :status");
   if (owner !== undefined) where.push("a.owner_user_id = :owner");
+  if (scopeFilter !== undefined) where.push("a.scope = :scope");
+  if (memoryKindFilter !== undefined) where.push("a.memory_kind = :mkind");
   const params: Record<string, string | number | null> = { ...accessibleParams(principal) };
   if (query) {
     params["query"] = query.toLowerCase();
@@ -581,6 +626,8 @@ export function listAssets(db: Db, principal: Principal, body: Record<string, un
   if (visibility !== undefined) params["vis"] = visibility;
   if (status !== undefined) params["status"] = status;
   if (owner !== undefined) params["owner"] = owner;
+  if (scopeFilter !== undefined) params["scope"] = scopeFilter;
+  if (memoryKindFilter !== undefined) params["mkind"] = memoryKindFilter;
   // tags 用 JSON 子串过滤：标签已排序且去重，作为列表过滤器足够（检索走 FTS）
   for (let i = 0; i < (tags?.length ?? 0); i++) {
     where.push(`a.tags LIKE :tag${i}`);
@@ -731,6 +778,15 @@ export function commitVersion(
     const committed = readVersionRow(db, asset.id, version)!;
     const seq = (db.prepare("SELECT seq FROM asset WHERE id = ?").get(asset.id) as { seq: number }).seq;
     reindexFts(db, seq, next, toVersion(committed));
+    syncAssetEntities(db, next.id, next.team_id, {
+      title: next.title,
+      summary: next.summary,
+      tags: next.tags,
+      scope: next.scope ?? "global",
+      content: committed.content,
+      status: next.status,
+    });
+    markPagesDirty(db, next.team_id, next.scope ?? "global");
   }
   return next;
 }
@@ -745,6 +801,9 @@ export interface UpdateAssetInput {
   title?: string;
   summary?: string;
   tags?: string[];
+  scope?: string;
+  memory_kind?: MemoryKind;
+  occurred_at?: string | null;
   files?: SkillFile[];
   change_note?: string;
 }
@@ -832,11 +891,49 @@ export function updateAsset(db: Db, principal: Principal, asset: Asset, input: U
   // 版本冲突以库为准：内存快照可能落后于同进程的其他写入
   if (input.base_version !== current.current_version) throw versionConflict(current.current_version);
   const { next, changed } = prepareUpdate(db, current, input);
-  if (!changed) return { changed: false, version: current.current_version };
+  const nextScope = input.scope !== undefined ? normalizeScope(input.scope) : (current.scope ?? "global");
+  const nextKind =
+    input.memory_kind !== undefined
+      ? (() => {
+          if (current.type !== "memory") throw invalid("invalid argument", ["memory_kind only applies to memory"]);
+          if (!MEMORY_KINDS.includes(input.memory_kind)) throw invalid("invalid argument", ["invalid memory_kind"]);
+          return input.memory_kind;
+        })()
+      : (current.memory_kind ?? null);
+  const nextOccurred =
+    input.occurred_at !== undefined
+      ? input.occurred_at === null || input.occurred_at === ""
+        ? null
+        : (() => {
+            const parsed = normalizeIsoBound(input.occurred_at, "start");
+            if (!parsed) throw invalid("invalid argument", ["occurred_at must be a valid ISO-8601 date/time"]);
+            return parsed;
+          })()
+      : (current.occurred_at ?? null);
+  const metaChanged =
+    nextScope !== (current.scope ?? "global") ||
+    nextKind !== (current.memory_kind ?? null) ||
+    nextOccurred !== (current.occurred_at ?? null);
+
+  if (!changed && !metaChanged) return { changed: false, version: current.current_version };
   return withTx(db, () => {
-    const { version } = appendVersion(db, current, "committed", input.base_version, principal.user.id, next, input.change_note ?? "");
-    commitVersion(db, current, version.version, next);
-    return { changed: true, version: version.version };
+    let verNo = current.current_version;
+    if (changed) {
+      const { version } = appendVersion(db, current, "committed", input.base_version, principal.user.id, next, input.change_note ?? "");
+      commitVersion(db, current, version.version, next);
+      verNo = version.version;
+    }
+    if (metaChanged) {
+      db.prepare("UPDATE asset SET scope = ?, memory_kind = ?, occurred_at = ?, updated_at = ? WHERE id = ?").run(
+        nextScope,
+        nextKind,
+        nextOccurred,
+        nowIso(),
+        current.id,
+      );
+      markPagesDirty(db, current.team_id, nextScope);
+    }
+    return { changed: true, version: verNo };
   });
 }
 
@@ -985,9 +1082,21 @@ export function applyStatus(db: Db, asset: Asset, to: AssetStatus): Asset {
     const seq = (db.prepare("SELECT seq FROM asset WHERE id = ?").get(current.id) as { seq: number }).seq;
     if (to === "archived") {
       unindexFts(db, seq);
+      syncAssetEntities(db, next.id, next.team_id, { title: next.title, content: "", status: "archived" });
     } else {
       const version = readVersionRow(db, current.id, next.current_version);
-      if (version) reindexFts(db, seq, next, toVersion(version));
+      if (version) {
+        reindexFts(db, seq, next, toVersion(version));
+        syncAssetEntities(db, next.id, next.team_id, {
+          title: next.title,
+          summary: next.summary,
+          tags: next.tags,
+          scope: next.scope ?? "global",
+          content: version.content,
+          status: next.status,
+        });
+        markPagesDirty(db, next.team_id, next.scope ?? "global");
+      }
     }
     return next;
   });
@@ -1008,6 +1117,7 @@ export function purgeAsset(db: Db, principal: Principal, asset: Asset): void {
   withTx(db, () => {
     const seq = (db.prepare("SELECT seq FROM asset WHERE id = ?").get(current.id) as { seq: number }).seq;
     unindexFts(db, seq);
+    syncAssetEntities(db, current.id, current.team_id, { title: current.title, content: "", status: "archived" });
     db.prepare("DELETE FROM asset_file WHERE asset_id = ?").run(current.id);
     db.prepare("DELETE FROM asset_version WHERE asset_id = ?").run(current.id);
     db.prepare("DELETE FROM acl WHERE asset_id = ?").run(current.id);
@@ -1074,7 +1184,8 @@ export function revokeAcl(db: Db, principal: Principal, asset: Asset, entry: {
 
 export function listAcl(db: Db, principal: Principal, asset: Asset): AclEntry[] {
   const current = reloadAsset(db, asset.id);
-  requireRead(db, principal, current);
+  // L-4 修复：枚举 ACL 授权主体与 grant/revoke 对齐，要求管理权限而非仅读权限
+  requireManage(db, principal, current);
   return db
     .prepare("SELECT * FROM acl WHERE asset_id = ? ORDER BY subject_type, subject_id")
     .all(current.id) as unknown as AclEntry[];
@@ -1149,6 +1260,18 @@ export function mergeAssets(
   }
   if (source.status === "archived" || target.status === "archived") {
     throw invalid("cannot merge archived assets");
+  }
+  // M-2 修复：review_mode=all 团队禁止无审批直通合并共享资产（除非允许自批且调用方为团队管理员）
+  const mergeTeam = getTeamById(db, target.team_id);
+  if (mergeTeam?.review_mode === "all" && (source.visibility !== "private" || target.visibility !== "private")) {
+    const canSelfApprove =
+      mergeTeam.allow_self_approve &&
+      db
+        .prepare("SELECT 1 FROM team_member WHERE team_id = ? AND user_id = ? AND role = 'admin'")
+        .get(target.team_id, principal.user.id) !== undefined;
+    if (!canSelfApprove) {
+      throw forbidden("team review_mode=all forbids direct merge of shared assets without approval");
+    }
   }
 
   const srcVer = readVersionRow(db, source.id, source.current_version);

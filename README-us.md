@@ -1,40 +1,37 @@
 # Cinlan Memory Hub (cinlan-knowledge)
 
 <p>
-  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-2563EB?style=flat-square" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/Release-v2.0.0-2563EB?style=flat-square" alt="Release v2.0.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0D9488?style=flat-square" alt="Apache-2.0 License" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
   <a href="#system-architecture"><img src="https://img.shields.io/badge/Storage-SQLite%20%2B%20FTS5%20%2B%20sqlite--vec-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite + FTS5 + sqlite-vec" /></a>
-  <a href="#13-isomorphic-mcp-tools"><img src="https://img.shields.io/badge/MCP-stdio%20%26%20Streamable%20HTTP-6E56CF?style=flat-square" alt="Dual-Transport MCP" /></a>
-  <a href="#supported-host-matrix"><img src="https://img.shields.io/badge/Hosts-8%2B%20Ready-0EA5E9?style=flat-square" alt="8+ Coding Hosts" /></a>
+  <a href="#15-isomorphic-mcp-tools"><img src="https://img.shields.io/badge/MCP-15%20Tools%20stdio%20%26%20HTTP-6E56CF?style=flat-square" alt="15 Isomorphic MCP Tools" /></a>
+  <a href="#supported-host-matrix"><img src="https://img.shields.io/badge/Hosts-8%2B%20%26%20OpenAI%20SDK-0EA5E9?style=flat-square" alt="8+ Coding Hosts & SDK" /></a>
 </p>
 
 [简体中文](./README.md) | **English** · [GitHub Repository](https://github.com/lianyorker/cinlan-knowledge)
 
-A **self-evolving, permission-governed Memory & Skill Hub** built for multi-agent workflows and engineering teams.
+A **Cognitive Cloud Brain OS** built for super-agents, multi-agent swarms, and engineering teams.
 
-Running inside **a single Node.js process, one port (`8424` by default), and one SQLite database file**, Cinlan Memory Hub turns scattered session takeaways, coding standards, reusable skills (`SKILL.md`), operational wikis, and codebase graphs into **governed, self-organizing, real-time knowledge assets** delivered across every coding agent your team uses.
+Running inside **a single Node.js process, one port (`8424` by default), and one SQLite database file**, Cinlan Memory Hub unifies codebase repositories, operational experiences, hard directives, standing-query Living Pages, entity graphs, materialized skills (`SKILL.md`), and runbooks into **governed, 4-way associative, self-evolving knowledge infrastructure**.
 
 ---
 
 ## Key Capabilities
 
-- **4 Knowledge Primitives + 4-Tier Visibility Governance**
-  Unifies `memory` (`core / profile / atom` layers), materialized `skill` packages, structured `wiki` runbooks, and `codegraph` maps under one versioned model. Every newly captured asset starts `private` (visible only to its creator) and is promoted explicitly to `restricted` (fine-grained User / Role / Agent ACL), `team` (team-wide shared), or `agent` (pinned loadout), guarded by configurable `off / share / all` review gates, PII secret detection, and similarity conflict preflight.
-- **Hybrid Lexical + Neural Retrieval, Two-Stage NL Reranking & Citation RAG**
-  Combines **SQLite FTS5 trigram / short-token matching** with **`sqlite-vec` dense vector recall** (supporting live zero-downtime switching between zero-dependency local bilingual hashing and OpenAI-compatible `1024d+` neural embeddings, automatic dimension negotiation, and 4-way concurrent backfill). Long natural-language queries undergo stop-word stripping, core entity/CJK extraction, and two-stage reranking (RRF + continuous cosine similarity + keyword coverage + knowledge-graph `supersedes` demotion). Built-in `asset/ask` synthesizes grounded answers with `[1][2]` source citations and 1-hop knowledge-graph context.
-- **External AGI Self-Evolution & Cognitive Sleep Consolidation**
-  - **Zero-Manual Auto-Loadout**: Dynamically ranks active working memory via `layer weight × time-decay curve × 30d open/inject heat × cross-session corroboration × 90d utility feedback`, populating direct-injection and catalog slots while keeping manual pins and team templates protected. Includes **tiered budget compaction** that summarizes overflow items into compact directives instead of dropping them.
-  - **Draft Self-Healing & Metabolism**: Drafts corroborated across multiple sessions auto-adopt after maturity (remaining `private`), uncorroborated stale drafts auto-archive, and items flagged `outdated` or `wrong` automatically sink in salience.
-  - **Sleep Consolidation (Auto-Tag & Auto-Reflect)**: Periodically or on demand classifies untagged atoms into existing topic clusters, distills fragmented notes into evergreen `core` mental models, and discovers directed semantic graph edges (`supersedes`, `contradicts`, `depends_on`, `derived_from`, `relates_to`).
-- **Three-Stage Zero-Prompt Active Memory Loop**
-  1. **Session Start (`SessionStart` / MCP `instructions`)**: Delivers core directives in full, a high-salience catalog map, and materialized local `SKILL.md` directories;
-  2. **Pre-Turn Auto-Recall (`ck hook prompt-recall`)**: Executes sub-1.5s hybrid recall before each user message hits the model (skipping trivial greetings and failing open on network hiccups), silently injecting relevant historical solutions as `<cinlan-recall>` without manual "search memory first" prompting;
-  3. **Session End (`ck hook session-end`)**: Automatically distills root causes, configuration decisions, and engineering guardrails from session transcripts into personal inbox drafts.
-- **One Client, 8+ Mainstream Coding Hosts Out of the Box**
-  Ships byte-for-byte isomorphic dual-transport MCP (`ck mcp` over local stdio and `POST /mcp` over Streamable HTTP share identical behavior, ACL enforcement, and audit trails), with native adapters for **Claude Code, Windsurf, Codex, Gemini CLI, OpenCode, Hermes, Cinlan Harness, DSH**, and any standard MCP client.
-- **Single-Node Autonomous Operations & Bilingual 3D Spiral Nebula Console**
-  Built-in Web Console (`/panel/`, with instant **English / 简体中文** `i18n` switching and dark/light themes): interactive 3D co-rotating spiral galaxy topic map, inbox conflict diffing, live loadout budget simulator, one-click superseded/contradicting memory merge governance, hot-reloaded LLM / Embedding / Webhook settings (secrets isolated in `0600` server files and never echoed back), fine-grained `Key Scopes` with atomic zero-downtime key rotation, leak-proof append-only audit logs (CSV UTF-8 BOM & JSON export), one-click `VACUUM INTO` hot backups, full-DB hash/FTS integrity checks, and SQLite space compaction.
+- **4 Knowledge Primitives + Project Scopes + Epistemic Kinds + 4-Tier Governance**
+  Unifies `memory` (classified into `directive` / `world` / `experience` / `observation` with `global` or `project:<repo>` scopes and dual `occurred_at` timestamps), materialized `skill` packages, `wiki`, and `codegraph`. Assets start `private`, promote via `off / share / all` review gates, and pass **Memory Guard** (PII secret + Prompt Injection detection).
+- **4-Way Parallel Retrieval + High-Signal Entity Graph + Multi-Step Agentic Reflect**
+  Combines **SQLite FTS5 + `sqlite-vec` dense vectors + 2-hop Entity Graph activation + bilingual natural-language temporal parsing** with strict `ACCESSIBLE_SQL` isolation at every hop. `asset/ask` runs `low / medium / high` Agentic Reflect loops returning `[1][2]` citations, reasoning traces, and consulted entities.
+- **Standing-Query Living Pages + Active Context Compiler + Git Cold-Start**
+  - **Living Pages**: Bootstrap 4 canonical project pages (`component-map`, `conventions`, `key-decisions`, `initiatives`) that mark dirty on writes and refresh strictly from team-visible sources with ACL-filtered `based_on` provenance.
+  - **Active Context Compiler (`context/compile`)**: Dynamically budgets Directives + Living Pages + 4-way Task Recall + Skill Routing with XML frame-breakout sanitization, eliminating static loadout overflow.
+  - **Experience → Skill Distillation**: Clusters recurring operational experiences into executable `SKILL.md` private drafts in Inbox.
+  - **Git Cold-Start (`ck import --git`)**: Safely mines repository layout & commit history into scoped memories and Living Pages (shell-free `execFileSync`), with automatic Git scope detection in CLI hooks.
+- **Swarm Real-Time Shared Blackboard (SSE) + Zero-Dependency SDK (`wrapOpenAI`)**
+  Authenticated `GET /api/v1/events` SSE stream with per-subscriber team & `canRead` ACL filtering and anti-DoS connection caps, plus `CinlanBrainClient` and fail-open `wrapOpenAI` middleware in `@cinlan/knowledge-sdk` for non-MCP custom agents.
+- **15 Isomorphic MCP Tools + 8+ Coding Hosts + Bilingual Cognitive Brain Console**
+  Ships `/panel/brain` (Living Pages, Entity Graph explorer, Ingestion Trends SVG chart, Experience→Skill distiller), interactive 3D spiral galaxy map, `/panel/evolution` LLM Requests telemetry & zero-write Retain/Guard Sandbox, instant English/Chinese `i18n`, and single-node hot backups/compaction.
 
 ---
 
@@ -185,19 +182,21 @@ In hosts supporting lifecycle hooks (such as Claude Code `~/.claude/settings.jso
 
 ---
 
-## 13 Isomorphic MCP Tools
+## 15 Isomorphic MCP Tools
 
 Every tool behaves identically across `ck mcp` (local stdio) and `POST /mcp` (Streamable HTTP):
 
 | Category | Tool Name | Purpose |
 | --- | --- | --- |
-| **Retrieval & QA** | `knowledge_search` | Hybrid lexical + vector search with two-stage NL reranking; supports `types` / `tags` / `soft_or` and surfaces `superseded_by` & `contradicts_count` graph signals |
+| **Retrieval & Reflect** | `knowledge_search` | 4-way hybrid search (FTS5 + vector + 2-hop entity graph + temporal parsing); supports `scope` / `memory_kinds` / `since` / `until` / `types` / `tags` |
 | | `knowledge_open` | Fetch full content and attached file manifest by asset ID (and optional historical version), recording authentic open heat |
-| | `knowledge_ask` | Grounded RAG synthesis over hybrid recall + 1-hop knowledge-graph neighbors, returning answers with `[1][2]` citations |
+| | `knowledge_ask` | Multi-step Agentic Reflect synthesis (`budget=low\|medium\|high`) returning `[1][2]` citations, reasoning trace, and consulted entities |
+| | `knowledge_compile_context` | **Active Context Compiler**: dynamically budgets Directives + Living Pages + 4-way Task Recall + Skill Routing for the active task & scope |
+| | `knowledge_pages` | List or refresh standing-query Living Pages for a team or project scope |
 | | `knowledge_history` | Inspect committed version history of any readable asset |
-| **Capture & Evolution** | `knowledge_save` | Create a private memory (idempotent semantic dedup) or submit a new revision against `base_version` |
+| **Capture & Evolution** | `knowledge_save` | Create a private memory (with `scope` / `memory_kind` / `occurred_at` & semantic dedup) or submit a new revision against `base_version` |
 | | `knowledge_session_report` | Batch-report 1–5 atomic candidate takeaways into personal inbox drafts while accumulating cross-session corroboration |
-| | `knowledge_extract` | Server-side LLM extraction turning raw transcripts or debugging logs into structured inbox drafts (with PII & similarity warnings) |
+| | `knowledge_extract` | Strategy-aware extraction (`concise` / `exhaustive` / `verbatim` / `git`) into structured inbox drafts with Memory Guard preflight |
 | | `knowledge_feedback` | Rate assets `helpful` / `outdated` / `wrong`, directly driving retrieval ranking and evolutionary salience |
 | **Sharing & Governance** | `knowledge_share` | Request promotion of a private asset to team visibility (direct publish or review ticket per team policy) |
 | | `knowledge_link` | Query, create, or delete directed knowledge-graph edges (`supersedes` / `contradicts` / `depends_on` / `derived_from` / `relates_to`) |
@@ -224,6 +223,9 @@ ck mcp --host <host> --agent <team>/<name> [--baseline brief|full]
 ck hook session-start --host <host> --agent <team>/<name>
 ck hook prompt-recall --host <host> --agent <team>/<name> [--prompt <text>]
 ck hook session-end --host <host> --agent <team>/<name> [--file <transcript-path>]
+
+# Git repository cold-start (mines structure & commits into scoped memories + optional 4 Living Pages)
+ck import --git <repo-dir> --team <slug> [--scope project:<name>] [--commits 40] [--share] [--bootstrap-pages] [--dry-run]
 
 # Bulk import Markdown directory / Wiki runbooks (Frontmatter parsing + --share + incremental --update)
 ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--share] [--dry-run] [--update]
@@ -258,7 +260,7 @@ cinlan-knowledge/
   packages/
     sdk/       @cinlan/knowledge-sdk    RPC contract types, entity schemas, envelope & error enums
     core/      @cinlan/knowledge-core   Zero-HTTP domain kernel (ACL, loadout, hybrid search, graph, evolution, audit)
-    mcp/       @cinlan/knowledge-mcp    13 isomorphic MCP tool definitions & instructions renderer
+    mcp/       @cinlan/knowledge-mcp    15 isomorphic MCP tool definitions & instructions renderer
     hub/       @cinlan/knowledge-hub    HTTP server, /mcp endpoint, cognitive scheduler, hot config, Webhooks & static panel
     cli/       @cinlan/knowledge-cli    ck CLI (setup, doctor, hooks, skill sync, docs & skill importers)
     panel/     @cinlan/knowledge-panel  Web Console (React 19 + TDesign + Three.js 3D Spiral Nebula)

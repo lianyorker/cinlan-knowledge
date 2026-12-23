@@ -9,6 +9,10 @@ export type AssetType = "memory" | "skill" | "wiki" | "codegraph";
 export type AssetStatus = "draft" | "active" | "deprecated" | "archived";
 export type Visibility = "private" | "team" | "restricted" | "agent";
 export type MemoryLayer = "core" | "profile" | "atom";
+export type MemoryKind = "directive" | "world" | "experience" | "observation";
+export type EntityKind = "service" | "repo" | "tool" | "person" | "host" | "concept" | "file" | "tag";
+export type ReflectBudget = "low" | "medium" | "high";
+export type RetainStrategy = "verbatim" | "concise" | "exhaustive" | "git";
 export type InjectionMode = "inject" | "tool";
 export type ReviewMode = "off" | "share" | "all";
 export type ReviewKind = "share" | "update" | "retire";
@@ -118,6 +122,12 @@ export interface Asset {
   usage_count: number;
   last_used_at: string | null;
   source: AssetSource;
+  /** 项目/仓库上下文作用域（如 "global"、"project:cinlan-knowledge"）；缺省视为 "global"。 */
+  scope?: string;
+  /** 认识论记忆分型：directive（硬铁律）/ world（客观事实）/ experience（行动经历）/ observation（综合观察）。 */
+  memory_kind?: MemoryKind | null;
+  /** 事实实际发生时间（ISO-8601），与录入时间 created_at 解耦。 */
+  occurred_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -213,6 +223,13 @@ export interface AuditRecord {
   detail: Record<string, unknown>;
 }
 
+export interface GuardFinding {
+  category: "pii" | "prompt_injection";
+  kind: string;
+  severity: "high" | "medium" | "low";
+  count: number;
+}
+
 export interface AssetHit {
   asset_id: Id;
   type: AssetType;
@@ -226,6 +243,11 @@ export interface AssetHit {
   team_id: Id;
   deprecated: boolean;
   updated_at: string;
+  scope?: string;
+  memory_kind?: MemoryKind | null;
+  occurred_at?: string | null;
+  /** 命中的图谱实体名（来自四路召回中的实体扩散路） */
+  matched_entities?: string[];
   /** 若存在更新的活跃资产通过 supersedes 边替代本条，则标注替代项并降权 */
   superseded_by?: { asset_id: Id; title: string };
   /** 与其他活跃资产之间存在的 contradicts 冲突边条数 */
@@ -481,6 +503,149 @@ export interface ExtractedCandidate {
   summary: string;
   content: string;
   layer: MemoryLayer;
+  memory_kind?: MemoryKind;
+  scope?: string;
+  occurred_at?: string | null;
   tags: string[];
-  warnings?: AssetWarnings;
+  entities?: string[];
+  warnings?: AssetWarnings & { guard?: GuardFinding[] };
+}
+
+export interface Entity {
+  id: Id;
+  team_id: Id;
+  canonical: string;
+  kind: EntityKind;
+  aliases: string[];
+  mention_count: number;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
+export interface EntityMentionAsset {
+  asset_id: Id;
+  title: string;
+  type: AssetType;
+  scope: string;
+  memory_kind: MemoryKind | null;
+  visibility: Visibility;
+  weight: number;
+  updated_at: string;
+}
+
+export interface EntityDetail {
+  entity: Entity;
+  assets: EntityMentionAsset[];
+  co_entities: { id: Id; canonical: string; kind: EntityKind; shared_assets: number }[];
+}
+
+export interface LivingPage {
+  id: Id;
+  team_id: Id;
+  slug: Slug;
+  title: string;
+  scope: string;
+  source_query: string;
+  instructions: string;
+  asset_id: Id | null;
+  status: "active" | "paused";
+  dirty: boolean;
+  last_error: string | null;
+  consecutive_failures: number;
+  based_on: { asset_id: Id; title: string; version: number }[];
+  refreshed_at: string | null;
+  created_by: Id;
+  created_at: string;
+  updated_at: string;
+  content?: string;
+}
+
+export interface LlmLogEntry {
+  id: Id;
+  team_id: Id | null;
+  operation: string;
+  provider: string;
+  model: string;
+  ok: boolean;
+  latency_ms: number;
+  prompt_chars: number;
+  response_chars: number;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  error: string | null;
+  created_at: string;
+}
+
+export interface IngestionTrendPoint {
+  day: string;
+  total: number;
+  directive: number;
+  world: number;
+  experience: number;
+  observation: number;
+  skill: number;
+  wiki: number;
+}
+
+export interface CompiledContextItem {
+  asset_id: Id;
+  section: "directive" | "living_page" | "recall" | "skill";
+  title: string;
+  type: AssetType;
+  scope: string;
+  memory_kind: MemoryKind | null;
+  version: number;
+  chars: number;
+  compacted: boolean;
+}
+
+export interface CompiledContext {
+  team: Slug;
+  scope: string;
+  budget_chars: number;
+  total_chars: number;
+  digest: string;
+  text: string;
+  items: CompiledContextItem[];
+  skills: ResolveSkill[];
+  skipped_count: number;
+  guard_redactions: number;
+  breakdown: {
+    directives_chars: number;
+    pages_chars: number;
+    recall_chars: number;
+    skills_chars: number;
+  };
+  generated_at: string;
+}
+
+export interface SkillDistillSuggestion {
+  name: Slug;
+  title: string;
+  summary: string;
+  content: string;
+  source_asset_ids: Id[];
+  created_asset_id?: Id;
+  reused?: boolean;
+}
+
+export interface SwarmEvent {
+  id: string;
+  type:
+    | "asset.created"
+    | "asset.updated"
+    | "asset.shared"
+    | "page.refreshed"
+    | "link.created"
+    | "evolution.tick"
+    | "skill.distilled"
+    | "review.pending";
+  team_id: Id;
+  scope?: string;
+  asset_id?: Id;
+  page_id?: Id;
+  visibility?: Visibility;
+  actor_user_id?: Id;
+  summary?: string;
+  at: string;
 }

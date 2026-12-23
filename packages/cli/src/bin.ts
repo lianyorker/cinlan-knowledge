@@ -10,6 +10,7 @@ import { runDoctor } from "./doctor.js";
 import { hookEventCli, hostConfig, knownHosts, type HostConfig } from "./hosts.js";
 import { runHook, runPromptRecallHook, runSessionEndHook, wrapHookContext } from "./hook.js";
 import { runDocsImport, runImport, runSkillsDirImport } from "./import.js";
+import { runGitImport } from "./git.js";
 import { runEmbeddingsSync } from "./embeddings.js";
 import { runReflect, runReflectTeam } from "./reflect.js";
 import { createCliSession } from "./mcp.js";
@@ -29,6 +30,7 @@ const USAGE = `usage:
   ck import --source <h> [--team <slug>] [--workspace <dir>] [--share] [--yes] [--update] [--dry-run]
   ck import --skills <dir> [--team <slug>] [--tags a,b] [--share] [--yes] [--update] [--dry-run]
   ck import --docs <dir> [--team <slug>] [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--share] [--update] [--dry-run]
+  ck import --git <repo> [--team <slug>] [--scope project:<slug>] [--commits <n>] [--tags a,b] [--share] [--bootstrap-pages] [--dry-run]
   ck embeddings sync --url <base> --model <m> [--api-key <k>] [--team <slug>] [--limit <n>] [--dry-run]
   ck reflect --asset <id> --url <base> --model <m> [--api-key <k>] [--team <slug>] [--dry-run]
   ck reflect --team <slug> --url <base> --model <m> [--api-key <k>] [--limit <n>] [--dry-run]
@@ -464,10 +466,41 @@ async function cmdSkills(argv: string[]): Promise<void> {
 async function cmdImport(argv: string[]): Promise<void> {
   const docsDir = flag(argv, "--docs");
   const skillsDir = flag(argv, "--skills");
+  const gitDir = flag(argv, "--git");
   const source = flag(argv, "--source");
-  const modes = [docsDir !== undefined, skillsDir !== undefined, source !== undefined].filter(Boolean).length;
+  const modes = [docsDir !== undefined, skillsDir !== undefined, gitDir !== undefined, source !== undefined].filter(Boolean).length;
   if (modes > 1) {
-    die("ck import: --docs, --skills, and --source are mutually exclusive");
+    die("ck import: --docs, --skills, --git, and --source are mutually exclusive");
+  }
+  if (gitDir !== undefined) {
+    const rawTags = flag(argv, "--tags");
+    const tags = rawTags ? rawTags.split(/[,，]/).map((s) => s.trim()).filter(Boolean) : undefined;
+    const rawCommits = flag(argv, "--commits");
+    const commits = rawCommits !== undefined ? Number(rawCommits) : undefined;
+    if (commits !== undefined && (!Number.isInteger(commits) || commits < 1 || commits > 200)) {
+      die("ck import: --commits must be an integer in 1..200");
+    }
+    const dryRun = has(argv, "--dry-run");
+    const config = dryRun ? resolveConfig() : requireConfig();
+    try {
+      const report = await runGitImport({
+        config,
+        repoDir: gitDir,
+        team: flag(argv, "--team"),
+        scope: flag(argv, "--scope"),
+        commits,
+        tags,
+        share: has(argv, "--share"),
+        bootstrapPages: has(argv, "--bootstrap-pages"),
+        dryRun,
+        timeoutMs: timeoutMs(),
+      });
+      process.exitCode = report.ok ? 0 : 1;
+    } catch (err) {
+      process.stderr.write(`ck import --git: ${(err as Error).message}\n`);
+      process.exitCode = 1;
+    }
+    return;
   }
   if (skillsDir !== undefined) {
     const rawTags = flag(argv, "--tags");

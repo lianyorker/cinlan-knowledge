@@ -113,6 +113,7 @@ async function main() {
   const bKey = b.key.key;
   await ok("team-member/add", rootKey, { team_id: teamId, user_id: a.user.id, role: "admin" });
   await ok("team-member/add", rootKey, { team_id: teamId, user_id: b.user.id, role: "member" });
+  await ok("team/update", aKey, { team_id: teamId, allow_self_approve: true });
   step(1, "bootstrap + 团队 demo + 用户 A/B 发 key", `A=${mask(aKey)} B=${mask(bKey)}`);
 
   // 2. A 建记忆 M1 → 共享到团队（自批生效）；建 skill S1 → 共享

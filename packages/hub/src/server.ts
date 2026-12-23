@@ -14,10 +14,11 @@ import { getHandler } from "./actions.js";
 import type { HubConfig } from "./config.js";
 import { readBody, sendJson, sendRateLimited } from "./http.js";
 import { handleMcp } from "./mcp.js";
+import { closeAllSseSubscribers, handleSseEvents } from "./events.js";
 import { servePanel } from "./panel.js";
 import { createRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./ratelimit.js";
 
-export const SERVER_VERSION = "1.0.0";
+export const SERVER_VERSION = "2.0.0";
 
 export interface SchedulerStatus {
   backup: SchedulerEntry;
@@ -125,7 +126,36 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
       sendError(res, "METHOD_NOT_ALLOWED", rid, "use GET");
       return;
     }
-    await serveDownload(deps.config, decodeURIComponent(path.slice("/dl/".length)), res, rid, head);
+    let rawName: string;
+    try {
+      rawName = decodeURIComponent(path.slice("/dl/".length));
+    } catch {
+      sendError(res, "NOT_FOUND", rid, "not found", head);
+      return;
+    }
+    if (!rawName || rawName.includes("/") || rawName.includes("\\") || rawName.includes("..") || !/^[a-zA-Z0-9._-]+$/.test(rawName)) {
+      sendError(res, "NOT_FOUND", rid, "not found", head);
+      return;
+    }
+    // M-4 修复：仅公开白名单 CLI 安装包（ck.tgz / ck.tgz.sha256），其余下载文件一律强鉴权 + 限流
+    const isPublicCliAsset = rawName === "ck.tgz" || rawName === "ck.tgz.sha256";
+    if (!isPublicCliAsset) {
+      const auth = authenticate(deps.db, req.headers);
+      if (!auth.ok) {
+        sendError(res, auth.status, rid, auth.detail, head);
+        return;
+      }
+      if (!hasKeyScope(auth.principal.scopes, "read")) {
+        sendError(res, "FORBIDDEN", rid, "key lacks required scope: read", head);
+        return;
+      }
+      const admitted = deps.limiter.hit(auth.principal.key_id);
+      if (!admitted.ok) {
+        sendRateLimited(res, rid, admitted.retry_after);
+        return;
+      }
+    }
+    await serveDownload(deps.config, rawName, res, rid, head);
     return;
   }
 
@@ -151,6 +181,11 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
 
   if (path === "/mcp") {
     await handleMcp({ db: deps.db, config: deps.config, limiter: deps.limiter, server_version: SERVER_VERSION }, req, res, rid);
+    return;
+  }
+
+  if (path === "/api/v1/events") {
+    handleSseEvents({ db: deps.db, config: deps.config }, req, res, rid);
     return;
   }
 
@@ -276,5 +311,6 @@ export function createHubServer(deps: ServerDeps): Server {
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 30_000;
   server.requestTimeout = 120_000;
+  server.on("close", () => closeAllSseSubscribers());
   return server;
 }

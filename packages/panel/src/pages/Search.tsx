@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ChevronRightIcon, SearchIcon, ViewOrganizationIcon } from "tdesign-icons-react";
 import { Sparkles } from "lucide-react";
-import type { ActionRes, AssetHit, AssetOrigin, AssetType } from "@cinlan/knowledge-sdk";
+import type { ActionRes, AssetHit, AssetOrigin, AssetType, MemoryKind, ReflectBudget } from "@cinlan/knowledge-sdk";
 import { buildPath, useApp, useNavigate } from "../app/context.js";
 import {
   AssetMark, AssetStatusTag, EmptyState, ErrorBlock, LoadingState, UserMark, VisibilityTag, useAsync,
@@ -43,7 +43,7 @@ export function SearchPage() {
   );
 }
 
-const initial: SearchFields = { query: "", type: "", tags: "" };
+const initial: SearchFields = { query: "", type: "", tags: "", scope: "", memoryKind: "", sinceDays: "" };
 
 function SearchWorkspace({ member }: { member: Membership }) {
   const { call } = useApp();
@@ -51,12 +51,14 @@ function SearchWorkspace({ member }: { member: Membership }) {
   const input = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const [fields, setFields] = useState(initial);
+  const [budget, setBudget] = useState<ReflectBudget>("medium");
   const [request, setRequest] = useState<TeamSearch | null>(null);
   const [error, setError] = useState("");
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [askRes, setAskRes] = useState<ActionRes<"asset/ask"> | null>(null);
   const [citeFb, setCiteFb] = useState<Record<string, "helpful" | "outdated" | "busy">>({});
+  const [showTrace, setShowTrace] = useState(false);
 
   async function sendCiteFeedback(assetId: string, outcome: "helpful" | "outdated") {
     setCiteFb((prev) => ({ ...prev, [assetId]: "busy" }));
@@ -99,9 +101,12 @@ function SearchWorkspace({ member }: { member: Membership }) {
       const res = await call("asset/ask", {
         team_id: member.team_id,
         question: q,
+        budget,
         ...(fields.type ? { types: [fields.type] } : {}),
         ...(tagList.length > 0 ? { tags: tagList } : {}),
-        limit: 6,
+        ...(fields.scope?.trim() ? { scope: fields.scope.trim() } : {}),
+        ...(fields.memoryKind ? { memory_kinds: [fields.memoryKind] } : {}),
+        limit: budget === "high" ? 10 : budget === "medium" ? 8 : 6,
       });
       setAskRes(res);
     } catch (err) {
@@ -146,8 +151,50 @@ function SearchWorkspace({ member }: { member: Membership }) {
           </button>
           <button type="button" className="ck-lookup-reset" onClick={() => { change(initial); input.current?.focus(); }}>{tr("重置", "Reset")}</button>
         </div>
+        <div className="ck-lookup-subfilters">
+          <input
+            aria-label={tr("项目作用域", "Project scope")}
+            placeholder={tr("作用域（如 project:my-repo）", "Scope (e.g. project:my-repo)")}
+            value={fields.scope ?? ""}
+            onChange={(event) => change({ scope: event.target.value })}
+          />
+          <select
+            aria-label={tr("记忆分型", "Memory kind")}
+            value={fields.memoryKind ?? ""}
+            onChange={(event) => change({ memoryKind: event.target.value as MemoryKind | "" })}
+          >
+            <option value="">{tr("全部认识论分型", "All Epistemic Kinds")}</option>
+            <option value="directive">{tr("铁律 (Directive)", "Directive")}</option>
+            <option value="world">{tr("世界事实 (World)", "World Fact")}</option>
+            <option value="experience">{tr("实战经历 (Experience)", "Experience")}</option>
+            <option value="observation">{tr("综合观察 (Observation)", "Observation")}</option>
+          </select>
+          <select
+            aria-label={tr("时间范围", "Time range")}
+            value={fields.sinceDays ?? ""}
+            onChange={(event) => change({ sinceDays: event.target.value as "" | "7" | "30" })}
+          >
+            <option value="">{tr("全部时间", "Any time")}</option>
+            <option value="7">{tr("最近 7 天", "Last 7 days")}</option>
+            <option value="30">{tr("最近 30 天", "Last 30 days")}</option>
+          </select>
+          <div className="ck-reflect-budget" role="group" aria-label={tr("反思预算", "Reflect budget")}>
+            <span>{tr("反思深度", "Reflect")}:</span>
+            {(["low", "medium", "high"] as const).map((b) => (
+              <button
+                key={b}
+                type="button"
+                className="ck-budget-pill"
+                data-active={budget === b}
+                onClick={() => setBudget(b)}
+              >
+                {b === "low" ? tr("低", "Low") : b === "medium" ? tr("中", "Med") : tr("高", "High")}
+              </button>
+            ))}
+          </div>
+        </div>
         {error && <p role="alert">{error}</p>}
-        <p>{tr("只检索当前账号在此团队可读的知识。「AI 问答」会结合混合语义检索与 1-hop 知识图谱关联生成带出处的综合回答。", "Searches only assets readable by your account in this team. 'Ask AI' synthesizes cited answers over hybrid recall + 1-hop graph neighbors.")}</p>
+        <p>{tr("四路混合检索（词面 FTS5 + 向量语义 + 2-hop 实体图谱 + 自然语言时间过滤）。「AI 问答」按低/中/高三档预算执行多步 Agentic Reflect 溯源反思。", "4-way hybrid search (FTS5 + vector + 2-hop entity graph + temporal parsing). 'Ask AI' runs multi-step Agentic Reflect at Low/Med/High budget.")}</p>
       </form>
       {(askBusy || askError || askRes) && (
         <section className="ck-lookup-panel ck-ask-card" aria-label={tr("AI 记忆综合回答", "AI Grounded Answer")}>
@@ -155,7 +202,11 @@ function SearchWorkspace({ member }: { member: Membership }) {
             <h2><Sparkles size={15} aria-hidden="true" />{tr("AI 记忆综合回答", "AI Grounded Answer")}</h2>
             {askRes && (
               <span className="ck-lookup-score">
-                {askRes.mode === "llm" ? `LLM · ${askRes.model}` : tr("抽取式溯源汇总", "Extractive Summary")} · {tr(`引用 ${askRes.citations.length} 条`, `${askRes.citations.length} citation(s)`)}
+                {askRes.mode === "agentic"
+                  ? `Agentic Reflect · ${askRes.model}`
+                  : askRes.mode === "llm"
+                    ? `LLM · ${askRes.model}`
+                    : tr("抽取式溯源汇总", "Extractive Summary")} · {tr(`引用 ${askRes.citations.length} 条`, `${askRes.citations.length} citation(s)`)}
                 {askRes.related_links.length > 0 ? tr(` · 扩展 ${askRes.related_links.length} 条图谱关联`, ` · ${askRes.related_links.length} graph edge(s)`) : ""}
               </span>
             )}
@@ -165,6 +216,36 @@ function SearchWorkspace({ member }: { member: Membership }) {
           {askRes && (
             <>
               <div className="ck-ask-answer">{askRes.answer}</div>
+              {((askRes.entities_consulted?.length ?? 0) > 0 || (askRes.reasoning_steps?.length ?? 0) > 0) && (
+                <div className="ck-reflect-meta">
+                  {(askRes.entities_consulted?.length ?? 0) > 0 && (
+                    <div className="ck-reflect-entities">
+                      <span>{tr("追查实体", "Entities consulted")}:</span>
+                      {askRes.entities_consulted!.map((ent) => (
+                        <code key={ent} className="ck-entity-pill">{ent}</code>
+                      ))}
+                    </div>
+                  )}
+                  {(askRes.reasoning_steps?.length ?? 0) > 0 && (
+                    <div>
+                      <button type="button" className="ck-cite-fb" onClick={() => setShowTrace((v) => !v)}>
+                        {showTrace
+                          ? tr(`收起推理轨迹（${askRes.reasoning_steps!.length} 步）`, `Hide Reasoning Trace (${askRes.reasoning_steps!.length} steps)`)
+                          : tr(`查看推理轨迹（${askRes.reasoning_steps!.length} 步）`, `Show Reasoning Trace (${askRes.reasoning_steps!.length} steps)`)}
+                      </button>
+                      {showTrace && (
+                        <ol className="ck-trace-list">
+                          {askRes.reasoning_steps!.map((s) => (
+                            <li key={s.step}>
+                              <strong>#{s.step}</strong> <code>{s.query}</code> — {s.hits} {tr("命中", "hits")} · <span>{s.note}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               {askRes.citations.length > 0 && (
                 <div className="ck-ask-cites">
                   {askRes.citations.map((c) => {
@@ -287,6 +368,11 @@ function ResultRow({ hit, team }: { hit: AssetHit; team: string }) {
         <div className="ck-lookup-meta">
           <span>{assetTypeLabel(hit.type)} · v{hit.version}</span>
           <VisibilityTag visibility={hit.visibility} />
+          {hit.scope && hit.scope !== "global" && <code className="ck-entity-pill">{hit.scope}</code>}
+          {hit.memory_kind && <span className="ck-entity-pill">{hit.memory_kind}</span>}
+          {hit.matched_entities?.slice(0, 3).map((e) => (
+            <span key={e} className="ck-entity-pill">#{e}</span>
+          ))}
           {hit.deprecated && <AssetStatusTag status="deprecated" />}
           {hit.superseded_by && (
             <span className="ck-cite-warn" title={tr(`已被更新记忆《${hit.superseded_by.title}》替代`, `Superseded by "${hit.superseded_by.title}"`)}>

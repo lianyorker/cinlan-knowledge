@@ -336,7 +336,9 @@ test("asset: visibility elevation, restricted acl, same-name skill clash", () =>
     });
     assert.equal(plan.elevates, false, "已是 team，不算提升");
     applyVisibility(db, shared, plan.plan, alice.id);
-    assert.equal(listAcl(db, as(bob), shared).length, 1);
+    // L-4 回归：仅管理者可枚举 ACL，只读者 bob 被拒 FORBIDDEN
+    assert.equal(listAcl(db, as(alice), shared).length, 1);
+    expectDomain(() => listAcl(db, as(bob), shared), "FORBIDDEN");
     assert.equal(getAssetDetail(db, as(bob), asset.id).asset.id, asset.id);
     expectDomain(() => getAssetDetail(db, as(outsider), asset.id), "NOT_FOUND");
 
@@ -525,8 +527,9 @@ test("acl: grant is idempotent, revoke removes, visibility gate holds", () => {
     const g1 = grantAcl(db, as(alice), restricted, { subject_type: "user", subject_id: bob.id, permission: "read" });
     const g2 = grantAcl(db, as(alice), restricted, { subject_type: "user", subject_id: bob.id, permission: "read" });
     assert.equal(g2.created_at, g1.created_at, "grant 幂等");
-    // 可读者能列 acl；只读者不能改
-    assert.equal(listAcl(db, as(bob), restricted).length, 1);
+    // L-4 加固：仅管理者能列 acl，普通只读者不允许枚举授权名单或修改
+    assert.equal(listAcl(db, as(alice), restricted).length, 1);
+    expectDomain(() => listAcl(db, as(bob), restricted), "FORBIDDEN");
     expectDomain(
       () => grantAcl(db, as(bob), restricted, { subject_type: "user", subject_id: bob.id, permission: "manage" }),
       "FORBIDDEN",

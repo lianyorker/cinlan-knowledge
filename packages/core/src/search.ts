@@ -1,7 +1,8 @@
-import type { AssetHit, AssetType, Visibility } from "@cinlan/knowledge-sdk";
+import type { AssetHit, AssetType, MemoryKind, Visibility } from "@cinlan/knowledge-sdk";
 import type { Db } from "./db.js";
 import { vecAvailable } from "./db.js";
 import { vecTableExists } from "./embedding.js";
+import { entityGraphRecall } from "./entity.js";
 import { accessibleParams, ACCESSIBLE_SQL, NOT_EXPIRED_SQL } from "./access.js";
 import type { Principal } from "./access.js";
 import { invalid } from "./errors.js";
@@ -9,7 +10,9 @@ import { feedbackScoresByAsset } from "./feedback.js";
 import { nowIso } from "./ids.js";
 import { graphSignalMaps } from "./link.js";
 import { resolveTeam } from "./meta.js";
-import { optBool, optInt, optTags, Validator } from "./validate.js";
+import { normalizeScope } from "./pages.js";
+import { normalizeIsoBound, parseTemporalQuery } from "./temporal.js";
+import { optBool, optInt, optString, optTags, Validator } from "./validate.js";
 
 /**
  * 运行视角检索（api.md §3 `asset/search`）。
@@ -18,6 +21,7 @@ import { optBool, optInt, optTags, Validator } from "./validate.js";
  */
 
 const TYPES: readonly AssetType[] = ["memory", "skill", "wiki", "codegraph"];
+const MEMORY_KINDS: readonly MemoryKind[] = ["directive", "world", "experience", "observation"];
 const LIMIT_DEFAULT = 8;
 const LIMIT_MAX = 20;
 /** 候选上限：排序在 JS 里做，先按更新时间取一批，避免全表扫描。 */
@@ -44,6 +48,9 @@ interface HitRow {
   owner_user_id: string;
   owner_name: string;
   source: string;
+  scope?: string;
+  memory_kind?: string | null;
+  occurred_at?: string | null;
   body: string | null;
 }
 
@@ -267,6 +274,31 @@ export function searchAssets(
     }
   }
   const tags = optTags(v, body);
+  const rawScope = optString(v, body, "scope", 80);
+  const scope = rawScope !== undefined ? normalizeScope(rawScope) : undefined;
+  const rawKinds = body["memory_kinds"];
+  let memoryKinds: MemoryKind[] | undefined;
+  if (rawKinds !== undefined && rawKinds !== null) {
+    if (!Array.isArray(rawKinds)) {
+      v.issue("memory_kinds must be an array");
+    } else {
+      const picked = rawKinds.filter((k): k is MemoryKind => MEMORY_KINDS.includes(k as MemoryKind));
+      if (picked.length !== rawKinds.length) v.issue(`memory_kinds must be one of ${MEMORY_KINDS.join(" | ")}`);
+      memoryKinds = picked;
+    }
+  }
+  const explicitSince = body["since"] !== undefined && body["since"] !== null && body["since"] !== ""
+    ? normalizeIsoBound(body["since"], "start")
+    : undefined;
+  if (body["since"] !== undefined && body["since"] !== null && body["since"] !== "" && !explicitSince) {
+    v.issue("since must be a valid ISO-8601 date/time");
+  }
+  const explicitUntil = body["until"] !== undefined && body["until"] !== null && body["until"] !== ""
+    ? normalizeIsoBound(body["until"], "end")
+    : undefined;
+  if (body["until"] !== undefined && body["until"] !== null && body["until"] !== "" && !explicitUntil) {
+    v.issue("until must be a valid ISO-8601 date/time");
+  }
   const limit = optInt(v, body, "limit", 1, LIMIT_MAX) ?? LIMIT_DEFAULT;
   const softOr = optBool(v, body, "soft_or") ?? false;
   // O-9 向量路（可选）：传 query_embedding 才启用。调用方（ck / worker）先用同一模型
@@ -308,6 +340,22 @@ export function searchAssets(
     baseWhere.push(`a.type IN (${types.map((t, i) => `:type${i}`).join(", ")})`);
     types.forEach((t, i) => (baseParams[`type${i}`] = t));
   }
+  if (scope !== undefined) {
+    baseWhere.push("(a.scope = :scope OR a.scope = 'global')");
+    baseParams["scope"] = scope;
+  }
+  if (memoryKinds !== undefined && memoryKinds.length > 0) {
+    baseWhere.push(`COALESCE(a.memory_kind, 'world') IN (${memoryKinds.map((_, i) => `:mk${i}`).join(", ")})`);
+    memoryKinds.forEach((k, i) => (baseParams[`mk${i}`] = k));
+  }
+  if (explicitSince !== undefined) {
+    baseWhere.push("COALESCE(a.occurred_at, a.updated_at) >= :since_at");
+    baseParams["since_at"] = explicitSince;
+  }
+  if (explicitUntil !== undefined) {
+    baseWhere.push("COALESCE(a.occurred_at, a.updated_at) <= :until_at");
+    baseParams["until_at"] = explicitUntil;
+  }
   // 标签过滤：与 asset/list 同一口径（标签已排序去重，JSON 子串足够）
   for (let i = 0; i < (tags?.length ?? 0); i++) {
     baseWhere.push(`a.tags LIKE :tag${i} ESCAPE '\\'`);
@@ -338,6 +386,7 @@ export function searchAssets(
       .prepare(
         `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
                 a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name, a.source,
+                a.scope, a.memory_kind, a.occurred_at,
                 (SELECT f.body FROM asset_fts f WHERE f.rowid = a.seq) AS body
            FROM asset a JOIN user u ON u.id = a.owner_user_id
           WHERE ${clauses.join(" AND ")}
@@ -369,6 +418,7 @@ export function searchAssets(
       .prepare(
         `SELECT a.seq, a.id, a.team_id, a.type, a.title, a.summary, a.tags, a.visibility, a.status,
                 a.current_version, a.updated_at, a.owner_user_id, u.name AS owner_name, a.source,
+                a.scope, a.memory_kind, a.occurred_at,
                 (SELECT f.body FROM asset_fts f WHERE f.rowid = a.seq) AS body,
                 v.distance AS distance
            FROM (SELECT rowid, distance FROM embedding_vec WHERE embedding MATCH :qv AND k = CAST(:qk AS INTEGER)) v
@@ -424,16 +474,55 @@ export function searchAssets(
     }
   }
 
-  // 批量加载候选集的 30 天打开热度、90 天效用反馈与知识图谱替代/冲突信号，驱动排序质量加权
-  const candidateIds = [...new Set([...rows.map((r) => r.id), ...vecRows.map((r) => r.id)])];
+  // ---- 第 3 路：实体图谱 2-hop 扩散召回（严守 ACCESSIBLE_SQL 权限） ----
+  const entityTerms = extractedKeywords.length > 0 ? extractedKeywords : terms;
+  const entityRecall = entityGraphRecall(db, principal, {
+    terms: entityTerms,
+    team_id,
+    scope,
+    types,
+    memory_kinds: memoryKinds,
+    limit: Math.max(limit * 2, 16),
+  });
+  let entityRows: HitRow[] = [];
+  if (entityRecall.size > 0) {
+    const existingSet = new Set([...rows.map((r) => r.id), ...vecRows.map((r) => r.id)]);
+    const extraEntIds = [...entityRecall.entries()]
+      .sort((a, b) => b[1].score - a[1].score)
+      .map(([id]) => id)
+      .filter((id) => !existingSet.has(id))
+      .slice(0, 20);
+    if (extraEntIds.length > 0) {
+      const inPlaceholders = extraEntIds.map((_, i) => `:er${i}`).join(", ");
+      const erParams: Record<string, string | number | null> = { ...baseParams, cap: 20 };
+      extraEntIds.forEach((id, i) => (erParams[`er${i}`] = id));
+      entityRows = queryFts([...baseWhere, `a.id IN (${inPlaceholders})`], erParams);
+    }
+  }
+
+  // ---- 第 4 路：自然语言隐式时间窗增益（不硬删无时间旧记忆，但对窗内命中显著提权） ----
   const now = new Date();
+  const implicitWindow = !explicitSince && !explicitUntil ? parseTemporalQuery(rawQuery!, now) : null;
+  const inTemporalWindow = (row: HitRow): boolean => {
+    if (!implicitWindow) return false;
+    const ts = row.occurred_at || row.updated_at;
+    if (implicitWindow.since && ts < implicitWindow.since) return false;
+    if (implicitWindow.until && ts > implicitWindow.until) return false;
+    return true;
+  };
+
+  // 批量加载候选集的 30 天打开热度、90 天效用反馈与知识图谱替代/冲突信号，驱动排序质量加权
+  const candidateIds = [...new Set([...rows.map((r) => r.id), ...vecRows.map((r) => r.id), ...entityRows.map((r) => r.id)])];
   const openedMap = opened30dMap(db, candidateIds, now);
   const fbMap = candidateIds.length > 0 ? feedbackScoresByAsset(db, 90, now) : new Map();
-  const graphSignals = graphSignalMaps(db, candidateIds, now.toISOString());
+  const graphSignals = graphSignalMaps(db, candidateIds, now.toISOString(), principal);
   const multOf = (row: HitRow): number => {
     const baseMult = qualityMultiplier(parseProofCount(row.source), openedMap.get(row.id) ?? 0, fbMap.get(row.id));
     const supMult = graphSignals.supersededBy.has(row.id) ? 0.55 : 1;
-    return baseMult * supMult;
+    const scopeMult = scope && row.scope === scope && scope !== "global" ? 1.2 : 1;
+    const tempMult = inTemporalWindow(row) ? 1.25 : 1;
+    const dirMult = row.memory_kind === "directive" ? 1.15 : 1;
+    return baseMult * supMult * scopeMult * tempMult * dirMult;
   };
   const softOrDiscount = usedSoftOr ? 0.65 : 1;
 
@@ -450,10 +539,11 @@ export function searchAssets(
         (x.row.id < y.row.id ? -1 : 1),
     );
 
-  // ---- 二阶段精排融合：RRF（双路名次） + 语义距离连续分 + 核心词覆盖增益 + 效用/图谱质量乘子 ----
+  // ---- 四路精排融合（FTS + 向量 + 实体 2-hop 扩散 + 时间窗）：纯 FTS 精确查询保持原有单路分数，多路触发走 RRF 精排 ----
   const RRF_K = 60;
   let final: { row: HitRow; score: number }[];
-  if (queryVector !== undefined && vecRows.length > 0) {
+  const useMultiLaneFusion = (queryVector !== undefined && vecRows.length > 0) || entityRows.length > 0;
+  if (useMultiLaneFusion) {
     const rrf = new Map<string, number>();
     const bump = (rs: HitRow[], weight = 1): void => {
       rs.forEach((row, i) => rrf.set(row.id, (rrf.get(row.id) ?? 0) + weight / (RRF_K + i + 1)));
@@ -462,17 +552,24 @@ export function searchAssets(
     const vecDist = new Map(vecRows.map((row) => [row.id, row.distance] as const));
     const fuseCap = Math.max(limit * 2, 16);
     bump(ranked.slice(0, fuseCap).map((r) => r.row), usedSoftOr ? 0.92 : 1.0);
-    bump(vecRows.slice(0, fuseCap), 1.0);
-    const rerankKeywords = extractedKeywords.length > 0 ? extractedKeywords : scoreTerms;
+    if (vecRows.length > 0) bump(vecRows.slice(0, fuseCap), 1.0);
+
     const all = new Map(ranked.slice(0, fuseCap).map(({ row }) => [row.id, row] as const));
     for (const row of vecRows.slice(0, fuseCap)) all.set(row.id, row);
+    for (const row of entityRows) all.set(row.id, row);
+
+    // 实体图谱路按扩散得分排序注入第 3 路 RRF 票
+    const entityRankedRows = [...all.values()]
+      .filter((r) => entityRecall.has(r.id))
+      .sort((a, b) => (entityRecall.get(b.id)?.score ?? 0) - (entityRecall.get(a.id)?.score ?? 0));
+    if (entityRankedRows.length > 0) bump(entityRankedRows.slice(0, fuseCap), 0.72);
+
+    const rerankKeywords = extractedKeywords.length > 0 ? extractedKeywords : scoreTerms;
     final = [...all.values()]
       .map((row) => {
         const baseRrf = rrf.get(row.id) ?? 0;
-        // 连续语义分：距离越近越贴近 1，消除纯名次 RRF 把 0.15 与 0.85 距离混为一谈的问题
         const dist = vecDist.get(row.id);
         const simBoost = dist !== undefined ? (1 / (1 + Math.max(0, dist))) * 0.008 : 0;
-        // 核心实体/关键词覆盖率加分：精准命中标题/标签/正文关键词的候选在精排中明显胜出
         const covBoost = keywordCoverageBonus(row, rerankKeywords) * 0.014;
         const raw = (baseRrf + simBoost + covBoost) * multOf(row) * (row.status === "deprecated" ? 0.5 : 1);
         return {
@@ -497,6 +594,7 @@ export function searchAssets(
   const hits: AssetHit[] = final.map(({ row, score }) => {
     const sup = graphSignals.supersededBy.get(row.id);
     const con = graphSignals.contradictsCount.get(row.id) ?? 0;
+    const entMatch = entityRecall.get(row.id)?.entities;
     return {
       asset_id: row.id,
       type: row.type as AssetType,
@@ -510,6 +608,10 @@ export function searchAssets(
       team_id: row.team_id,
       deprecated: row.status === "deprecated",
       updated_at: row.updated_at,
+      scope: row.scope ?? "global",
+      memory_kind: (row.memory_kind as MemoryKind | null | undefined) ?? null,
+      occurred_at: row.occurred_at ?? null,
+      ...(entMatch && entMatch.length > 0 ? { matched_entities: entMatch } : {}),
       ...(sup ? { superseded_by: sup } : {}),
       ...(con > 0 ? { contradicts_count: con } : {}),
     };

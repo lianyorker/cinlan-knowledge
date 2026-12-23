@@ -6,7 +6,7 @@ import {
   RelationIcon, RobotIcon, SearchIcon, SunnyIcon,
   TaskCheckedIcon, UsergroupIcon, ViewOrganizationIcon,
 } from "tdesign-icons-react";
-import { Sparkles } from "lucide-react";
+import { Brain, Sparkles } from "lucide-react";
 import { useApp, useNavigate } from "./context.js";
 import { menuFor, menuGroupLabel, findMembership, roleLabel, type MenuItem } from "../lib/roles.js";
 import { ErrorBlock, UserMark, useOverlayFocus } from "./ui.js";
@@ -16,6 +16,7 @@ import { useI18n } from "../lib/i18n.js";
 
 const ICONS: Record<MenuItem["path"], ReactElement> = {
   "/space": <RelationIcon />,
+  "/brain": <Brain size={16} strokeWidth={1.9} />,
   "/search": <SearchIcon />,
   "/assets": <FolderOpenIcon />,
   "/inbox": <MailIcon />,

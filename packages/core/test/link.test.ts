@@ -26,7 +26,7 @@ test("asset_link graph: CRUD, same-team rule, and strict visibility isolation", 
   try {
     const alice = createUser(db, { name: "alice", display_name: "Alice", is_system_admin: true });
     const bob = createUser(db, { name: "bob", display_name: "Bob" });
-    const team = createTeam(db, alice, { name: "gteam", title: "Graph Team" });
+    const team = createTeam(db, alice, { name: "gteam", title: "Graph Team", allow_self_approve: true });
     addMember(db, alice, team, alice, "admin");
     addMember(db, alice, team, bob, "member");
 

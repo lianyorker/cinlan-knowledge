@@ -419,6 +419,7 @@ export interface CreateTeamInput {
   name: string;
   title: string;
   description?: string;
+  allow_self_approve?: boolean;
 }
 
 export function createTeam(db: Db, actor: User, input: CreateTeamInput): Team {
@@ -432,7 +433,8 @@ export function createTeam(db: Db, actor: User, input: CreateTeamInput): Team {
       title: input.title,
       description: input.description ?? "",
       review_mode: "share",
-      allow_self_approve: true,
+      // L-2 修复：新团队默认禁止自批，需显式开启
+      allow_self_approve: input.allow_self_approve ?? false,
       template_agent_id: null,
       created_at: nowIso(),
     };

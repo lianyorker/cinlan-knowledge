@@ -66,7 +66,7 @@ function seed(dir: string) {
   const bob = createUser(db, { name: "bob", display_name: "Bob" });
   const carol = createUser(db, { name: "carol", display_name: "Carol" });
   setUserDisabled(db, sa, carol, true);
-  const team = createTeam(db, sa, { name: "demo", title: "Demo" });
+  const team = createTeam(db, sa, { name: "demo", title: "Demo", allow_self_approve: true });
   createTeam(db, sa, { name: "empty", title: "Empty" });
   addMember(db, sa, team, alice, "admin");
   addMember(db, sa, team, bob);
@@ -128,7 +128,7 @@ test("system: stats counts the whole inventory, SA only", () => {
     const { db, sa, alice } = seed(dir);
     const stats = systemStats(db, sa);
     assert.match(stats.generated_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    assert.equal(stats.schema_version, 6);
+    assert.equal(stats.schema_version, 7);
     assert.ok(Number.isInteger(stats.db_bytes) && stats.db_bytes > 0);
     assert.deepEqual(stats.users, { total: 4, active: 3, disabled: 1 });
     assert.equal(stats.teams, 2);

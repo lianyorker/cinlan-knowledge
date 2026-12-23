@@ -34,6 +34,13 @@ const READ_ACTIONS = new Set([
   "embedding/pending",
   "inbox/compare",
   "link/list",
+  "entity/list",
+  "entity/get",
+  "page/list",
+  "context/compile",
+  "guard/scan",
+  "cognitive/trends",
+  "cognitive/test-extract",
 ]);
 
 /** 管理面动作：需要 admin 作用域（旧版 scopes=null 全权限 key 自动放行）。 */
@@ -42,6 +49,7 @@ const ADMIN_EXACT = new Set(["team/create", "team/delete"]);
 
 export function requiredScopeForAction(action: string): KeyScope {
   if (READ_ACTIONS.has(action)) return "read";
+  if (action === "evolution/distill-skills") return "write";
   if (ADMIN_EXACT.has(action) || ADMIN_ACTION_PREFIXES.some((p) => action.startsWith(p))) return "admin";
   return "write";
 }

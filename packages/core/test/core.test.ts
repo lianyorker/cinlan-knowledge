@@ -180,7 +180,7 @@ test("meta: team CRUD, membership rules, resolve by id or slug", () => {
     expectDomain(() => createTeam(db, alice, { name: "demo", title: "Demo" }), "FORBIDDEN");
     const team = createTeam(db, sa, { name: "demo", title: "Demo" });
     assert.equal(team.review_mode, "share");
-    assert.equal(team.allow_self_approve, true);
+    assert.equal(team.allow_self_approve, false);
     assert.equal(requireTeamRole(db, team.id, sa.id, "admin"), "admin");
     expectDomain(() => requireTeamRole(db, team.id, alice.id, "member"), "NOT_FOUND");
     expectDomain(() => createTeam(db, sa, { name: "demo", title: "Again" }), "ALREADY_EXISTS");

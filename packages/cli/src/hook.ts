@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { briefInstructions, cachedNotice, errorInstructions } from "@cinlan/knowledge-mcp";
 import { PrepareError, contextOf, prepare, type AgentSpec, type PreparedLoadout } from "./prepare.js";
 import type { ResolvedConfig } from "./config.js";
+import { detectGitScope } from "./git.js";
 import { rpc } from "./rpc.js";
 
 /**
@@ -205,6 +206,7 @@ export async function runSessionEndHook(options: SessionEndHookOptions): Promise
     return { exitCode: 0, ok: true, skipped: "too_short", session_id: sessionId };
   }
 
+  const detectedScope = detectGitScope();
   try {
     const env = await rpc({
       hub: options.config.hub,
@@ -215,6 +217,7 @@ export async function runSessionEndHook(options: SessionEndHookOptions): Promise
         transcript,
         host: options.host,
         save_drafts: true,
+        ...(detectedScope ? { scope: detectedScope } : {}),
         ...(sessionId ? { session_id: sessionId } : {}),
       },
       timeoutMs: options.timeoutMs ?? 12_000,
@@ -318,6 +321,7 @@ export async function runPromptRecallHook(options: PromptRecallOptions): Promise
   }
 
   const limit = Math.max(1, Math.min(5, options.limit ?? 3));
+  const detectedScope = detectGitScope();
   try {
     const env = await rpc({
       hub: options.config.hub,
@@ -328,6 +332,7 @@ export async function runPromptRecallHook(options: PromptRecallOptions): Promise
         query: rawPrompt.slice(0, RECALL_MAX_QUERY),
         limit,
         soft_or: true,
+        ...(detectedScope ? { scope: detectedScope } : {}),
       },
       timeoutMs: options.timeoutMs ?? 1500,
       fetchImpl: options.fetchImpl,

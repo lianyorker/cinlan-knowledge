@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { assertSafeOutboundUrl } from "./ssrf.js";
 import { readFileSync } from "node:fs";
 import type { WebhookEvent } from "@cinlan/knowledge-sdk";
 import type { HubConfig, WebhookConfig } from "./config.js";
@@ -68,12 +69,25 @@ export async function deliverWebhook(params: {
     headers["x-ck-signature"] = signWebhookPayload(rawBody, params.secret.trim());
   }
   try {
+    // L-1 SSRF 加固：Webhook 一律校验为公网地址并禁止跟随 3xx 重定向（自定义 mock fetch 单测除外）
+    if (params.fetchImpl === undefined) {
+      await assertSafeOutboundUrl(params.url);
+    }
     const res = await fetchImpl(params.url, {
       method: "POST",
       headers,
       body: rawBody,
+      redirect: "manual",
       signal: AbortSignal.timeout(params.timeoutMs ?? 5000),
     });
+    if (res.status >= 300 && res.status < 400) {
+      return {
+        ok: false,
+        status: res.status,
+        latency_ms: Date.now() - start,
+        detail: `HTTP ${res.status}（安全策略拒绝跟随重定向）`,
+      };
+    }
     const text = await res.text().catch(() => "");
     if (!res.ok) {
       return {

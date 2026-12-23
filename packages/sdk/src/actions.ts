@@ -15,23 +15,36 @@ import type {
   AuditRecord,
   BackupInfo,
   CompactReport,
+  CompiledContext,
+  Entity,
+  EntityDetail,
+  EntityKind,
   ExtractedCandidate,
   FeedbackOutcome,
   FeedbackSummary,
+  GuardFinding,
   Id,
   ImportedAsset,
   ImportStatus,
+  IngestionTrendPoint,
   InjectionMode,
   IntegrityReport,
   KeyScope,
   LinkRelation,
+  LivingPage,
+  LlmLogEntry,
   LoadoutBinding,
+  MemoryKind,
   MemoryLayer,
+  ReflectBudget,
   ResolveResult,
+  RetainStrategy,
   Review,
   ReviewMode,
   SchedulerEntry,
+  SkillDistillSuggestion,
   SkillFile,
+  Slug,
   SystemStats,
   Team,
   TeamMember,
@@ -226,6 +239,9 @@ export interface RpcActions {
       summary?: string;
       tags?: string[];
       layer?: MemoryLayer;
+      scope?: string;
+      memory_kind?: MemoryKind;
+      occurred_at?: string | null;
       files?: SkillFile[];
     };
     res: {
@@ -258,6 +274,9 @@ export interface RpcActions {
       title?: string;
       summary?: string;
       tags?: string[];
+      scope?: string;
+      memory_kind?: MemoryKind;
+      occurred_at?: string | null;
       files?: SkillFile[];
       change_note?: string;
     };
@@ -281,6 +300,8 @@ export interface RpcActions {
       visibility?: Visibility;
       status?: AssetStatus;
       tags?: string[];
+      scope?: string;
+      memory_kind?: MemoryKind;
     };
     res: Page<Asset & { share_status?: Review["status"] | null; bindable?: boolean; conflict?: boolean }> & {
       topics?: { topic: string; count: number }[];
@@ -293,6 +314,10 @@ export interface RpcActions {
       team?: string;
       types?: AssetType[];
       tags?: string[];
+      scope?: string;
+      memory_kinds?: MemoryKind[];
+      since?: string;
+      until?: string;
       limit?: number;
       /** 多词严格 AND 无结果时，允许以折权 OR 回退召回（默认 false，保持精确词法语义） */
       soft_or?: boolean;
@@ -426,6 +451,8 @@ export interface RpcActions {
       max_items?: number;
       /** 启用上下文分层压缩：全文超预算时先尝试以结构化摘要块注入 <core>，而非直接降为 80 字目录行 */
       compact?: boolean;
+      /** 可选当前项目作用域（如 "project:cinlan-knowledge"）：同作用域与 global 条目优先分配预算 */
+      scope?: string;
     };
     res: ResolveResult;
   };
@@ -871,7 +898,7 @@ export interface RpcActions {
     };
     res: { links: AssetLink[] };
   };
-  /** AI 记忆综合问答（RAG）：混合检索 + 1-hop 知识图谱扩展 + LLM 溯源综合回答（无 LLM 自动降级抽取式汇总）。 */
+  /** AI 记忆综合问答（RAG + 多步 Agentic Reflect 反思循环：low / medium / high 预算档位）。 */
   "asset/ask": {
     req: {
       team_id?: Id;
@@ -879,17 +906,22 @@ export interface RpcActions {
       question: string;
       types?: AssetType[];
       tags?: string[];
+      scope?: string;
+      memory_kinds?: MemoryKind[];
+      budget?: ReflectBudget;
       limit?: number;
     };
     res: {
       answer: string;
-      mode: "llm" | "extractive";
+      mode: "llm" | "agentic" | "extractive";
       model: string | null;
       citations: AskCitation[];
       related_links: AssetLink[];
+      reasoning_steps?: { step: number; query: string; hits: number; note: string }[];
+      entities_consulted?: string[];
     };
   };
-  /** 原始对话/记录自动提炼记忆草稿（LLM 抽取 + PII/查重预警 + 可选直接落收件箱草稿）。 */
+  /** 原始对话/记录自动提炼记忆草稿（支持 verbatim / concise / exhaustive / git 策略 + Memory Guard 预检）。 */
   "session/extract": {
     req: {
       team_id?: Id;
@@ -897,14 +929,162 @@ export interface RpcActions {
       transcript: string;
       session_id?: string;
       host?: string;
+      scope?: string;
+      strategy?: RetainStrategy;
       save_drafts?: boolean;
     };
     res: {
-      mode: "llm" | "heuristic";
+      mode: "llm" | "heuristic" | "verbatim";
       model: string | null;
+      strategy: RetainStrategy;
       candidates: ExtractedCandidate[];
       created_draft_ids: Id[];
       skipped: number;
+      guard_findings?: GuardFinding[];
+    };
+  };
+  /** 实体图谱：列出当前主体在团队内可读资产关联的实体（严守 ACCESSIBLE_SQL 隔离）。 */
+  "entity/list": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      query?: string;
+      kind?: EntityKind;
+      scope?: string;
+      limit?: number;
+    };
+    res: { entities: Entity[] };
+  };
+  /** 实体图谱：查看单个实体详情、共现邻居及当前主体可读的相关记忆列表。 */
+  "entity/get": {
+    req: {
+      entity_id?: Id;
+      team_id?: Id;
+      team?: string;
+      canonical?: string;
+      limit?: number;
+    };
+    res: EntityDetail;
+  };
+  /** 实体图谱：重建团队活跃资产的实体索引（TA / SA）。 */
+  "entity/reindex": {
+    req: { team_id?: Id; team?: string; limit?: number };
+    res: { assets_scanned: number; entities_upserted: number; mentions_written: number };
+  };
+  /** 活页面（Living Pages）：列出团队或项目作用域下的常驻源查询知识页。 */
+  "page/list": {
+    req: { team_id?: Id; team?: string; scope?: string; include_content?: boolean };
+    res: { pages: LivingPage[] };
+  };
+  /** 活页面：新建一条常驻源查询知识页（TA / SA）。 */
+  "page/create": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      slug: Slug;
+      title: string;
+      scope?: string;
+      source_query: string;
+      instructions?: string;
+    };
+    res: { page: LivingPage };
+  };
+  /** 活页面：更新源查询、标题、指令或暂停状态（TA / SA）。 */
+  "page/update": {
+    req: {
+      page_id: Id;
+      title?: string;
+      source_query?: string;
+      instructions?: string;
+      status?: "active" | "paused";
+      dirty?: boolean;
+    };
+    res: { page: LivingPage };
+  };
+  /** 活页面：删除一条活页面定义（TA / SA）。 */
+  "page/delete": {
+    req: { page_id: Id };
+    res: { deleted: true };
+  };
+  /** 活页面：立即按源查询刷新单页或某作用域下所有脏页，回写 backing wiki 并记录 based_on 证据链。 */
+  "page/refresh": {
+    req: { page_id?: Id; team_id?: Id; team?: string; scope?: string; force?: boolean };
+    res: { refreshed: LivingPage[]; errors: { page_id: Id; error: string }[] };
+  };
+  /** 活页面：为指定项目作用域一键初始化 4 份标准架构活页（component-map / conventions / key-decisions / initiatives）。 */
+  "page/bootstrap": {
+    req: { team_id?: Id; team?: string; scope: string; refresh?: boolean };
+    res: { created: LivingPage[]; existing: LivingPage[] };
+  };
+  /** 主动上下文编译器：按 Directive 硬铁律 + 当前项目活页 + 4 路任务召回 + Skill 路由在预算内动态编译最优上下文。 */
+  "context/compile": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      agent_id?: Id;
+      scope?: string;
+      task?: string;
+      budget_chars?: number;
+      max_skills?: number;
+      include_living_pages?: boolean;
+    };
+    res: CompiledContext;
+  };
+  /** 经历→技能进化引擎：从已复现的排障/作业经历自动提炼可执行 SKILL.md 草稿进入个人收件箱。 */
+  "evolution/distill-skills": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      scope?: string;
+      min_experiences?: number;
+      save_drafts?: boolean;
+      dry_run?: boolean;
+    };
+    res: {
+      mode: "llm" | "heuristic";
+      suggestions: SkillDistillSuggestion[];
+      created_draft_ids: Id[];
+    };
+  };
+  /** 记忆防护扫描：检测文本中的 PII 凭据与 Prompt Injection 提示词投毒模式。 */
+  "guard/scan": {
+    req: { title?: string; summary?: string; content: string };
+    res: { safe: boolean; findings: GuardFinding[]; redacted_preview: string };
+  };
+  /** SA 可观测：查看近期大模型与外部向量调用日志（绝不记录密钥或私有正文）。 */
+  "cognitive/llm-logs": {
+    req: { limit?: number; operation?: string; only_errors?: boolean };
+    res: {
+      logs: LlmLogEntry[];
+      summary: { total: number; ok: number; failed: number; avg_latency_ms: number; total_tokens: number };
+    };
+  };
+  /** 团队记忆构成与按日摄入趋势统计（按认识论分型与资产类型聚合，仅统计当前主体可读资产）。 */
+  "cognitive/trends": {
+    req: { team_id?: Id; team?: string; days?: number; scope?: string };
+    res: {
+      days: number;
+      points: IngestionTrendPoint[];
+      epistemic_totals: { directive: number; world: number; experience: number; observation: number };
+      graph_totals: { entities: number; entity_mentions: number; links: number; living_pages: number; dirty_pages: number };
+    };
+  };
+  /** 在线抽取与记忆防护沙盒：零落库预览指定策略（verbatim/concise/exhaustive/git）的候选、实体与防护预警。 */
+  "cognitive/test-extract": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      transcript: string;
+      strategy?: RetainStrategy;
+      scope?: string;
+    };
+    res: {
+      mode: "llm" | "heuristic" | "verbatim";
+      model: string | null;
+      strategy: RetainStrategy;
+      candidates: ExtractedCandidate[];
+      entities: { canonical: string; kind: EntityKind }[];
+      guard_findings: GuardFinding[];
     };
   };
 }

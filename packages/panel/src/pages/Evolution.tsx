@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag } from "tdesign-react";
+import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag, Textarea } from "tdesign-react";
 import { RefreshIcon } from "tdesign-icons-react";
-import { ArrowUp, Bell, Brain, Compass, Cpu, Database, GitMerge, HardDriveDownload, History, ListTree, Minimize2, Play, ShieldCheck, Sparkles, TestTube2, X, Zap } from "lucide-react";
-import type { ActionRes, AssetLink, BackupInfo, CompactReport, IntegrityReport, SystemStats, WebhookEvent } from "@cinlan/knowledge-sdk";
+import { Activity, ArrowUp, Bell, Brain, Compass, Cpu, Database, GitMerge, HardDriveDownload, History, ListTree, Minimize2, Play, ShieldAlert, ShieldCheck, Sparkles, TestTube2, X, Zap } from "lucide-react";
+import type { ActionRes, AssetLink, BackupInfo, CompactReport, IntegrityReport, RetainStrategy, SystemStats, WebhookEvent } from "@cinlan/knowledge-sdk";
 import { useApp } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
 import { auditActions, shortId } from "../lib/audit.js";
@@ -96,6 +96,17 @@ export function EvolutionPage() {
   const [lastBackup, setLastBackup] = useState<BackupInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [compactReport, setCompactReport] = useState<CompactReport | null>(null);
+
+  // LLM Requests 日志 + Retain & Guard 沙盒状态
+  const [llmOnlyErr, setLlmOnlyErr] = useState(false);
+  const llmLogsState = useAsync(
+    (signal) => (allowed ? app.call("cognitive/llm-logs", { limit: 40, only_errors: llmOnlyErr }, { signal }) : Promise.resolve(null)),
+    [allowed, llmOnlyErr, reloadKey],
+  );
+  const [sbStrategy, setSbStrategy] = useState<RetainStrategy>("concise");
+  const [sbScope, setSbScope] = useState("global");
+  const [sbText, setSbText] = useState("");
+  const [sbResult, setSbResult] = useState<ActionRes<"cognitive/test-extract"> | null>(null);
 
   useEffect(() => {
     const cfg = state.data?.config;
@@ -1399,6 +1410,189 @@ export function EvolutionPage() {
             )}
           </section>
 
+          {/* 5b. Retain 提取与 Memory Guard 安全沙盒（零落库） */}
+          <section id="evo-sandbox" className="evo-card evo-section-anchor" aria-label={tr("提取与记忆防护沙盒", "Retain & Memory Guard Sandbox")}>
+            <div className="evo-card-head">
+              <div>
+                <h2>
+                  <ShieldAlert size={17} />
+                  {tr("Retain 策略提取与 Memory Guard 防护沙盒（零落库）", "Retain Extraction & Memory Guard Sandbox (Zero-Write)")}
+                </h2>
+                <p>
+                  {tr(
+                    "在线测试 4 种提取策略（concise / exhaustive / verbatim / git），即时预览候选记忆、实体抽取与 PII / Prompt Injection 防护告警，不写入数据库。",
+                    "Test extraction strategies (concise / exhaustive / verbatim / git) and preview candidates, extracted entities, and PII / Prompt Injection guard findings without writing to DB.",
+                  )}
+                </p>
+              </div>
+              <Tag variant="light" theme="primary">{tr("零写入预览", "Zero-Write")}</Tag>
+            </div>
+            <div className="evo-form-grid" style={{ marginBottom: 10 }}>
+              <label className="evo-field">
+                <span>{tr("摄取策略（Strategy）", "Retain Strategy")}</span>
+                <Select
+                  value={sbStrategy}
+                  options={[
+                    { value: "concise", label: tr("concise（精炼高信噪比，默认）", "concise (high-signal summary)") },
+                    { value: "exhaustive", label: tr("exhaustive（详尽全量拆解）", "exhaustive (capture all facts)") },
+                    { value: "verbatim", label: tr("verbatim（原样分块，零 LLM）", "verbatim (exact chunks, no LLM)") },
+                    { value: "git", label: tr("git（代码库/提交记录提炼）", "git (repo & commit mining)") },
+                  ]}
+                  onChange={(v) => setSbStrategy(v as RetainStrategy)}
+                />
+              </label>
+              <label className="evo-field">
+                <span>{tr("测试作用域（Scope）", "Target Scope")}</span>
+                <Input value={sbScope} placeholder="global / project:my-repo" onChange={(v) => setSbScope(String(v))} />
+              </label>
+              <label className="evo-field evo-span-2">
+                <span>{tr("待测试原文（对话记录 / 排障日志 / Git 变更）", "Sample Transcript / Log / Git Diff")}</span>
+                <Textarea
+                  value={sbText}
+                  autosize={{ minRows: 3, maxRows: 8 }}
+                  placeholder={tr("粘贴一段对话或日志（≥16 字符），例如包含架构事实、踩坑经验，或测试密钥/提示词注入检测…", "Paste a conversation or log (>=16 chars) to preview extraction, entities, and guard alerts…")}
+                  onChange={(v) => setSbText(String(v))}
+                />
+              </label>
+            </div>
+            <div className="evo-actions">
+              <Button
+                theme="primary"
+                icon={<TestTube2 size={14} />}
+                loading={busy === "sandbox"}
+                disabled={busy !== null || !app.currentTeam}
+                onClick={() =>
+                  void runAction("sandbox", async () => {
+                    if (sbText.trim().length < 16) {
+                      MessagePlugin.warning(tr("请至少输入 16 个字符的测试文本。", "Please enter at least 16 characters."));
+                      return;
+                    }
+                    const res = await app.call("cognitive/test-extract", {
+                      team: app.currentTeam!,
+                      transcript: sbText.trim(),
+                      strategy: sbStrategy,
+                      scope: sbScope.trim() || "global",
+                    });
+                    setSbResult(res);
+                  })
+                }
+              >
+                {tr("运行沙盒预演（不落库）", "Run Sandbox Test")}
+              </Button>
+            </div>
+            {sbResult && (
+              <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5 }}>
+                  <Tag variant="light" theme="primary">{sbResult.mode} · {sbResult.strategy}</Tag>
+                  <Tag variant="light" theme={sbResult.guard_findings.length === 0 ? "success" : "danger"}>
+                    {sbResult.guard_findings.length === 0
+                      ? tr("Memory Guard: 安全通过", "Memory Guard: Clean")
+                      : tr(`Memory Guard: 检出 ${sbResult.guard_findings.length} 类风险`, `Memory Guard: ${sbResult.guard_findings.length} finding(s)`)}
+                  </Tag>
+                  {sbResult.guard_findings.map((g, idx) => (
+                    <Tag key={idx} size="small" theme={g.severity === "high" ? "danger" : "warning"} variant="outline">
+                      {g.category}:{g.kind} ×{g.count}
+                    </Tag>
+                  ))}
+                </div>
+                {sbResult.entities.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 12 }}>
+                    <span className="ck-muted">{tr("抽取实体：", "Entities: ")}</span>
+                    {sbResult.entities.map((e) => (
+                      <Tag key={`${e.kind}:${e.canonical}`} size="small" variant="light">{e.canonical} ({e.kind})</Tag>
+                    ))}
+                  </div>
+                )}
+                {sbResult.candidates.map((c, idx) => (
+                  <div key={idx} className="evo-probe" data-ok="true" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                      <strong>#{idx + 1} {c.title}</strong>
+                      <Tag size="small" variant="light">{c.memory_kind ?? "world"}</Tag>
+                      <Tag size="small" variant="outline">{c.layer}</Tag>
+                      <code>{c.scope ?? "global"}</code>
+                    </div>
+                    <div className="ck-muted" style={{ fontSize: 12 }}>{c.summary}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 5c. LLM / 向量请求可观测日志 */}
+          <section id="evo-llm-logs" className="evo-card evo-section-anchor" aria-label={tr("LLM 请求日志", "LLM Requests Log")}>
+            <div className="evo-card-head">
+              <div>
+                <h2>
+                  <Activity size={17} />
+                  {tr("LLM Requests 调用可观测日志", "LLM Requests Observability")}
+                </h2>
+                <p>
+                  {tr(
+                    "记录反思问答、活页面刷新、策略提取与技能蒸馏的耗时、Token 与脱敏错误，绝不留存任何明文密钥或私有正文。",
+                    "Tracks latency, tokens, and secret-redacted errors for Reflect, Living Pages, Extraction, and Skill Distillation — never logs secrets or private bodies.",
+                  )}
+                </p>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 12.5, color: "var(--ck-muted)" }}>{tr("仅看失败", "Errors only")}</span>
+                <Switch value={llmOnlyErr} onChange={(v) => setLlmOnlyErr(Boolean(v))} />
+              </div>
+            </div>
+            {llmLogsState.data && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                <Tag variant="light">{tr("总计", "Total")}: {llmLogsState.data.summary.total}</Tag>
+                <Tag variant="light" theme="success">{tr("成功", "OK")}: {llmLogsState.data.summary.ok}</Tag>
+                <Tag variant="light" theme={llmLogsState.data.summary.failed > 0 ? "danger" : "default"}>
+                  {tr("失败", "Failed")}: {llmLogsState.data.summary.failed}
+                </Tag>
+                <Tag variant="light" theme="primary">
+                  {tr("平均耗时", "Avg Latency")}: {llmLogsState.data.summary.avg_latency_ms} ms
+                </Tag>
+                <Tag variant="light">{tr("累计 Token", "Total Tokens")}: {formatNumber(llmLogsState.data.summary.total_tokens)}</Tag>
+              </div>
+            )}
+            {llmLogsState.loading ? (
+              <LoadingState text={tr("正在读取 LLM 调用日志…", "Loading LLM request logs…")} />
+            ) : (llmLogsState.data?.logs.length ?? 0) === 0 ? (
+              <EmptyState
+                title={tr("暂无 LLM 调用记录", "No LLM request logs yet")}
+                hint={tr("执行 AI 深度问答、活页面刷新或沙盒提取后，调用遥测将自动记录在此。", "Run Agentic Reflect, Living Page refresh, or Sandbox extraction to see telemetry here.")}
+              />
+            ) : (
+              <Table
+                rowKey="id"
+                size="small"
+                data={llmLogsState.data!.logs}
+                columns={[
+                  { colKey: "operation", title: tr("操作", "Operation"), width: 150, cell: ({ row }) => <code>{row.operation}</code> },
+                  { colKey: "model", title: tr("模型", "Model"), width: 170 },
+                  {
+                    colKey: "ok",
+                    title: tr("状态", "Status"),
+                    width: 80,
+                    cell: ({ row }) => <Tag size="small" variant="light" theme={row.ok ? "success" : "danger"}>{row.ok ? "OK" : "ERR"}</Tag>,
+                  },
+                  { colKey: "latency_ms", title: tr("耗时", "Latency"), width: 90, cell: ({ row }) => `${row.latency_ms} ms` },
+                  {
+                    colKey: "tokens",
+                    title: "Tokens",
+                    width: 110,
+                    cell: ({ row }) =>
+                      row.prompt_tokens !== null || row.completion_tokens !== null
+                        ? `${row.prompt_tokens ?? 0} / ${row.completion_tokens ?? 0}`
+                        : `${row.prompt_chars}c`,
+                  },
+                  {
+                    colKey: "error",
+                    title: tr("脱敏详情", "Redacted Detail"),
+                    cell: ({ row }) => <span className="evo-run-detail">{row.error ?? "—"}</span>,
+                  },
+                  { colKey: "created_at", title: tr("时间", "Time"), width: 150, cell: ({ row }) => formatTime(row.created_at) },
+                ]}
+              />
+            )}
+          </section>
+
           {/* 6. 最近自进化与配置审计流水 */}
           <section id="evo-runs" className="evo-card evo-section-anchor" aria-label={tr("最近自进化流水", "Recent Evolution Runs")}>
             <div className="evo-card-head">
@@ -1472,6 +1666,8 @@ const QUICK_NAV_ITEMS = [
   { id: "evo-salience", zh: "显著性 Top 15", en: "Salience Top 15", icon: ListTree },
   { id: "evo-governance", zh: "图谱冲突治理", en: "Graph Governance", icon: GitMerge, governanceOnly: true },
   { id: "evo-health", zh: "健康与备份", en: "Health & Backup", icon: Database },
+  { id: "evo-sandbox", zh: "提取防护沙盒", en: "Guard Sandbox", icon: ShieldAlert },
+  { id: "evo-llm-logs", zh: "LLM 调用日志", en: "LLM Requests", icon: Activity },
   { id: "evo-runs", zh: "操作流水", en: "Audit Stream", icon: History },
 ] as const;
 

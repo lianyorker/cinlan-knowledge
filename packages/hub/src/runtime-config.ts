@@ -6,6 +6,7 @@ import type { Db } from "@cinlan/knowledge-core";
 import { WEBHOOK_EVENTS, type CognitiveConfig, type EmbeddingConfig, type EvolutionConfig, type HubConfig, type WebhookConfig } from "./config.js";
 import { backfillEmbeddings, computeLocalEmbedding, embedText, LOCAL_EMBED_MODEL, resolveSecret } from "./cognitive.js";
 import { deliverWebhook, resolveWebhookSecret } from "./notify.js";
+import { assertSafeOutboundUrl } from "./ssrf.js";
 
 /**
  * 认知与自进化控制面（SA 专属热配置 + 运行时状态总览 + 端点连通测试）。
@@ -651,6 +652,13 @@ export async function testCognitiveConnection(
     if (!url || !/^https?:\/\//i.test(url)) {
       return { ok: false, latency_ms: Date.now() - start, detail: "请填写有效的 http(s) Webhook URL" };
     }
+    if (fetchImpl === fetch) {
+      try {
+        await assertSafeOutboundUrl(url);
+      } catch (err) {
+        return { ok: false, latency_ms: Date.now() - start, detail: `安全策略拦截：${(err as Error).message}` };
+      }
+    }
     const whKeyFile = keyPath(config.dataDir, "webhook");
     const signingKey =
       body.signing_secret?.trim() ||
@@ -736,6 +744,19 @@ export async function testCognitiveConnection(
   const apiKey = body.api_key?.trim() || (config.cognitive?.llm ? resolveSecret(config.cognitive.llm) : undefined);
   const rawBase = url.replace(/\/+$/, "");
   const endpoint = rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`;
+  if (fetchImpl === fetch) {
+    let configuredOrigin: string | null = null;
+    try {
+      if (config.cognitive?.llm?.url) configuredOrigin = new URL(config.cognitive.llm.url).origin;
+    } catch {
+      configuredOrigin = null;
+    }
+    try {
+      await assertSafeOutboundUrl(endpoint, { allowConfiguredLoopbackOrigin: configuredOrigin });
+    } catch (err) {
+      return { ok: false, latency_ms: Date.now() - start, detail: `安全策略拦截：${(err as Error).message}`, model };
+    }
+  }
   try {
     const res = await fetchImpl(endpoint, {
       method: "POST",
@@ -749,6 +770,7 @@ export async function testCognitiveConnection(
         max_tokens: 24,
         temperature: 0,
       }),
+      redirect: "manual",
       signal: AbortSignal.timeout(body.timeout_ms ?? 15000),
     });
     const text = await res.text();

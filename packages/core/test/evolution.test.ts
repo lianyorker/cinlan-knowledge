@@ -55,7 +55,7 @@ function fixture(): Fixture {
   const db = openDatabase({ file: join(dir, "knowledge.db") });
   const sa = createUser(db, { name: "sa", display_name: "SA", is_system_admin: true });
   const alice = createUser(db, { name: "alice", display_name: "Alice" });
-  const team = createTeam(db, sa, { name: "demo", title: "Demo" });
+  const team = createTeam(db, sa, { name: "demo", title: "Demo", allow_self_approve: true });
   addMember(db, sa, team, alice);
   return { db, dir, sa, alice, team };
 }
@@ -387,7 +387,7 @@ test("evolution wave2: supersedes lowers salience, proof_count>=2 auto-adopts, a
     // 跨会话 2 次捕获的草稿（正文不含「实证」关键字）→ 超过 adoptAfterHours 自动采纳
     const c1 = captureCandidate(db, as(alice), team.id, { type: "memory", title: "跨会话共识", content: "端口统一走 22022。" }, "sess-1");
     captureCandidate(db, as(alice), team.id, { type: "memory", title: "跨会话共识", content: "端口统一走 22022。" }, "sess-2");
-    ageDraft(db, c1.id, 30);
+    db.prepare("UPDATE asset SET created_at = ? WHERE id = ?").run(new Date(now.getTime() - 30 * 3600_000).toISOString(), c1.id);
 
     // 过期超过 7 天的私有资产 → 自动 deprecate；过期超过 7 天的团队资产 → 保持 active 不静默改
     const privExp = createAsset(db, as(alice), team.id, { type: "memory", title: "过期私有规则", content: "临时测试" }).asset;

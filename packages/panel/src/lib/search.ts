@@ -1,4 +1,4 @@
-import type { ActionReq, AssetHit, AssetType } from "@cinlan/knowledge-sdk";
+import type { ActionReq, AssetHit, AssetType, MemoryKind } from "@cinlan/knowledge-sdk";
 import { tr } from "./i18n.js";
 
 export const SEARCH_LIMIT = 20;
@@ -8,6 +8,9 @@ export interface SearchFields {
   query: string;
   type: AssetType | "";
   tags: string;
+  scope?: string;
+  memoryKind?: MemoryKind | "";
+  sinceDays?: "" | "7" | "30";
 }
 
 // SDK 允许跨团队查询，面板始终要求当前团队。
@@ -26,6 +29,14 @@ export function prepareSearch(teamId: string, fields: SearchFields): { request: 
   const request: TeamSearch = { team_id: teamId, query, limit: SEARCH_LIMIT };
   if (fields.type) request.types = [fields.type];
   if (tags.length) request.tags = tags;
+  if (fields.scope && fields.scope.trim()) request.scope = fields.scope.trim();
+  if (fields.memoryKind) request.memory_kinds = [fields.memoryKind];
+  if (fields.sinceDays) {
+    const daysNum = Number(fields.sinceDays);
+    if (Number.isFinite(daysNum) && daysNum > 0) {
+      request.since = new Date(Date.now() - daysNum * 86_400_000).toISOString();
+    }
+  }
   return { request };
 }
 

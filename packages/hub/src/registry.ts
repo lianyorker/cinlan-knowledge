@@ -88,6 +88,22 @@ export const P1_ACTIONS = [
   "link/list",
   "asset/ask",
   "session/extract",
+  // v1.1–v2.0 云端认知大脑：实体图谱 / 活页面 / 主动上下文编译 / 经历转技能 / 记忆防护 / 可观测沙盒
+  "entity/list",
+  "entity/get",
+  "entity/reindex",
+  "page/list",
+  "page/create",
+  "page/update",
+  "page/delete",
+  "page/refresh",
+  "page/bootstrap",
+  "context/compile",
+  "evolution/distill-skills",
+  "guard/scan",
+  "cognitive/llm-logs",
+  "cognitive/trends",
+  "cognitive/test-extract",
 ] as const satisfies readonly ActionName[];
 
 const P1_SET: ReadonlySet<string> = new Set(P1_ACTIONS);

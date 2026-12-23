@@ -498,10 +498,10 @@ async function callLlmJson(
 }
 
 const HEURISTIC_TAG_RULES: readonly { tag: string; re: RegExp }[] = [
-  { tag: "cinlan-knowledge", re: /cinlan-knowledge|记忆中枢|星澜记忆|knowledge-hub|knowledge-panel|memory\.cinlan/i },
+  { tag: "cinlan-knowledge", re: /cinlan-knowledge|记忆中枢|星澜记忆|knowledge-hub|knowledge-panel/i },
   { tag: "cinlan-keygen", re: /cinlan-keygen|keygen|zkky|发卡/i },
   { tag: "deploy", re: /deploy|release|symlink|发版|发布|上线|回滚/i },
-  { tag: "ops", re: /systemd|firewall|vps|165\.154|ssh|nginx|backup|运维|服务器|备份/i },
+  { tag: "ops", re: /systemd|firewall|vps|ssh|nginx|backup|运维|服务器|备份/i },
   { tag: "security", re: /security|pentest|sandbox|pii|auth|token|密钥|权限|安全|渗透|隔离/i },
   { tag: "architecture", re: /architecture|design|schema|migration|monorepo|架构|设计|迁移|契约/i },
   { tag: "audit", re: /audit|sop|rule|sync-rules|合规|审计|规矩|规范/i },
@@ -1452,6 +1452,12 @@ export async function askKnowledge(
   if (extraIds.length > 0) {
     const extraBlocks: string[] = [];
     for (const nid of extraIds) {
+      // L-5 纵深防御：1-hop 关联补全独立二次校验 canRead，防止未来 link 查询调整引入跨用户泄露
+      try {
+        if (!core.canRead(db, principal, core.reloadAsset(db, nid))) continue;
+      } catch {
+        continue;
+      }
       const row = db
         .prepare(
           `SELECT a.id, a.title, a.summary, v.content

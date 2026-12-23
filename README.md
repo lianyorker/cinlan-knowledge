@@ -1,40 +1,37 @@
 # 星澜记忆中枢（cinlan-knowledge）
 
 <p>
-  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-2563EB?style=flat-square" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/Release-v2.0.0-2563EB?style=flat-square" alt="Release v2.0.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0D9488?style=flat-square" alt="Apache-2.0 License" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
   <a href="#系统架构"><img src="https://img.shields.io/badge/Storage-SQLite%20%2B%20FTS5%20%2B%20sqlite--vec-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite + FTS5 + sqlite-vec" /></a>
-  <a href="#13-个同源-mcp-工具全景"><img src="https://img.shields.io/badge/MCP-stdio%20%26%20Streamable%20HTTP-6E56CF?style=flat-square" alt="Dual-Transport MCP" /></a>
-  <a href="#适配宿主矩阵"><img src="https://img.shields.io/badge/Hosts-8%2B%20Ready-0EA5E9?style=flat-square" alt="8+ Coding Hosts" /></a>
+  <a href="#15-个同源-mcp-工具全景"><img src="https://img.shields.io/badge/MCP-15%20Tools%20stdio%20%26%20HTTP-6E56CF?style=flat-square" alt="15 Isomorphic MCP Tools" /></a>
+  <a href="#适配宿主矩阵"><img src="https://img.shields.io/badge/Hosts-8%2B%20%26%20OpenAI%20SDK-0EA5E9?style=flat-square" alt="8+ Coding Hosts & SDK" /></a>
 </p>
 
 **简体中文** | [English](./README-us.md) · [GitHub 仓库](https://github.com/lianyorker/cinlan-knowledge)
 
-面向多 Agent 协作与工程团队的**自进化记忆中枢（Memory Hub）**。
+面向超级 Agent、多 Agent 蜂群与工程团队的**云端认知记忆大脑（Cognitive Cloud Brain OS）**。
 
-在一个进程、一个端口（默认 `8424`）、一个 SQLite 数据库文件内，把散落在各客户端会话里的经验、规范、技能（`SKILL.md`）、运维手册（Wiki）和代码结构图统一沉淀为**受权限治理、可自进化、跨宿主实时投递**的结构化知识资产。
+在一个进程、一个端口（默认 `8424`）、一个 SQLite 数据库文件内，把代码仓库、会话经历、工程铁律、常驻活页面（Living Pages）、实体图谱、可执行技能（`SKILL.md`）与运维手册统一沉淀为**受权限治理、可四路联想、可自进化、跨宿主实时同步**的云端知识基础设施。
 
 ---
 
 ## 核心特性
 
-- **四类知识资产 + 四档权限治理**
-  统一管理 `memory`（记忆，分 `core / profile / atom` 三层）、`skill`（可物化技能包）、`wiki`（结构化文档）与 `codegraph`（代码图谱）。新资产默认 `private`（仅本人可见），按需显式共享为 `restricted`（User / Role / Agent 精确 ACL）、`team`（团队共享）或 `agent`（定向配装），配合 `off / share / all` 三档审批门与 PII 敏感信息/重复冲突预检，彻底杜绝越权与隐私误发。
-- **双路混合检索 + 自然语言二阶段精排 + RAG 溯源问答**
-  融合 **FTS5 Trigram / 短词精确匹配** 与 **`sqlite-vec` 稠密语义向量检索**（支持零依赖本地双语哈希向量与 OpenAI 兼容 `1024d+` 神经网络向量在线热切换、维度自协商与并发回填）。针对自然语言长问句自动执行停用词剥离、核心实体拆词与二阶段精排（RRF + 连续语义距离 + 核心词覆盖率 + 知识图谱替代降权），并提供带引用编号 `[1][2]` 与 1-hop 图谱上下文的 `asset/ask` 综合问答。
-- **外部 AGI 自进化与认知睡眠整理**
-  - **零手工自动工作记忆（Auto-Loadout）**：按「记忆层级 × 时间遗忘曲线 × 30 天使用热度 × 多会话实证强度 × 90 天效用反馈」动态计算显著性，自动为活跃 Agent 编排核心注入与目录槽位，手工与团队模板绑定永久受保护；支持上下文**分层摘要压缩**，超预算时优先压缩注入核心要点而非直接丢弃。
-  - **草稿自愈与新陈代谢**：多会话交叉实证草稿到期自动采纳（保持 `private`），无实证陈旧草稿自动归档，过期私有记忆与连续负反馈（`outdated / wrong`）条目自动降权沉底。
-  - **睡眠整理（Auto-Tag & Auto-Reflect）**：后台定时或手动一键将无标签记忆归类至既有主题星云，把同主题碎片蒸馏为常青 `core` 心智模型，并自动识别 `supersedes`（新版替代）、`contradicts`（事实冲突）、`depends_on`、`relates_to` 等知识图谱语义边。
-- **三段式零督促主动记忆闭环**
-  1. **会话启动（`SessionStart` / MCP `instructions`）**：自动投递核心铁律全文 + 高显著性目录地图 + 本机 `SKILL.md` 自动物化；
-  2. **每轮发问前（`ck hook prompt-recall`）**：在消息送达大模型前 1.5s 内自动完成混合召回（跳过寒暄确认词，永久 fail-open），将高相关历史方案以 `<cinlan-recall>` 静默注入本轮上下文，无需人工反复督促“先去查记忆库”；
-  3. **会话结束（`ck hook session-end`）**：自动从会话记录提炼踩坑根因、配置定案与工程约束，直落个人收件箱草稿。
-- **一套客户端，8+ 主流宿主开箱即用**
-  内置双面同源 MCP（本地 `ck mcp` stdio 与远端 `POST /mcp` Streamable HTTP 行为、权限、审计 100% 同源），原生适配 **Claude Code、Windsurf、Codex、Gemini CLI、OpenCode、Hermes、Cinlan Harness、DSH** 及任意标准 MCP 客户端。
-- **单机自治运维 + 中英双语 3D 旋涡记忆星图控制台**
-  内置 Web 控制台（`/panel/`，支持 **简体中文 / English** 一键无刷新切换与暗黑主题）：3D 立体共转旋涡记忆星图、收件箱同名冲突比对、配装预算实时试算、图谱替代/冲突一键合并治理、大模型/向量/Webhook 控制台热配置（密钥独立 `0600` 落盘永不回显）、细粒度 `Key Scopes` 与密钥零停机轮换、防泄密只读审计（支持 CSV/JSON 导出）、一键 `VACUUM INTO` 热备份、全库哈希/FTS 完整性复算与 SQLite 空间压缩。
+- **四类知识资产 + 项目作用域 + 认识论分型 + 四档权限治理**
+  统一管理 `memory`（支持 `directive` 铁律 / `world` 事实 / `experience` 经历 / `observation` 观察 四类认识论分型与 `global` / `project:<repo>` 作用域隔离）、`skill`（可物化技能包）、`wiki` 与 `codegraph`。新资产默认 `private`，按需显式共享为 `restricted`、`team` 或 `agent`，配合审批门与 **Memory Guard**（PII 凭据 + Prompt Injection 提示词投毒预检）杜绝越权与记忆投毒。
+- **四路并行检索 + 轻量实体图谱 + 多步 Agentic Reflect 反思**
+  融合 **FTS5 词面匹配 + `sqlite-vec` 稠密向量 + 2-hop 实体图谱联想 + 中英双语自然语言时间解析**（支持“上周”/`last 7 days`/`since`/`until` 与 `occurred_at` 双时间戳），每跳严格内嵌 `ACCESSIBLE_SQL` 零侧信道泄露。`asset/ask` 支持 `low / medium / high` 三档预算自主反思循环，返回带 `[1][2]` 出处的答案、推理轨迹与追查实体清单。
+- **常驻源查询活页面（Living Pages）+ 主动上下文编译器 + Git 一键冷启动**
+  - **Living Pages**：支持为任意项目一键初始化 4 份标准架构活页（组件地图、工程红线、关键决策、运维手册），新记忆写入自动标脏、按源查询从团队共享资产自动刷新并保留 ACL 过滤后的 `based_on` 溯源链。
+  - **主动上下文编译器（`context/compile`）**：按当前任务与项目作用域，在预算内动态编排 **Directive 硬铁律 + 活页面 + 4 路任务召回 + 匹配技能**，并执行 XML 框架防闭合转义，彻底消除静态配装预算溢出。
+  - **Experience → Skill 技能蒸馏**：自动聚类高频复现的排障/部署经验，蒸馏为标准可执行 `SKILL.md` 私有草稿进入收件箱。
+  - **Git 仓库一键冷启动**：`ck import --git <repo> --bootstrap-pages` 安全挖掘目录结构与提交演进历史并生成首批项目活页；CLI 钩子自动感知当前仓库 `project:<repo>` 作用域。
+- **蜂群实时共享黑板（SSE）+ 零依赖通用 SDK（`wrapOpenAI`）**
+  新增 `GET /api/v1/events` 强鉴权 SSE 事件流（按团队成员与 `canRead` 逐条过滤、单 Key/全局连接数防 DoS），多 Agent 实时感知新共享知识与活页刷新；`@cinlan/knowledge-sdk` 内置 `CinlanBrainClient` 与 `wrapOpenAI` 透明中间件，一行代码为任意非 MCP 自研 Agent 赋能 fail-open 云端记忆。
+- **15 个双面同源 MCP 工具 + 8+ 主流宿主 + 双语认知大脑控制台**
+  内置 `/panel/brain` 认知大脑页面（活页面管理、实体图谱探索、摄入趋势图与技能蒸馏）、3D 旋涡记忆星图、`/panel/evolution` LLM Requests 可观测日志与零写入 Retain/Memory Guard 沙盒、全站中英双语切换与单机自治热运维。
 
 ---
 
@@ -185,19 +182,21 @@ ck doctor --host claude-code
 
 ---
 
-## 13 个同源 MCP 工具全景
+## 15 个同源 MCP 工具全景
 
 所有工具在 `ck mcp`（stdio）与 `POST /mcp`（HTTP）双端逐字段同源：
 
 | 分类 | 工具名 | 用途说明 |
 | --- | --- | --- |
-| **检索与问答** | `knowledge_search` | 双路混合检索 + 自然语言精排；支持 `types` / `tags` / `soft_or`，透出 `superseded_by` 与 `contradicts_count` 图谱信号 |
+| **检索与反思** | `knowledge_search` | 四路并行检索（FTS5 + 向量 + 2-hop 实体图谱 + 时间解析）；支持 `scope` / `memory_kinds` / `since` / `until` / `types` / `tags` |
 | | `knowledge_open` | 按资产 ID（及可选历史版本号）读取完整正文与附属文件列表，并记录真实打开热度 |
-| | `knowledge_ask` | 基于混合检索 + 1-hop 知识图谱邻居执行 RAG 溯源综合问答，返回带出处编号 `[1][2]` 的答案 |
+| | `knowledge_ask` | 支持 `budget=low\|medium\|high` 的多步 Agentic Reflect 溯源反思问答，返回带 `[1][2]` 出处的结论、推理轨迹与追查实体 |
+| | `knowledge_compile_context` | **主动上下文编译器**：按任务与项目作用域动态组装 Directive + 活页面 + 4 路任务召回 + 技能路由 |
+| | `knowledge_pages` | 查阅或刷新团队/项目作用域下的常驻活页面（Living Pages） |
 | | `knowledge_history` | 查看指定可读资产的已提交版本演进历史 |
-| **沉淀与演进** | `knowledge_save` | 新建本人私有记忆（自动幂等去重）或基于 `base_version` 提交新版本纠正 |
+| **沉淀与进化** | `knowledge_save` | 新建本人私有记忆（支持 `scope` / `memory_kind` / `occurred_at` 与自动去重）或提交新版本纠正 |
 | | `knowledge_session_report` | 会话内批量上报 1~5 条原子候选记忆，直落私有收件箱草稿并累计跨会话实证数 |
-| | `knowledge_extract` | 将原始对话记录或排障日志交由服务端自动提炼为结构化候选草稿（附 PII 与相似预警） |
+| | `knowledge_extract` | 按 `concise` / `exhaustive` / `verbatim` / `git` 策略自动提炼结构化草稿并附带 Memory Guard 预警 |
 | | `knowledge_feedback` | 对记忆标记 `helpful` / `outdated` / `wrong`，直接驱动检索排序与自进化优胜劣汰 |
 | **共享与治理** | `knowledge_share` | 申请将私有资产提升为团队共享（按团队策略直通或生成审批单） |
 | | `knowledge_link` | 查询、创建或删除资产间的有向知识图谱边（`supersedes` / `contradicts` / `depends_on` / `derived_from` / `relates_to`） |
@@ -224,6 +223,9 @@ ck mcp --host <host> --agent <team>/<name> [--baseline brief|full]
 ck hook session-start --host <host> --agent <team>/<name>
 ck hook prompt-recall --host <host> --agent <team>/<name> [--prompt <text>]
 ck hook session-end --host <host> --agent <team>/<name> [--file <transcript-path>]
+
+# Git 仓库一键冷启动（挖掘目录架构与近期提交，可选 --share 共享与 --bootstrap-pages 生成 4 份标准活页面）
+ck import --git <repo-dir> --team <slug> [--scope project:<name>] [--commits 40] [--share] [--bootstrap-pages] [--dry-run]
 
 # 批量导入 Markdown 文档目录 / Wiki 知识库（解析 Frontmatter，支持 --share 团队共享与增量 --update）
 ck import --docs <dir> --team <slug> [--type memory|wiki] [--layer atom|core|profile] [--tags a,b] [--share] [--dry-run] [--update]
@@ -258,7 +260,7 @@ cinlan-knowledge/
   packages/
     sdk/       @cinlan/knowledge-sdk    RPC 契约类型、实体定义、统一信封与错误码枚举
     core/      @cinlan/knowledge-core   零 HTTP 领域内核（权限矩阵、配装、检索精排、图谱、自进化、审计、备份）
-    mcp/       @cinlan/knowledge-mcp    13 个同源 MCP 工具定义与 instructions 渲染
+    mcp/       @cinlan/knowledge-mcp    15 个同源 MCP 工具定义与 instructions 渲染
     hub/       @cinlan/knowledge-hub    HTTP 服务、/mcp 端点、认知与自进化调度、热配置、Webhook 与静态面板托管
     cli/       @cinlan/knowledge-cli    ck 命令行工具（接入、体检、钩子、技能同步、文档与技能导入）
     panel/     @cinlan/knowledge-panel  Web 管理控制台（React 19 + TDesign + Three.js 3D 旋涡星图）

@@ -12,6 +12,7 @@ import { ReviewsPage } from "../pages/Reviews.js";
 import { EmptyState, LoadingState } from "./ui.js";
 import { useI18n } from "../lib/i18n.js";
 
+const BrainPage = lazy(() => import("../pages/Brain.js").then((m) => ({ default: m.BrainPage })));
 const SearchPage = lazy(() => import("../pages/Search.js").then((m) => ({ default: m.SearchPage })));
 const AgentsPage = lazy(() => import("../pages/Agents.js").then((m) => ({ default: m.AgentsPage })));
 const AgentDetailPage = lazy(() => import("../pages/AgentDetail.js").then((m) => ({ default: m.AgentDetailPage })));
@@ -89,6 +90,7 @@ export function App() {
       <Shell key={lang} dark={dark} toggleTheme={toggleTheme}>
         <Suspense fallback={<LoadingState />}>
           {route.name === "space" && <SpacePage key={`${lang}:${app.currentTeam}`} />}
+          {route.name === "brain" && <BrainPage key={`${lang}:${app.currentTeam}`} />}
           {route.name === "search" && <SearchPage key={`${lang}:${app.currentTeam}`} />}
           {route.name === "assets" && <AssetsPage key={`${lang}:${app.currentTeam}`} />}
           {route.name === "inbox" && <InboxPage key={`${lang}:${app.currentTeam}`} />}

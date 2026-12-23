@@ -78,6 +78,9 @@ export interface SearchHit {
   visibility: string;
   owner: string | null;
   deprecated: boolean;
+  scope?: string;
+  memory_kind?: string | null;
+  matched_entities?: string[];
   superseded_by?: { asset_id: string; title: string };
   contradicts_count?: number;
 }

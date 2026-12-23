@@ -11,7 +11,7 @@ import type {
   Visibility,
 } from "@cinlan/knowledge-sdk";
 import type { Db } from "./db.js";
-import { canManage, requireManage, requireRead } from "./access.js";
+import { canManage, canRead, requireManage, requireRead } from "./access.js";
 import type { Principal } from "./access.js";
 import {
   applyStatus,
@@ -341,7 +341,12 @@ export function getReview(db: Db, actor: Principal, review_id: unknown): ReviewD
   const row = mustReview(db, typeof review_id === "string" ? review_id : "");
   const asset = reloadAsset(db, row.asset_id);
   const isRequester = row.requester_user_id === actor.user.id;
-  if (!isRequester && teamRole(db, asset.team_id, actor.user.id) !== "admin") throw notFound("review not found");
+  const isTeamAdmin = teamRole(db, asset.team_id, actor.user.id) === "admin";
+  // M-1 修复：不仅校验申请人/团队管理员，还校验当前时刻仍可读目标资产（特例：团队管理员审批成员提交的 pending share 时可读待共享私有资产）
+  const allowAdminPendingShare = isTeamAdmin && row.kind === "share" && row.status === "pending";
+  if ((!isRequester && !isTeamAdmin) || (!allowAdminPendingShare && !canRead(db, actor, asset))) {
+    throw notFound("review not found");
+  }
   const payload = parsePayload(row);
   const current = versionOut(db, asset.id, asset.current_version);
   const proposed = payload.kind === "update" ? versionOut(db, asset.id, payload.version) : null;
@@ -424,11 +429,21 @@ export function listReviews(db: Db, actor: Principal, body: Record<string, unkno
     where.push("kind = ?");
     params.push(kind);
   }
-  const rows = db
+  const allRows = db
     .prepare(`SELECT *, (SELECT title FROM asset WHERE id = review.asset_id) AS asset_title
-              FROM review WHERE ${where.join(" AND ")} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`)
-    .all(...params, page.limit + 1, page.offset) as unknown as (ReviewRow & { asset_title: string })[];
-  return makePage(rows.map((row) => ({ ...toReview(row), asset_title: row.asset_title })), page);
+              FROM review WHERE ${where.join(" AND ")} ORDER BY created_at DESC, rowid DESC`)
+    .all(...params) as unknown as (ReviewRow & { asset_title: string })[];
+  // M-1 修复：过滤掉当前已不可读资产的审批记录，避免离队或降级 private 后仍泄露资产标题；团队管理员查队列时放行 pending share
+  const visible = allRows.filter((row) => {
+    try {
+      if (!mine && row.kind === "share" && row.status === "pending") return true;
+      return canRead(db, actor, reloadAsset(db, row.asset_id));
+    } catch {
+      return false;
+    }
+  });
+  const sliced = visible.slice(page.offset, page.offset + page.limit + 1);
+  return makePage(sliced.map((row) => ({ ...toReview(row), asset_title: row.asset_title })), page);
 }
 
 // ---------------------------------------------------------------------------

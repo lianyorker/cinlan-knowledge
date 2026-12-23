@@ -23,7 +23,7 @@ import {
   fitInstructions,
 } from "@cinlan/knowledge-mcp";
 import type { KnowledgeRpc, McpContext, McpFaceSession } from "@cinlan/knowledge-mcp";
-import { authenticate, hasKeyScope, originAllowed } from "./auth.js";
+import { authenticate, hasKeyScope, originAllowed, requiredScopeForAction } from "./auth.js";
 import { getHandler } from "./actions.js";
 import type { ActionContext } from "./actions.js";
 import type { HubConfig } from "./config.js";
@@ -148,13 +148,17 @@ function resolveAgent(base: ActionContext, req: IncomingMessage, host: string | 
   };
 }
 
-/** 进程内 Rpc：与 `/api/v1/<action>` 执行同一条 handler；错误换成 MCP 面的 `CODE: 说明`。 */
+/** 进程内 Rpc：与 `/api/v1/<action>` 执行同一条 handler；H-2 修复：逐动作校验 key_scopes，防止 [read, mcp] 只读密钥经 MCP 写库。 */
 function makeRpc(ctx: ActionContext): KnowledgeRpc {
   return {
     server_version: ctx.server_version,
     async call(action, body) {
       const handler = getHandler(action);
       if (!handler) throw new KnowledgeRpcError("UNKNOWN_ACTION", `unknown action ${action}`);
+      const needed = requiredScopeForAction(action);
+      if (!hasKeyScope(ctx.key_scopes, needed)) {
+        throw new KnowledgeRpcError("FORBIDDEN", `key lacks required scope: ${needed}`);
+      }
       try {
         return await handler(ctx, body);
       } catch (err) {

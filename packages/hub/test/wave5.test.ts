@@ -79,6 +79,7 @@ test("Wave 5: webhook hot config-set (0600 secret masking), HMAC-SHA256 test-con
   const hookUrl = `http://127.0.0.1:${hookPort}/events`;
   const signingSecret = "whsec_cinlan_test_99887766";
 
+  process.env["CK_ALLOW_LOCAL_WEBHOOK"] = "1";
   try {
     // 1. 热保存 Webhook 配置与签名密钥（0600 落盘且脱敏回显，不触发 audit forbidden key）
     const setRes = await postApi(base, ctx.saKey, "cognitive/config-set", {
@@ -136,6 +137,7 @@ test("Wave 5: webhook hot config-set (0600 secret masking), HMAC-SHA256 test-con
     assert.equal(payloadData["asset_id"], assetId);
     assert.equal(payloadData["review_id"], shareRes.json.data["review_id"]);
   } finally {
+    delete process.env["CK_ALLOW_LOCAL_WEBHOOK"];
     await new Promise<void>((r) => hookServer.close(() => r()));
   }
 }));

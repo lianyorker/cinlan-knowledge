@@ -87,6 +87,7 @@ test("P1 over HTTP: share, search, loadout, review and key revocation", async ()
   const teamId = (teamOut.team as { id: string }).id;
   expectOk(await rpc("/api/v1/team-member/add", { body: { team_id: teamId, user_id: aId, role: "admin" } }));
   expectOk(await rpc("/api/v1/team-member/add", { body: { team_id: teamId, user_id: bId, role: "member" } }));
+  expectOk(await rpc("/api/v1/team/update", { key: aKey, body: { team_id: teamId, allow_self_approve: true } }));
 
   // A 建一条私有 memory 和一条技能
   const m1 = expectOk(

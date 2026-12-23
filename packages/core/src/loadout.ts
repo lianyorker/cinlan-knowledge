@@ -18,7 +18,8 @@ import { alreadyExists, DomainError, forbidden, invalid, notFound } from "./erro
 import { nowIso, sha256Hex } from "./ids.js";
 import { getAgent, getTeamById, requireTeamRole, teamRole } from "./meta.js";
 import { withTx } from "./tx.js";
-import { optBool, optInt, optOneOf, reqOneOf, Validator } from "./validate.js";
+import { optBool, optInt, optOneOf, optString, reqOneOf, Validator } from "./validate.js";
+import { normalizeScope } from "./pages.js";
 
 /**
  * 配装：固定绑定 + ACL（loadout.md §2）。
@@ -522,6 +523,8 @@ function resolveBindings(
   const max_bytes = optInt(v, body, "max_bytes", 1000, 2000000);
   const max_items = optInt(v, body, "max_items", 1, 200) ?? DEFAULTS.max_items;
   const compact = optBool(v, body, "compact") ?? false;
+  const rawScope = optString(v, body, "scope", 80);
+  const scope = rawScope !== undefined ? normalizeScope(rawScope) : undefined;
   const if_digest =
     source === "saved" && typeof body["if_digest"] === "string" ? body["if_digest"] : undefined;
   v.done();
@@ -571,6 +574,19 @@ function resolveBindings(
     if (binding.injection_mode === "inject" && asset.type === "skill" && asset.name !== null) {
       skills.push({ asset_id: asset.id, name: asset.name, version: version.version, content_hash: version.content_hash });
     }
+  }
+
+  // 若调用方指定了当前项目作用域（scope），在不破坏未指定 scope 确定性顺序的前提下，
+  // 将同作用域与 global 条目排在无关项目之前，且 directive 优先，防止无关项目挤占当前项目预算。
+  if (scope !== undefined) {
+    const scopeRank = (c: Candidate): number => {
+      const s = c.asset.scope ?? "global";
+      const isDir = c.asset.memory_kind === "directive" ? 0 : 1;
+      if (s === scope) return isDir;
+      if (s === "global") return 2 + isDir;
+      return 4 + isDir;
+    };
+    candidates.sort((a, b) => scopeRank(a) - scopeRank(b) || a.binding.priority - b.binding.priority);
   }
 
   // 步骤 7：预算。外框、说明行、<tools> 的固定开销天然包含在渲染结果里，逐条试放即可。

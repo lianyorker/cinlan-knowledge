@@ -44,8 +44,8 @@ test("区分无记录、免审共享、未提交、待审、退回和通过", ()
 test("菜单：普通成员看不到用量与审计", () => {
   const plain: Verification = { ...member, teams: [{ team_id: "t1", team: "core", role: "member" }] };
   const names = menuFor(plain).map((i) => i.path);
-  assert.deepEqual(names.slice(0, 4), ["/space", "/inbox", "/search", "/agents"]);
-  assert.deepEqual(names.slice(4), ["/assets", "/reviews", "/teams", "/access"]);
+  assert.deepEqual(names.slice(0, 5), ["/space", "/brain", "/inbox", "/search", "/agents"]);
+  assert.deepEqual(names.slice(5), ["/assets", "/reviews", "/teams", "/access"]);
   assert.ok(!names.includes("/usage"));
   assert.ok(!names.includes("/audit"));
 });

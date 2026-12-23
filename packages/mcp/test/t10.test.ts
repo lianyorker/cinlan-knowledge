@@ -174,6 +174,7 @@ before(async () => {
   teamId = idOf(await api("team/create", saKey, { name: "demo", title: "Demo" }), "team");
   await api("team-member/add", saKey, { team_id: teamId, user_id: idOf(a, "user"), role: "admin" });
   await api("team-member/add", saKey, { team_id: teamId, user_id: idOf(b, "user"), role: "member" });
+  await api("team/update", aKey, { team_id: teamId, allow_self_approve: true });
 
   const memory = async (title: string, content: string, visibility: string): Promise<string> => {
     const id = idOf(await api("asset/create", aKey, { team_id: teamId, type: "memory", title, content }), "asset");
@@ -217,7 +218,7 @@ test("T10 双面：握手一致，都自称 ck", () => {
 test("T10 双面：tools/list 逐字段一致", async () => {
   const viaHub = (await hubClient.listTools()).tools;
   const viaCk = (await ckClient.listTools()).tools;
-  assert.equal(viaHub.length, 13);
+  assert.equal(viaHub.length, 15);
   assert.deepEqual(viaCk, viaHub);
 });
 

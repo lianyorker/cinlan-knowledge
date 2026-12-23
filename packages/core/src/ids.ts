@@ -1,7 +1,9 @@
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 
 /** 各类 id：<前缀>_<24hex>。id 永不取自标题或文件名。 */
-export function newId(prefix: "usr" | "key" | "team" | "agt" | "ast" | "rev" | "fb" | "lnk"): string {
+export function newId(
+  prefix: "usr" | "key" | "team" | "agt" | "ast" | "rev" | "fb" | "lnk" | "ent" | "pag" | "llm",
+): string {
   return `${prefix}_${randomBytes(12).toString("hex")}`;
 }
 

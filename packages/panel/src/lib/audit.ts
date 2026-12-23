@@ -56,6 +56,13 @@ export const auditActions: Record<string, string> = localizedRecord(
     "session/extract": "对话自动提炼记忆草稿",
     "link/create": "建立知识图谱关联",
     "link/delete": "删除知识图谱关联",
+    "entity/reindex": "重建实体图谱索引",
+    "page/create": "创建常驻活页面",
+    "page/update": "更新常驻活页面",
+    "page/delete": "删除常驻活页面",
+    "page/refresh": "刷新常驻活页面",
+    "page/bootstrap": "初始化项目标准活页面",
+    "evolution/distill-skills": "经历蒸馏可执行技能",
   },
   {
     "asset/create": "Create Asset",
@@ -112,12 +119,19 @@ export const auditActions: Record<string, string> = localizedRecord(
     "session/extract": "Extract Drafts from Transcript",
     "link/create": "Create Graph Link",
     "link/delete": "Delete Graph Link",
+    "entity/reindex": "Reindex Entity Graph",
+    "page/create": "Create Living Page",
+    "page/update": "Update Living Page",
+    "page/delete": "Delete Living Page",
+    "page/refresh": "Refresh Living Page",
+    "page/bootstrap": "Bootstrap Default Living Pages",
+    "evolution/distill-skills": "Distill Skills from Experiences",
   },
 );
 
 export const auditTargets: Record<string, string> = localizedRecord(
-  { asset: "资产", agent: "Agent", review: "审批单", team: "团队", user: "用户", "user-key": "用户密钥", system: "系统" },
-  { asset: "Asset", agent: "Agent", review: "Review", team: "Team", user: "User", "user-key": "User Key", system: "System" },
+  { asset: "资产", agent: "Agent", review: "审批单", team: "团队", user: "用户", "user-key": "用户密钥", system: "系统", living_page: "活页面" },
+  { asset: "Asset", agent: "Agent", review: "Review", team: "Team", user: "User", "user-key": "User Key", system: "System", living_page: "Living Page" },
 );
 
 export function auditWindow(since: string, until: string) {

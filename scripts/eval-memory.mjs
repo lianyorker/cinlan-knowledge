@@ -66,7 +66,7 @@ const record = (name, value, target, pass, detail) => {
 
 try {
   const sa = createUser(db, { name: "sa", display_name: "SA", is_system_admin: true });
-  const team = createTeam(db, sa, { name: "bench", title: "Benchmark Team" });
+  const team = createTeam(db, sa, { name: "bench", title: "Benchmark Team", allow_self_approve: true });
   const principal = { user: { id: sa.id } };
   const agent = createAgent(db, sa, team, { name: "bench-windsurf", host: "windsurf" });
 
