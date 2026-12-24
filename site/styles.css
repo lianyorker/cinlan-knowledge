@@ -9,6 +9,10 @@
   --accent: #5344dc;
   --soft: #ebeafd;
   --btn-ink: #ffffff;
+  --header-h: 76px;
+  --header-h-compact: 56px;
+  --header-surface: rgba(255, 255, 255, 0.82);
+  --header-shadow: 0 0 0 1px rgba(22, 61, 115, 0.1), 0 12px 34px -14px rgba(22, 61, 115, 0.22);
 }
 
 html[data-theme="dark"] {
@@ -22,6 +26,8 @@ html[data-theme="dark"] {
   --accent: #a59cff;
   --soft: #26234a;
   --btn-ink: #121024;
+  --header-surface: rgba(20, 23, 36, 0.78);
+  --header-shadow: 0 0 0 1px rgba(165, 156, 255, 0.18), 0 14px 36px -14px rgba(0, 0, 0, 0.72);
 }
 
 * { box-sizing: border-box; }
@@ -49,23 +55,62 @@ button {
   flex-direction: column;
 }
 
-.nav {
+/* Sticky capsule header (matches floating pill contraction on scroll) */
+.scroll-sentinel {
+  display: block;
+  height: 48px;
+  margin-bottom: -48px;
+  pointer-events: none;
+}
+
+.header-slot {
   position: sticky;
   top: 0;
   z-index: 40;
-  backdrop-filter: blur(14px);
-  background: color-mix(in srgb, var(--bg) 84%, transparent);
-  border-bottom: 1px solid var(--line);
+  height: var(--header-h);
+  pointer-events: none;
+  container-type: scroll-state;
+}
+
+.section,
+#top {
+  scroll-margin-top: calc(var(--header-h-compact) + 32px);
+}
+
+.nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  min-height: var(--header-h);
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  pointer-events: auto;
+  transition:
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    min-height 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease,
+    box-shadow 220ms ease,
+    backdrop-filter 220ms ease;
 }
 
 .nav-inner {
+  width: 100%;
   max-width: 1200px;
   margin: 0 auto;
-  padding: 12px 24px;
+  padding: 0 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  transition: padding 320ms cubic-bezier(0.22, 1, 0.36, 1), gap 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand {
@@ -74,9 +119,93 @@ button {
   gap: 10px;
   text-decoration: none;
   font-size: 15px;
+  white-space: nowrap;
 }
 
-.brand img { display: block; object-fit: contain; }
+.brand img {
+  display: block;
+  object-fit: contain;
+  width: 30px;
+  height: 30px;
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), height 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav.is-compact {
+  top: 14px;
+  width: min(1040px, calc(100% - 32px));
+  min-height: var(--header-h-compact);
+  border-radius: 999px;
+  background-color: var(--header-surface);
+  box-shadow: var(--header-shadow);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.nav.is-compact .nav-inner {
+  padding: 0 12px 0 20px;
+  gap: 12px;
+}
+
+.nav.is-compact .brand img {
+  width: 26px;
+  height: 26px;
+}
+
+.nav.is-compact .cta-sm {
+  border-radius: 999px;
+  padding: 0 16px;
+}
+
+.nav.is-compact .icon-btn {
+  border-radius: 999px;
+}
+
+@container scroll-state(stuck: top) {
+  .nav {
+    top: 14px;
+    width: min(1040px, calc(100% - 32px));
+    min-height: var(--header-h-compact);
+    border-radius: 999px;
+    background-color: var(--header-surface);
+    box-shadow: var(--header-shadow);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
+  .nav .nav-inner {
+    padding: 0 12px 0 20px;
+    gap: 12px;
+  }
+  .nav .brand img {
+    width: 26px;
+    height: 26px;
+  }
+  .nav .cta-sm,
+  .nav .icon-btn {
+    border-radius: 999px;
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --header-h: 64px;
+    --header-h-compact: 52px;
+  }
+  .nav.is-compact {
+    top: 10px;
+    width: calc(100% - 20px);
+  }
+  .nav-inner,
+  .nav.is-compact .nav-inner {
+    padding: 0 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .nav,
+  .nav-inner,
+  .brand img { transition: none; }
+}
 
 .ver {
   font-size: 11px;

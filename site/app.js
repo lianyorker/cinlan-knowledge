@@ -218,7 +218,37 @@ function initCanvas() {
   }
 }
 
+// Sticky capsule header transition on scroll
+function initCapsuleHeader() {
+  const header = document.getElementById("site-header");
+  const sentinel = document.querySelector(".scroll-sentinel");
+  if (!header) return;
+  let compact = false;
+  const setCompact = (on) => {
+    if (on === compact) return;
+    compact = on;
+    header.classList.toggle("is-compact", on);
+  };
+  if ("IntersectionObserver" in window && sentinel) {
+    new IntersectionObserver(
+      (entries) => setCompact(!entries[0].isIntersecting),
+      { threshold: 0 },
+    ).observe(sentinel);
+  }
+  let raf = 0;
+  const sync = () => {
+    raf = 0;
+    setCompact((window.scrollY || 0) > 48);
+  };
+  window.addEventListener("scroll", () => {
+    if (!raf) raf = window.requestAnimationFrame(sync);
+  }, { passive: true });
+  window.addEventListener("pageshow", sync);
+  sync();
+}
+
 applyTheme();
 applyLocale();
 renderCode();
+initCapsuleHeader();
 initCanvas();

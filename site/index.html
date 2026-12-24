@@ -19,7 +19,9 @@
   </head>
   <body>
     <div class="site">
-      <header class="nav">
+      <div class="scroll-sentinel" aria-hidden="true"></div>
+      <div class="header-slot">
+      <header class="nav" id="site-header">
         <div class="nav-inner">
           <a href="#top" class="brand">
             <img src="./cinlan-mark.png" width="30" height="30" alt="Cinlan Memory" />
@@ -60,6 +62,7 @@
           </div>
         </div>
       </header>
+      </div>
 
       <main id="top" class="main">
         <!-- Hero -->
