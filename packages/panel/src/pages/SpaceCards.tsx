@@ -4,7 +4,7 @@ import type { Agent, Asset, AssetLink, LinkRelation } from "@cinlan/knowledge-sd
 import { buildPath, useApp, useNavigate } from "../app/context.js";
 import { ErrorBlock, LoadingState, useAsync } from "../app/ui.js";
 import { BUDGET_PRESETS, type BudgetPreset } from "../lib/loadout.js";
-import { assetTypeLabel, formatNumber, formatTime, visibilityLabel } from "../lib/format.js";
+import { assetTypeLabel, formatNumber, formatTime, memoryLayerLabel, visibilityLabel } from "../lib/format.js";
 import { isTeamAdmin } from "../lib/roles.js";
 import { deliveryStatus } from "../lib/space.js";
 import { defaultBudget, mayDecide } from "../workflow.js";
@@ -233,7 +233,7 @@ export function StarDetail({
   const isCatalog = delivery.tone === "catalog";
 
   return <section className="sp-card sp-star-detail">
-    <header><small>{assetTypeLabel(asset.type)}{asset.layer ? ` · ${asset.layer}` : ""} · {visibilityLabel(asset.visibility)} · v{asset.current_version}</small>
+    <header><small>{assetTypeLabel(asset.type)}{asset.layer ? ` · ${memoryLayerLabel(asset.layer)}` : ""} · {visibilityLabel(asset.visibility)} · v{asset.current_version}</small>
       <button className="sp-icon" aria-label={tr("关闭知识摘要", "Close summary")} onClick={close}><X /></button></header>
     <h2>{asset.title}</h2>
     {body.error ? <ErrorBlock error={body.error} onRetry={body.reload} /> : body.loading ? <LoadingState /> :

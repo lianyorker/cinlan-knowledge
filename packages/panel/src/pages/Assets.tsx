@@ -35,7 +35,7 @@ import {
   WorkDrawer,
   toApiError,
 } from "../app/ui.js";
-import { assetStatusLabel, assetTypeLabel, formatBytes, formatTime, visibilityLabel } from "../lib/format.js";
+import { assetStatusLabel, assetTypeLabel, formatBytes, formatTime, memoryLayerLabel, visibilityLabel } from "../lib/format.js";
 import { findMembership } from "../lib/roles.js";
 import { scopes, selected, shareLabel, type Filters } from "../workflow.js";
 import { ApiError } from "../lib/api.js";
@@ -994,13 +994,13 @@ export function CreateAssetDrawer(props: { onClose(): void; onCreated(id: string
         <summary>{tr(`更多选项 · 摘要、标签${type === "memory" ? "、记忆层" : ""}`, `More Options · Summary, Tags${type === "memory" ? ", Layer" : ""}`)}</summary>
         {type === "memory" ? (
           <label className="ck-field">
-            <span className="ck-field-label">{tr("层", "Layer")}</span>
+            <span className="ck-field-label">{tr("记忆层", "Layer")}</span>
             <Select
               value={layer}
               options={[
-                { label: "core", value: "core" },
-                { label: "profile", value: "profile" },
-                { label: "atom", value: "atom" },
+                { label: memoryLayerLabel("core"), value: "core" },
+                { label: memoryLayerLabel("profile"), value: "profile" },
+                { label: memoryLayerLabel("atom"), value: "atom" },
               ]}
               onChange={(value) => setLayer(value as MemoryLayer)}
             />

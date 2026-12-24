@@ -6,7 +6,7 @@ import type { ActionRes, BackupInfo, CompactReport, IntegrityReport, RetainStrat
 import { useApp, useNavigate } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
 import { shortId } from "../lib/audit.js";
-import { formatNumber, formatTime, visibilityLabel } from "../lib/format.js";
+import { assetTypeLabel, formatNumber, formatTime, memoryLayerLabel, visibilityLabel } from "../lib/format.js";
 import { canSeeEvolution } from "../lib/roles.js";
 import { tr } from "../lib/i18n.js";
 import "./evolution.css";
@@ -1097,7 +1097,7 @@ export function EvolutionPage() {
                         <strong>{row.title}</strong>
                         <div className="evo-tags" style={{ marginTop: 3 }}>
                           <Tag size="small" variant="light" theme={row.layer === "core" ? "primary" : row.layer === "profile" ? "success" : "default"}>
-                            {row.layer ?? row.type}
+                            {row.layer ? memoryLayerLabel(row.layer) : assetTypeLabel(row.type)}
                           </Tag>
                           <Tag size="small" variant="outline">
                             {visibilityLabel(row.visibility)}
@@ -1413,7 +1413,7 @@ export function EvolutionPage() {
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                       <strong>#{idx + 1} {c.title}</strong>
                       <Tag size="small" variant="light">{c.memory_kind ?? "world"}</Tag>
-                      <Tag size="small" variant="outline">{c.layer}</Tag>
+                      <Tag size="small" variant="outline">{memoryLayerLabel(c.layer)}</Tag>
                       <code>{c.scope ?? "global"}</code>
                     </div>
                     <div className="ck-muted" style={{ fontSize: 12 }}>{c.summary}</div>

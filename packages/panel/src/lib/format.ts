@@ -4,6 +4,7 @@ import type {
   AssetType,
   InjectionMode,
   ImportStatus,
+  MemoryLayer,
   ReviewKind,
   ReviewStatus,
   SkipReason,
@@ -101,6 +102,11 @@ const AGENT_STATUS = localizedRecord<AgentStatus, string>(
   { active: "Active", archived: "Archived" },
 );
 
+const MEMORY_LAYER = localizedRecord<MemoryLayer, string>(
+  { core: "核心层", profile: "偏好层", atom: "原子层" },
+  { core: "Core", profile: "Profile", atom: "Atom" },
+);
+
 /** 宿主显示名；与 agents/<host>/host.json 的 title 一致，未收录的原样显示。 */
 const HOST: Record<string, string> = {
   dsh: "DeepSeek Harness",
@@ -122,6 +128,8 @@ export const reviewKindLabel = (v: ReviewKind): string => REVIEW_KIND[v];
 export const skipReasonLabel = (v: SkipReason): string => SKIP_REASON[v];
 export const agentStatusLabel = (v: AgentStatus): string => AGENT_STATUS[v];
 export const importStatusLabel = (v: ImportStatus): string => IMPORT_STATUS[v];
+export const memoryLayerLabel = (v: MemoryLayer | string | null | undefined): string =>
+  v ? (MEMORY_LAYER[v as MemoryLayer] ?? v) : PLACEHOLDER;
 export const hostLabel = (v: string): string => HOST[v] ?? v;
 
 export const ASSET_TYPES = Object.keys(ASSET_TYPE) as AssetType[];

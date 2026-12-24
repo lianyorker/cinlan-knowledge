@@ -6,7 +6,7 @@ import { useDrafts } from "../app/drafts.js";
 import { buildPath, useApp, useNavigate } from "../app/context.js";
 import { ReviewsPage } from "./Reviews.js";
 import { AssetMark, EmptyState, ErrorBlock, LoadingState, PageHeader, ReadonlyContent, RecordEntry, WorkDrawer, toApiError, useAsync } from "../app/ui.js";
-import { assetTypeLabel, formatTime } from "../lib/format.js";
+import { assetTypeLabel, formatTime, memoryLayerLabel } from "../lib/format.js";
 import { ApiError } from "../lib/api.js";
 import { tr } from "../lib/i18n.js";
 import "./inbox.css";
@@ -86,7 +86,7 @@ function DraftQueue({ conflicts }: { conflicts: boolean }) {
             columns={[
               { colKey: "title", title: tr("草稿名称", "Draft Title"), cell: ({ row }) => <RecordEntry icon={<AssetMark type={row.type} />}
                 title={row.title} meta={assetTypeLabel(row.type)} onOpen={() => setOpenId(row.id)} /> },
-              { colKey: "layer", title: tr("记忆层", "Layer"), width: "16%", cell: ({ row }) => <span className="ck-muted">{row.layer ?? "—"}</span> },
+              { colKey: "layer", title: tr("记忆层", "Layer"), width: "16%", cell: ({ row }) => <span className="ck-muted">{row.layer ? memoryLayerLabel(row.layer) : "—"}</span> },
               { colKey: "created_at", title: tr("收到时间", "Received"), width: "23%", cell: ({ row }) => <span className="ck-time">{formatTime(row.created_at)}</span> },
               {
                 colKey: "ops",
@@ -201,7 +201,7 @@ function ExtractDrawer(props: { onClose(): void; onDone(): void }) {
             </div>
             {candidates.map((c, idx) => (
               <section key={idx} className="ck-inbox-choice">
-                <div style={{ fontWeight: 600 }}>{c.title} <span className="ck-muted">· {c.layer}{c.tags.length ? ` · #${c.tags.join(" #")}` : ""}</span></div>
+                <div style={{ fontWeight: 600 }}>{c.title} <span className="ck-muted">· {memoryLayerLabel(c.layer)}{c.tags.length ? ` · #${c.tags.join(" #")}` : ""}</span></div>
                 <ReadonlyContent text={c.content} />
                 {c.warnings?.similar && c.warnings.similar.length > 0 && (
                   <div className="ck-muted">{tr(`相似预警：已有高度相关记忆「${c.warnings.similar[0]!.title}」`, `Similar existing asset: "${c.warnings.similar[0]!.title}"`)}</div>

@@ -69,7 +69,6 @@ button {
   z-index: 40;
   height: var(--header-h);
   pointer-events: none;
-  container-type: scroll-state;
 }
 
 .section,
@@ -83,22 +82,27 @@ button {
   left: 0;
   right: 0;
   width: 100%;
+  max-width: 1680px;
   min-height: var(--header-h);
   margin-inline: auto;
   display: flex;
   align-items: center;
-  border-radius: 0;
+  border-radius: 0px;
   background-color: transparent;
-  box-shadow: none;
+  box-shadow: 0 0 0 1px transparent, 0 12px 34px -14px transparent;
+  backdrop-filter: blur(0px) saturate(100%);
+  -webkit-backdrop-filter: blur(0px) saturate(100%);
   pointer-events: auto;
+  will-change: max-width, width, top, border-radius;
   transition:
-    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    top 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    min-height 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 220ms ease,
-    box-shadow 220ms ease,
-    backdrop-filter 220ms ease;
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    min-height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    backdrop-filter 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .nav-inner {
@@ -110,7 +114,9 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  transition: padding 320ms cubic-bezier(0.22, 1, 0.36, 1), gap 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    padding 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    gap 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .brand {
@@ -127,14 +133,17 @@ button {
   object-fit: contain;
   width: 30px;
   height: 30px;
-  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), height 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .nav.is-compact {
   top: 14px;
-  width: min(1040px, calc(100% - 32px));
+  width: calc(100% - 32px);
+  max-width: 1040px;
   min-height: var(--header-h-compact);
-  border-radius: 999px;
+  border-radius: 28px;
   background-color: var(--header-surface);
   box-shadow: var(--header-shadow);
   backdrop-filter: blur(18px) saturate(140%);
@@ -152,37 +161,12 @@ button {
 }
 
 .nav.is-compact .cta-sm {
-  border-radius: 999px;
+  border-radius: 20px;
   padding: 0 16px;
 }
 
 .nav.is-compact .icon-btn {
-  border-radius: 999px;
-}
-
-@container scroll-state(stuck: top) {
-  .nav {
-    top: 14px;
-    width: min(1040px, calc(100% - 32px));
-    min-height: var(--header-h-compact);
-    border-radius: 999px;
-    background-color: var(--header-surface);
-    box-shadow: var(--header-shadow);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
-  }
-  .nav .nav-inner {
-    padding: 0 12px 0 20px;
-    gap: 12px;
-  }
-  .nav .brand img {
-    width: 26px;
-    height: 26px;
-  }
-  .nav .cta-sm,
-  .nav .icon-btn {
-    border-radius: 999px;
-  }
+  border-radius: 17px;
 }
 
 @media (max-width: 768px) {
@@ -193,6 +177,8 @@ button {
   .nav.is-compact {
     top: 10px;
     width: calc(100% - 20px);
+    max-width: 748px;
+    border-radius: 26px;
   }
   .nav-inner,
   .nav.is-compact .nav-inner {
@@ -204,7 +190,9 @@ button {
   html { scroll-behavior: auto; }
   .nav,
   .nav-inner,
-  .brand img { transition: none; }
+  .brand img,
+  .icon-btn,
+  .cta-sm { transition: none; }
 }
 
 .ver {
@@ -250,6 +238,7 @@ button {
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
+  transition: border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease;
 }
 
 .icon-btn:hover { border-color: var(--accent); }
@@ -266,6 +255,7 @@ button {
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
+  transition: border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1), padding 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .main {

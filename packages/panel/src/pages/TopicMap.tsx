@@ -10,7 +10,7 @@ import type {
 
 /** 按需懒加载 Three.js 旋涡星云引擎（546KB），列表/检索/控制台首屏零加载开销。 */
 const BinaryOrbits = lazy(() => import("../components/cosmos/BinaryOrbits.js"));
-import { assetTypeLabel } from "../lib/format.js";
+import { assetTypeLabel, memoryLayerLabel } from "../lib/format.js";
 import { tr } from "../lib/i18n.js";
 import { deliveryStatus, MAX_STARS, primaryTopic, topicName, total, type Receipt, type Topic } from "../lib/space.js";
 import {
@@ -692,7 +692,7 @@ function GalaxyViewport({
           >
             <div className="sp-star-tip-head">
               <span className="sp-cosmos-hud-tier" data-tier={hoverMeta.tier}>{hoverMeta.label}</span>
-              <small>{hoverTopicLabel} · {assetTypeLabel(hover.type)}{hover.layer ? ` · ${hover.layer}` : ""} · v{hover.current_version}</small>
+              <small>{hoverTopicLabel} · {assetTypeLabel(hover.type)}{hover.layer ? ` · ${memoryLayerLabel(hover.layer)}` : ""} · v{hover.current_version}</small>
             </div>
             <strong>{hover.title}</strong>
             {hover.summary && <p>{hover.summary}</p>}
