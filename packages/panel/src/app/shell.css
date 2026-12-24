@@ -143,12 +143,13 @@
   position: relative;
 }
 
-.ck-nav-link .t-icon,
-.ck-nav-link > svg {
+.ck-nav .t-default-menu .t-menu__item .ck-nav-link > :is(.t-icon, svg),
+.ck-nav-link > :is(.t-icon, svg) {
   flex: none;
-  width: 17px;
-  height: 17px;
-  font-size: 17px;
+  width: 18px !important;
+  min-width: 18px !important;
+  height: 18px !important;
+  font-size: 18px !important;
   margin: 0 !important;
   display: block;
 }

@@ -263,7 +263,7 @@ export function AuditPage() {
               size="small"
               data={llmLogsState.data!.logs}
               columns={[
-                { colKey: "operation", title: tr("操作", "Operation"), width: 160, cell: ({ row }) => <code>{row.operation}</code> },
+                { colKey: "operation", title: tr("操作", "Operation"), width: 210, cell: ({ row }) => <code style={{ whiteSpace: "nowrap" }}>{row.operation}</code> },
                 { colKey: "model", title: tr("模型", "Model"), width: 170 },
                 {
                   colKey: "ok",

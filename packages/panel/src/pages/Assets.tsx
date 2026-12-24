@@ -255,11 +255,12 @@ export function AssetsPage() {
               rowKey="id"
               data={govLinks}
               size="small"
+              tableLayout="fixed"
               columns={[
                 {
                   colKey: "relation",
                   title: tr("关系", "Relation"),
-                  width: 112,
+                  width: 96,
                   cell: ({ row }) => (
                     <Tag size="small" variant="light" theme={row.relation === "contradicts" ? "danger" : "warning"}>
                       {row.relation === "contradicts" ? tr("内容冲突", "Contradicts") : tr("已被替代", "Superseded")}
@@ -270,11 +271,16 @@ export function AssetsPage() {
                   colKey: "from",
                   title: tr("新版 / 起点资产", "Newer / Source Asset"),
                   cell: ({ row }) => (
-                    <div>
-                      <button type="button" className="ck-open" style={{ padding: 0 }} onClick={() => open(row.from_asset_id)}>
+                    <div style={{ minWidth: 0, overflow: "hidden" }}>
+                      <button
+                        type="button"
+                        className="ck-open"
+                        style={{ padding: 0, whiteSpace: "normal", textAlign: "left", wordBreak: "break-word", lineHeight: 1.45, display: "inline" }}
+                        onClick={() => open(row.from_asset_id)}
+                      >
                         <strong>{row.from_title || row.from_asset_id}</strong>
                       </button>
-                      <div className="ck-muted ck-small">{row.note || shortId(row.from_asset_id)}</div>
+                      <div className="ck-muted ck-small" style={{ overflowWrap: "anywhere", marginTop: 2 }}>{row.note || shortId(row.from_asset_id)}</div>
                     </div>
                   ),
                 },
@@ -282,18 +288,23 @@ export function AssetsPage() {
                   colKey: "to",
                   title: tr("旧版 / 对端资产", "Older / Target Asset"),
                   cell: ({ row }) => (
-                    <div>
-                      <button type="button" className="ck-open" style={{ padding: 0 }} onClick={() => open(row.to_asset_id)}>
+                    <div style={{ minWidth: 0, overflow: "hidden" }}>
+                      <button
+                        type="button"
+                        className="ck-open"
+                        style={{ padding: 0, whiteSpace: "normal", textAlign: "left", wordBreak: "break-word", lineHeight: 1.45, display: "inline" }}
+                        onClick={() => open(row.to_asset_id)}
+                      >
                         {row.to_title || row.to_asset_id}
                       </button>
-                      <div className="ck-muted ck-small">{shortId(row.to_asset_id)}</div>
+                      <div className="ck-muted ck-small" style={{ overflowWrap: "anywhere", marginTop: 2 }}>{shortId(row.to_asset_id)}</div>
                     </div>
                   ),
                 },
                 {
                   colKey: "ops",
                   title: tr("治理操作", "Actions"),
-                  width: 260,
+                  width: 248,
                   cell: ({ row }) => (
                     <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
                       {row.relation === "supersedes" && (
