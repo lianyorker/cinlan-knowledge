@@ -418,3 +418,31 @@ test("evolution wave2: supersedes lowers salience, proof_count>=2 auto-adopts, a
     cleanup(dir);
   }
 });
+
+test("evolution: 实测 and 已验证 markers qualify for auto-adoption after adoptAfterHours while 待验证 stays draft", () => {
+  const { db, dir, alice, team } = fixture();
+  try {
+    const d1 = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "DoH 实测记录",
+      content: "2026-12-23 DoH 实测：dns 解析指向源站。",
+      status: "draft",
+    }).asset;
+    const d2 = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "待核查猜测",
+      content: "待验证，暂未测试。",
+      status: "draft",
+    }).asset;
+    ageDraft(db, d1.id, 26);
+    ageDraft(db, d2.id, 26);
+    const out = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14 });
+    assert.deepEqual(out.adopted, [d1.id]);
+    assert.equal(reloadAsset(db, d1.id).status, "active");
+    assert.equal(reloadAsset(db, d1.id).visibility, "private");
+    assert.equal(reloadAsset(db, d2.id).status, "draft");
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});

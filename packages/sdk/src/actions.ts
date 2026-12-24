@@ -686,7 +686,7 @@ export interface RpcActions {
       auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
     };
   };
-  /** 认知睡眠整理：SA 手动触发一轮向量回填 + 无标签自动归类 + 碎片主题摘要巩固 + 图谱语义关系发现。 */
+  /** 认知睡眠整理：SA 手动触发一轮向量回填 + 无标签自动归类 + 碎片主题摘要巩固 + 图谱语义关系发现（async:true 秒回任务句柄防网关超时）。 */
   "evolution/consolidate": {
     req: {
       embed?: boolean;
@@ -694,6 +694,7 @@ export interface RpcActions {
       auto_reflect?: boolean;
       limit?: number;
       dry_run?: boolean;
+      async?: boolean;
     };
     res: {
       embedded: number;
@@ -701,6 +702,30 @@ export interface RpcActions {
       reflected: { team_id: Id; topic: string; asset_id: Id | null; action: "created" | "updated" | "pending_review" | "dry_run"; review_id?: Id | null }[];
       links_created?: number;
       errors: string[];
+      accepted?: boolean;
+      running?: boolean;
+      job_id?: string;
+      started_at?: string;
+      phase?: string;
+    };
+  };
+  /** 查询后台异步睡眠整理任务的当前状态与最近一次结果（SA）。 */
+  "evolution/consolidate-status": {
+    req: Record<string, never>;
+    res: {
+      running: boolean;
+      job_id: string | null;
+      phase: string | null;
+      started_at: string | null;
+      finished_at: string | null;
+      result: {
+        embedded: number;
+        tagged: { asset_id: Id; tags: string[] }[];
+        reflected: { team_id: Id; topic: string; asset_id: Id | null; action: "created" | "updated" | "pending_review" | "dry_run"; review_id?: Id | null }[];
+        links_created?: number;
+        errors: string[];
+      } | null;
+      error: string | null;
     };
   };
   /** SA 控制面：查询当前认知/大模型/向量/自进化运行时配置、健康指标、显著性 Top 榜与最近自进化流水（绝不回显明文密钥）。 */

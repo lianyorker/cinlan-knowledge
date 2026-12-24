@@ -462,7 +462,7 @@ export function buildCognitiveStatus(
         WHERE a.status = 'draft'`,
     )
     .all() as unknown as { content: string }[];
-  const draftsWithEvidence = draftRows.filter((r) => /实证|evidence/i.test(r.content)).length;
+  const draftsWithEvidence = draftRows.filter((r) => /实证|实测|已验证|evidence|verified/i.test(r.content)).length;
 
   const mentalModels = (
     db
@@ -771,7 +771,7 @@ export async function testCognitiveConnection(
         temperature: 0,
       }),
       redirect: "manual",
-      signal: AbortSignal.timeout(body.timeout_ms ?? 15000),
+      signal: AbortSignal.timeout(body.timeout_ms ?? 30000),
     });
     const text = await res.text();
     if (!res.ok) {

@@ -1216,10 +1216,31 @@ register("evolution/tick", (ctx, body) => {
   });
 });
 
+interface ConsolidateJobState {
+  running: boolean;
+  job_id: string | null;
+  phase: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  result: Awaited<ReturnType<typeof runConsolidation>> | null;
+  error: string | null;
+}
+
+const consolidateJob: ConsolidateJobState = {
+  running: false,
+  job_id: null,
+  phase: null,
+  started_at: null,
+  finished_at: null,
+  result: null,
+  error: null,
+};
+
 // 认知睡眠整理（M2/M3）：SA 手动触发向量回填 + 自动归类 + Auto-Reflect 主题心智模型巩固。
+// 支持 async:true 立即返回任务句柄并在后台跑完，彻底避免反向代理/网关 100s HTTP 502 超时。
 register("evolution/consolidate", async (ctx, body) => {
   core.requireSystemAdmin(ctx.user);
-  rejectUnknownKeys(body, ["embed", "auto_tag", "auto_reflect", "limit", "dry_run"]);
+  rejectUnknownKeys(body, ["embed", "auto_tag", "auto_reflect", "limit", "dry_run", "async"]);
   if (!ctx.config) {
     throw core.invalid("hub config unavailable");
   }
@@ -1227,13 +1248,119 @@ register("evolution/consolidate", async (ctx, body) => {
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
     throw core.invalid("invalid argument", ["limit must be an integer in 1..200"]);
   }
-  return await runConsolidation(ctx.db, ctx.config, ctx.user, {
+  const dryRun = optBoolean(body, "dry_run");
+  const runAsync = optBoolean(body, "async") === true && dryRun !== true;
+  const opts = {
     embed: optBoolean(body, "embed"),
     autoTag: optBoolean(body, "auto_tag"),
     autoReflect: optBoolean(body, "auto_reflect"),
     ...(limit !== undefined ? { limit } : {}),
-    dryRun: optBoolean(body, "dry_run"),
-  });
+    dryRun,
+  };
+
+  if (runAsync) {
+    if (consolidateJob.running) {
+      return {
+        accepted: true,
+        running: true,
+        job_id: consolidateJob.job_id ?? undefined,
+        started_at: consolidateJob.started_at ?? undefined,
+        phase: consolidateJob.phase ?? "starting",
+        embedded: 0,
+        tagged: [],
+        reflected: [],
+        links_created: 0,
+        errors: [],
+      };
+    }
+    const jobId = `job_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
+    const startedAt = core.nowIso();
+    consolidateJob.running = true;
+    consolidateJob.job_id = jobId;
+    consolidateJob.phase = "starting";
+    consolidateJob.started_at = startedAt;
+    consolidateJob.finished_at = null;
+    consolidateJob.result = null;
+    consolidateJob.error = null;
+
+    const db = ctx.db;
+    const config = ctx.config;
+    const actor = ctx.user;
+    void (async () => {
+      try {
+        const res = await runConsolidation(db, config, actor, {
+          ...opts,
+          onPhase: (phase) => {
+            consolidateJob.phase = phase;
+          },
+        });
+        consolidateJob.result = res;
+        consolidateJob.phase = "done";
+        core.writeAudit(db, {
+          action: "evolution/consolidate",
+          actor_user_id: actor.id,
+          target_type: "system",
+          target_id: jobId,
+          detail: {
+            async: true,
+            embedded: res.embedded,
+            tagged: res.tagged.length,
+            reflected: res.reflected.length,
+            links_created: res.links_created,
+            errors: res.errors.length,
+          },
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        consolidateJob.error = message.slice(0, 400);
+        consolidateJob.phase = "error";
+        try {
+          core.writeAudit(db, {
+            action: "evolution/consolidate",
+            actor_user_id: actor.id,
+            target_type: "system",
+            target_id: jobId,
+            detail: { async: true, ok: false, error: consolidateJob.error },
+          });
+        } catch {
+          // db may be closing during shutdown
+        }
+      } finally {
+        consolidateJob.finished_at = core.nowIso();
+        consolidateJob.running = false;
+      }
+    })();
+
+    return {
+      accepted: true,
+      running: true,
+      job_id: jobId,
+      started_at: startedAt,
+      phase: "starting",
+      embedded: 0,
+      tagged: [],
+      reflected: [],
+      links_created: 0,
+      errors: [],
+    };
+  }
+
+  return await runConsolidation(ctx.db, ctx.config, ctx.user, opts);
+});
+
+// SA 控制面：查询后台异步睡眠整理任务进度与最近一次结果（不触发新任务）。
+register("evolution/consolidate-status", (ctx, body) => {
+  core.requireSystemAdmin(ctx.user);
+  rejectUnknownKeys(body, []);
+  return {
+    running: consolidateJob.running,
+    job_id: consolidateJob.job_id,
+    phase: consolidateJob.phase,
+    started_at: consolidateJob.started_at,
+    finished_at: consolidateJob.finished_at,
+    result: consolidateJob.result,
+    error: consolidateJob.error,
+  };
 });
 
 // SA 控制面：认知/大模型/向量/自进化状态总览（只读，不含明文密钥）

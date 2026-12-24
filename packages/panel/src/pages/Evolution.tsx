@@ -98,6 +98,7 @@ export function EvolutionPage() {
   const [embProbe, setEmbProbe] = useState<ProbeRes | null>(null);
   const [whProbe, setWhProbe] = useState<ProbeRes | null>(null);
   const [banner, setBanner] = useState<RunBanner | null>(null);
+  const [consolidateJob, setConsolidateJob] = useState<{ running: boolean; phase: string | null; started_at: string | null } | null>(null);
   const [lastBackup, setLastBackup] = useState<BackupInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [compactReport, setCompactReport] = useState<CompactReport | null>(null);
@@ -203,7 +204,7 @@ export function EvolutionPage() {
         url: llmUrl.trim() || undefined,
         model: llmModel.trim() || undefined,
         ...(llmKey.trim() ? { api_key: llmKey.trim() } : {}),
-        timeout_ms: Math.min(30000, Number(llmTimeout) || 15000),
+        timeout_ms: Math.min(60000, Math.max(5000, Number(llmTimeout) || 30000)),
       });
       setLlmProbe(res);
       if (res.ok) MessagePlugin.success(tr(`LLM 连通成功（${res.latency_ms} ms）`, `LLM connected (${res.latency_ms} ms)`));
@@ -366,6 +367,85 @@ export function EvolutionPage() {
       refresh();
     });
 
+  const phaseLabel = (phase: string | null | undefined): string => {
+    switch (phase) {
+      case "auto_tag":
+        return tr("正在自动归类未分类记忆", "Auto-tagging untagged memories");
+      case "auto_reflect":
+        return tr("正在蒸馏主题心智模型", "Distilling topic mental models");
+      case "embed":
+        return tr("正在回填语义向量", "Backfilling semantic embeddings");
+      case "auto_link":
+        return tr("正在识别图谱关系", "Discovering graph relations");
+      case "done":
+        return tr("已完成", "Completed");
+      case "error":
+        return tr("执行失败", "Failed");
+      default:
+        return tr("正在启动", "Starting");
+    }
+  };
+
+  const applyConsolidateResult = (res: ConsolidateRes) => {
+    setBanner({ kind: "consolidate", at: new Date().toISOString(), consolidate: res });
+    const summaryMsg = tr(
+      `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`,
+      `Sleep consolidation done: tagged ${res.tagged.length}, reflected ${res.reflected.length} topic(s), embedded ${res.embedded}${res.links_created ? `, discovered ${res.links_created} graph edge(s)` : ""}`,
+    );
+    if (res.errors.length > 0) {
+      MessagePlugin.warning(tr(`${summaryMsg}；另有 ${res.errors.length} 条报错请查看上方回执`, `${summaryMsg}; ${res.errors.length} error(s) — see banner above`));
+    } else {
+      MessagePlugin.success(summaryMsg);
+    }
+    refresh();
+  };
+
+  // 页面加载时探测是否已有后台睡眠整理在运行（刷新页面也可自动恢复进度）
+  useEffect(() => {
+    if (!allowed) return;
+    let alive = true;
+    void app
+      .call("evolution/consolidate-status", {})
+      .then((st) => {
+        if (!alive || !st.running) return;
+        setConsolidateJob({ running: true, phase: st.phase, started_at: st.started_at });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [allowed, app]);
+
+  // 后台睡眠整理轮询（每 3s 拉一次进度，彻底规避 Cloudflare 100s HTTP 502）
+  useEffect(() => {
+    if (!consolidateJob?.running) return;
+    let alive = true;
+    const timer = window.setInterval(() => {
+      void app
+        .call("evolution/consolidate-status", {})
+        .then((st) => {
+          if (!alive) return;
+          if (st.running) {
+            setConsolidateJob({ running: true, phase: st.phase, started_at: st.started_at });
+            return;
+          }
+          setConsolidateJob(null);
+          if (st.error) {
+            MessagePlugin.error(tr(`睡眠整理失败：${st.error}`, `Sleep consolidation failed: ${st.error}`));
+          } else if (st.result) {
+            applyConsolidateResult(st.result);
+          } else {
+            refresh();
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [consolidateJob?.running]);
+
   const runConsolidateNow = () =>
     runAction("consolidate", async () => {
       const res = await app.call("evolution/consolidate", {
@@ -373,18 +453,23 @@ export function EvolutionPage() {
         auto_reflect: true,
         embed: true,
         limit: 30,
+        async: true,
       });
-      setBanner({ kind: "consolidate", at: new Date().toISOString(), consolidate: res });
-      const summaryMsg = tr(
-        `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`,
-        `Sleep consolidation done: tagged ${res.tagged.length}, reflected ${res.reflected.length} topic(s), embedded ${res.embedded}${res.links_created ? `, discovered ${res.links_created} graph edge(s)` : ""}`,
-      );
-      if (res.errors.length > 0) {
-        MessagePlugin.warning(tr(`${summaryMsg}；另有 ${res.errors.length} 条报错请查看上方回执`, `${summaryMsg}; ${res.errors.length} error(s) — see banner above`));
-      } else {
-        MessagePlugin.success(summaryMsg);
+      if (res.running || res.accepted) {
+        setConsolidateJob({
+          running: true,
+          phase: res.phase ?? "starting",
+          started_at: res.started_at ?? new Date().toISOString(),
+        });
+        MessagePlugin.info(
+          tr(
+            "已在后台启动睡眠整理，页面将自动刷新进度（不会再触发 502 超时）",
+            "Sleep consolidation started in background; progress updates automatically",
+          ),
+        );
+        return;
       }
-      refresh();
+      applyConsolidateResult(res);
     });
 
   const runBackupNow = () =>
@@ -441,8 +526,8 @@ export function EvolutionPage() {
             <Button variant="outline" loading={busy === "tick"} disabled={busy !== null} onClick={() => void runTickNow()}>
               {tr("立即自进化", "Run Evolution")}
             </Button>
-            <Button theme="primary" loading={busy === "consolidate"} disabled={busy !== null} onClick={() => void runConsolidateNow()}>
-              {tr("立即睡眠整理", "Consolidate Now")}
+            <Button theme="primary" loading={busy === "consolidate" || Boolean(consolidateJob?.running)} disabled={busy !== null || Boolean(consolidateJob?.running)} onClick={() => void runConsolidateNow()}>
+              {consolidateJob?.running ? tr("后台整理中…", "Running…") : tr("立即睡眠整理", "Consolidate Now")}
             </Button>
             <Button variant="outline" icon={<RefreshIcon />} disabled={busy !== null} onClick={refresh}>
               {tr("刷新", "Refresh")}
@@ -563,6 +648,25 @@ export function EvolutionPage() {
           )}
 
           {/* 2. 演练 / 手动执行回执 */}
+          {consolidateJob?.running && (
+            <section className="evo-run-banner" role="status">
+              <header>
+                <h3>
+                  <Sparkles size={15} />
+                  {tr("睡眠整理后台运行中…", "Sleep Consolidation Running in Background…")}
+                </h3>
+                <Tag size="small" variant="light" theme="primary">
+                  {phaseLabel(consolidateJob.phase)}
+                </Tag>
+              </header>
+              <div className="evo-kpi-sub">
+                {tr(
+                  "已改为异步后台执行并每 3 秒自动同步状态，慢思考模型也不会再触发网关 502 超时；你可以先切换其它页面，完成后会自动写入审计并刷新指标。",
+                  "Running asynchronously with 3s status polling so slow reasoning models never trigger proxy 502 timeouts.",
+                )}
+              </div>
+            </section>
+          )}
           {banner && (
             <section className="evo-run-banner" role="status">
               <header>

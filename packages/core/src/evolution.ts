@@ -16,8 +16,8 @@ import { withTx } from "./tx.js";
  * 自进化闭环（Evolution v1 + v2）：
  *
  * v1（草稿自愈）：
- * - 草稿带实证标记（正文含「实证」/「evidence」）且年龄 ≥ adoptAfterHours → 自动采纳
- *   （draft → active，仍 private：只对 owner 可检索，共享仍走审批门）；
+ * - 草稿带实证/实测标记（正文含「实证」/「实测」/「已验证」/「evidence」/「verified」）且年龄 ≥ adoptAfterHours → 自动采纳
+ *   （draft → active，仍 private：只对 owner 可检索，且标记 auto_adopted 仅进 catalog，共享仍走审批门）；
  *   存在同名捕获冲突的草稿跳过，留给人工在收件箱裁决。
  * - 草稿无实证标记且年龄 ≥ archiveAfterDays → 自动归档（陈旧候选清出收件箱）。
  *
@@ -88,7 +88,7 @@ export interface AutoLoadoutOptions {
   now?: Date;
 }
 
-const EVIDENCE_RE = /实证|evidence/i;
+const EVIDENCE_RE = /实证|实测|已验证|evidence|verified/i;
 const DEFAULT_AUTO_BUDGET_CHARS = 4500;
 const DEFAULT_AUTO_INJECT_MAX = 6;
 const DEFAULT_AUTO_CATALOG_MAX = 25;

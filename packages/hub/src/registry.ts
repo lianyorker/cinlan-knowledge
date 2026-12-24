@@ -79,6 +79,7 @@ export const P1_ACTIONS = [
   "asset/feedback",
   "evolution/tick",
   "evolution/consolidate",
+  "evolution/consolidate-status",
   "cognitive/status",
   "cognitive/config-set",
   "cognitive/test-connection",

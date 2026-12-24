@@ -525,6 +525,33 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
     assert.equal(bigRes.headers.get("vary"), "accept-encoding");
     const bigJson = (await bigRes.json()) as { code: number; data: { config: unknown } };
     assert.equal(bigJson.code, 0);
+
+    // 异步睡眠整理：立即返回 job_id + accepted:true，轮询 evolution/consolidate-status 收口完成
+    const asyncRes = await callRpc("evolution/consolidate", saKey, {
+      auto_tag: true,
+      auto_reflect: false,
+      embed: false,
+      async: true,
+    });
+    assert.equal(asyncRes.status, 200);
+    assert.equal(asyncRes.env.data["accepted"], true);
+    assert.equal(asyncRes.env.data["running"], true);
+    const jobId = asyncRes.env.data["job_id"] as string;
+    assert.ok(typeof jobId === "string" && jobId.startsWith("job_"));
+
+    let finalStatus: Record<string, unknown> | null = null;
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      const st = await callRpc("evolution/consolidate-status", saKey, {});
+      assert.equal(st.status, 200);
+      if (st.env.data["running"] === false && st.env.data["job_id"] === jobId) {
+        finalStatus = st.env.data;
+        break;
+      }
+    }
+    assert.ok(finalStatus, "async consolidate job must settle to running:false");
+    assert.equal(finalStatus["phase"], "done");
+    assert.ok(finalStatus["result"], "final result must be populated");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     closeDatabase(db);

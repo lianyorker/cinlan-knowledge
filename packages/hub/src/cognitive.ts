@@ -880,6 +880,7 @@ export interface ConsolidateOptions {
   limit?: number;
   dryRun?: boolean;
   fetchImpl?: typeof fetch;
+  onPhase?: (phase: "auto_tag" | "auto_reflect" | "embed" | "auto_link" | "done") => void;
 }
 
 export interface ConsolidateResult {
@@ -908,6 +909,7 @@ export async function runConsolidation(
   const doReflect = options.autoReflect ?? (config.cognitive?.autoReflect === true);
 
   if (doTag) {
+    options.onPhase?.("auto_tag");
     const tagOut = await autoTagUntaggedAssets(db, actor, config.cognitive, {
       limit: options.limit ?? 20,
       dryRun: options.dryRun,
@@ -918,6 +920,7 @@ export async function runConsolidation(
   }
 
   if (doReflect) {
+    options.onPhase?.("auto_reflect");
     const reflectOut = await autoReflectTopics(db, config.cognitive, {
       limit: Math.min(options.limit ?? 5, 10),
       dryRun: options.dryRun,
@@ -928,6 +931,7 @@ export async function runConsolidation(
   }
 
   if (doEmbed && config.embedding?.provider && options.dryRun !== true) {
+    options.onPhase?.("embed");
     const embOut = await backfillEmbeddings(db, config.embedding, {
       limit: options.limit ?? 50,
       fetchImpl: options.fetchImpl,
@@ -938,6 +942,7 @@ export async function runConsolidation(
 
   // 知识图谱语义关系自动发现：优先用 LLM 识别 supersedes / contradicts / depends_on / relates_to，再用向量高相似度兜底
   if (options.dryRun !== true && core.vecAvailable(db) && core.vecTableExists(db)) {
+    options.onPhase?.("auto_link");
     if (config.cognitive?.llm?.url && config.cognitive.llm.model) {
       const llmLinkOut = await autoClassifyGraphRelations(db, actor.id, config.cognitive, {
         limit: Math.min(options.limit ?? 12, 18),
@@ -982,6 +987,7 @@ export async function runConsolidation(
     }
   }
 
+  options.onPhase?.("done");
   return { embedded, tagged, reflected, links_created: linksCreated, errors };
 }
 
