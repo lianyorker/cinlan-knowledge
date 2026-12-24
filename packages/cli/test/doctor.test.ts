@@ -49,7 +49,7 @@ const VERIFY: Verification = {
   user: { id: "usr_1", name: "Yorker", display_name: "Yorker", is_system_admin: false, status: "active", created_at: "2026-01-01T00:00:00.000Z" },
   is_system_admin: false,
   teams: [{ team_id: "tem_1", team: "core", role: "member" }],
-  server_version: "3.0.0",
+  server_version: "3.0.1",
 };
 
 /** auth/verify + agent/ensure + loadout/resolve 的正常应答。 */

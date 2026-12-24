@@ -41,16 +41,19 @@ test("区分无记录、免审共享、未提交、待审、退回和通过", ()
   assert.equal(shareLabel(asset, "approved", "me"), "已通过");
 });
 
-test("菜单：普通成员看不到用量与审计", () => {
+test("菜单：普通成员只看到工作区与协作与资产（共9项，无系统与观测）", () => {
   const plain: Verification = { ...member, teams: [{ team_id: "t1", team: "core", role: "member" }] };
-  const names = menuFor(plain).map((i) => i.path);
-  assert.deepEqual(names.slice(0, 5), ["/space", "/brain", "/inbox", "/search", "/agents"]);
+  const items = menuFor(plain);
+  const names = items.map((i) => i.path);
+  assert.deepEqual(names.slice(0, 5), ["/space", "/brain", "/search", "/inbox", "/agents"]);
   assert.deepEqual(names.slice(5), ["/assets", "/reviews", "/teams", "/access"]);
+  assert.deepEqual([...new Set(items.map((i) => i.group))], ["工作区", "协作与资产"]);
   assert.ok(!names.includes("/usage"));
   assert.ok(!names.includes("/audit"));
+  assert.ok(!names.includes("/evolution"));
 });
 
-test("菜单：任一团队管理员能看到用量与审计，SA 永远能看到（含自进化与模型）", () => {
+test("菜单：任一团队管理员能看到用量统计与审计与日志，SA 永远能看到（含模型与自进化）", () => {
   assert.ok(menuFor(member).map((i) => i.path).includes("/usage"));
   assert.ok(!menuFor(member).map((i) => i.path).includes("/evolution"));
   for (const path of ["/usage", "/audit"] as const) {
@@ -59,6 +62,7 @@ test("菜单：任一团队管理员能看到用量与审计，SA 永远能看�
     assert.ok(menuFor(admin, null).some((item) => item.path === path));
   }
   assert.ok(menuFor(admin, null).some((item) => item.path === "/evolution"));
+  assert.deepEqual([...new Set(menuFor(admin, null).map((i) => i.group))], ["工作区", "协作与资产", "系统与观测"]);
   assert.ok(canSeeUsage(member, "ops"));
   assert.ok(!canSeeUsage(member, "core"));
   assert.ok(!canSeeAudit(member, "core"));

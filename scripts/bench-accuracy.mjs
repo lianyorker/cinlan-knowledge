@@ -76,29 +76,29 @@ function escapeXml(s) {
 }
 
 function renderAccuracySvg(summary) {
-  const width = 860;
-  const rowH = 54;
-  const headerH = 98;
-  const footerH = 44;
+  const width = 960;
+  const rowH = 58;
+  const headerH = 108;
+  const footerH = 48;
   const height = headerH + summary.categories.length * rowH + footerH;
-  const barX = 285;
+  const barX = 378;
   const barMaxW = 470;
 
   const rows = summary.categories
     .map((cat, idx) => {
       const y = headerH + idx * rowH;
-      const cinlanW = Math.max(4, Math.round((cat.cinlan_pct / 100) * barMaxW));
-      const ftsW = Math.max(4, Math.round((cat.fts_pct / 100) * barMaxW));
+      const cinlanW = Math.max(6, Math.round((cat.cinlan_pct / 100) * barMaxW));
+      const ftsW = Math.max(6, Math.round((cat.fts_pct / 100) * barMaxW));
       return `
   <g transform="translate(0, ${y})">
-    <text x="28" y="20" fill="#e2e8f0" font-size="13.5" font-weight="600">${escapeXml(cat.label)}</text>
-    <text x="28" y="38" fill="#94a3b8" font-size="11">${cat.cinlan_pass}/${cat.total} vs FTS ${cat.fts_pass}/${cat.total}</text>
-    <rect x="${barX}" y="8" width="${barMaxW}" height="14" rx="7" fill="#1e293b" />
-    <rect x="${barX}" y="8" width="${cinlanW}" height="14" rx="7" fill="url(#ckCyan)" />
-    <text x="${barX + barMaxW + 12}" y="20" fill="#38bdf8" font-size="13" font-weight="700">${cat.cinlan_pct.toFixed(1)}%</text>
-    <rect x="${barX}" y="27" width="${barMaxW}" height="10" rx="5" fill="#1e293b" />
-    <rect x="${barX}" y="27" width="${ftsW}" height="10" rx="5" fill="#475569" />
-    <text x="${barX + barMaxW + 12}" y="36" fill="#94a3b8" font-size="11.5">${cat.fts_pct.toFixed(1)}%</text>
+    <text x="28" y="21" fill="#e2e8f0" font-size="13.5" font-weight="600">${escapeXml(cat.label)}</text>
+    <text x="28" y="40" fill="#94a3b8" font-size="11.5">${cat.cinlan_pass}/${cat.total} vs FTS ${cat.fts_pass}/${cat.total}</text>
+    <rect x="${barX}" y="9" width="${barMaxW}" height="14" rx="7" fill="#1e293b" />
+    <rect x="${barX}" y="9" width="${cinlanW}" height="14" rx="7" fill="url(#ckCyan)" />
+    <text x="${barX + barMaxW + 14}" y="21" fill="#38bdf8" font-size="13.5" font-weight="700">${cat.cinlan_pct.toFixed(1)}%</text>
+    <rect x="${barX}" y="29" width="${barMaxW}" height="10" rx="5" fill="#1e293b" />
+    <rect x="${barX}" y="29" width="${ftsW}" height="10" rx="5" fill="#475569" />
+    <text x="${barX + barMaxW + 14}" y="38" fill="#94a3b8" font-size="11.5">${cat.fts_pct.toFixed(1)}%</text>
   </g>`;
     })
     .join("");
@@ -115,18 +115,18 @@ function renderAccuracySvg(summary) {
     </linearGradient>
   </defs>
   <rect width="${width}" height="${height}" rx="16" fill="url(#ckBg)" stroke="#1e293b" stroke-width="1.5" />
-  <text x="28" y="38" fill="#f8fafc" font-size="19" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Cinlan Memory v3.0 — Long-Horizon Accuracy Benchmark (60 Cases)</text>
-  <text x="28" y="62" fill="#94a3b8" font-size="12.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4-Way Cognitive Engine (BM25 + Vector + Entity Graph + Temporal + Supersedes + RBAC) vs Pure FTS5 Baseline</text>
-  <rect x="612" y="20" width="220" height="52" rx="10" fill="#0f2942" stroke="#0284c7" stroke-opacity="0.55" />
-  <text x="722" y="42" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="600" font-family="system-ui, sans-serif">OVERALL SCORE</text>
-  <text x="722" y="63" text-anchor="middle" fill="#ffffff" font-size="20" font-weight="800" font-family="system-ui, sans-serif">${summary.overall.cinlan_pct.toFixed(1)}% <tspan fill="#94a3b8" font-size="12" font-weight="500">(FTS ${summary.overall.fts_pct.toFixed(1)}%)</tspan></text>
-  <line x1="28" y1="84" x2="${width - 28}" y2="84" stroke="#1e293b" stroke-width="1" />
+  <text x="28" y="40" fill="#f8fafc" font-size="20" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Cinlan Memory v3.0 — Accuracy Benchmark (60 Cases)</text>
+  <text x="28" y="66" fill="#94a3b8" font-size="12.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4-Way Cognitive Engine (BM25 + Vector + Entity Graph + Temporal + RBAC) vs Pure FTS5</text>
+  <rect x="708" y="20" width="224" height="56" rx="11" fill="#0f2942" stroke="#0284c7" stroke-opacity="0.55" />
+  <text x="820" y="42" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="700" font-family="system-ui, sans-serif">OVERALL SCORE</text>
+  <text x="820" y="65" text-anchor="middle" fill="#ffffff" font-size="20" font-weight="800" font-family="system-ui, sans-serif">${summary.overall.cinlan_pct.toFixed(1)}% <tspan fill="#94a3b8" font-size="12" font-weight="500">(FTS ${summary.overall.fts_pct.toFixed(1)}%)</tspan></text>
+  <line x1="28" y1="92" x2="${width - 28}" y2="92" stroke="#1e293b" stroke-width="1" />
   <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">${rows}</g>
-  <g transform="translate(28, ${height - 20})" font-family="system-ui, sans-serif" font-size="11.5" fill="#94a3b8">
-    <rect x="0" y="-9" width="12" height="10" rx="3" fill="#38bdf8" />
+  <g transform="translate(28, ${height - 20})" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">
+    <rect x="0" y="-10" width="12" height="10" rx="3" fill="#38bdf8" />
     <text x="18" y="0">Cinlan v3.0 4-Way Engine (${summary.overall.cinlan_pass}/${summary.overall.total})</text>
-    <rect x="245" y="-9" width="12" height="10" rx="3" fill="#475569" />
-    <text x="263" y="0">Pure FTS5 Baseline (${summary.overall.fts_pass}/${summary.overall.total})</text>
+    <rect x="260" y="-10" width="12" height="10" rx="3" fill="#475569" />
+    <text x="278" y="0">Pure FTS5 Baseline (${summary.overall.fts_pass}/${summary.overall.total})</text>
     <text x="${width - 56}" y="0" text-anchor="end">Reproducible: pnpm bench:accuracy</text>
   </g>
 </svg>

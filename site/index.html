@@ -1,324 +1,299 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>星澜 — 团队 Agent 的记忆中枢</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<style>
-  /* ── tokens ─────────────────────────────────── */
-  :root {
-    --bg: #0B0F1E;
-    --surface: #131830;
-    --surface-2: #1B2140;
-    --border: #29304F;
-    --text: #EDEFF7;
-    --text-2: #A9AFC4;
-    --text-3: #848AA0;
-    --accent: #8DA4FF;
-    --accent-hover: #A9BBFF;
-    --accent-soft: #1F2A55;
-    --accent-ink: #0B0F1E;
-    --radius: 8px;
-    --radius-lg: 12px;
-    --radius-pill: 999px;
-    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
-    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-    --serif: "Noto Serif SC", "Songti SC", "SimSun", serif;
-    --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", Consolas, monospace;
-  }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--sans);
-    font-size: 16px;
-    line-height: 1.7;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: inherit; text-decoration: none; }
-  :focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: var(--radius);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    * { animation: none !important; transition: none !important; }
-  }
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>星澜记忆中枢 · Cinlan Memory Hub — Autonomous Cognitive Cloud Brain OS</title>
+    <meta
+      name="description"
+      content="Open-source autonomous cognitive cloud brain & long-term memory OS for agents and engineering swarms. 93.3% 60-case accuracy, 0.67ms compile p50, 18 isomorphic MCP tools, 5-platform native & PostgreSQL+Redis HA clustering."
+    />
+    <meta property="og:title" content="Cinlan Memory Hub v3.0 — Autonomous Cognitive Cloud Brain OS" />
+    <meta
+      property="og:description"
+      content="Agent Memory That Thinks & Evolves. Domain-agnostic autonomous dreaming, 4-way retrieval, Living Pages, and multi-node HA clustering under the MIT License."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/png" href="./cinlan-mark.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="site">
+      <header class="nav">
+        <div class="nav-inner">
+          <a href="#top" class="brand">
+            <img src="./cinlan-mark.png" width="30" height="30" alt="Cinlan Memory" />
+            <strong data-zh="星澜记忆" data-en="Cinlan Memory">星澜记忆</strong>
+            <span class="ver">v3.0.1</span>
+          </a>
 
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+          <nav class="nav-links" aria-label="Primary navigation">
+            <a href="#benchmarks" data-zh="实测基准" data-en="Benchmarks">实测基准</a>
+            <a href="#autonomous" data-zh="自主思考" data-en="Autonomous Brain">自主思考</a>
+            <a href="#cluster" data-zh="5平台与集群" data-en="Cluster &amp; OS">5平台与集群</a>
+            <a href="#quickstart" data-zh="快速开始" data-en="Quickstart">快速开始</a>
+          </nav>
 
-  /* ── nav ────────────────────────────────────── */
-  .nav {
-    display: flex; align-items: center; justify-content: space-between;
-    height: 64px; border-bottom: 1px solid var(--border);
-    background: rgba(11,15,30,.85);
-  }
-  .brand { display: inline-flex; align-items: baseline; }
-  .brand .b-zh { font-family: var(--serif); font-size: 18px; font-weight: 700; }
-  .brand span { font-family: var(--mono); font-size: 12px; color: var(--accent); letter-spacing: .14em; margin-left: 8px; text-transform: uppercase; }
-  .nav-links { display: flex; gap: 24px; font-size: 14px; color: var(--text-2); }
-  .nav-links a:hover { color: var(--text); }
-  .nav-actions { display: flex; gap: 12px; align-items: center; }
-
-  /* ── buttons ────────────────────────────────── */
-  .btn {
-    display: inline-flex; align-items: center; gap: 8px;
-    height: 44px; padding: 0 20px;
-    border: 1px solid transparent; border-radius: var(--radius);
-    font-family: var(--sans); font-size: 14px; font-weight: 500;
-    cursor: pointer;
-    transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
-  }
-  .btn-primary { background: var(--accent); color: var(--accent-ink); }
-  .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
-  .btn-primary:active { transform: translateY(0); }
-  .btn-ghost { background: transparent; color: var(--text); border-color: var(--border); }
-  .btn-ghost:hover { border-color: var(--text-3); background: var(--surface); }
-  .btn-sm { height: 36px; padding: 0 16px; }
-
-  /* ── hero ───────────────────────────────────── */
-  .hero { padding: 96px 0 80px; position: relative; overflow: hidden; }
-  .hero::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background:
-      radial-gradient(560px 280px at 78% 14%, rgba(141,164,255,.13), transparent 70%),
-      radial-gradient(2px 2px at 8% 20%, rgba(237,239,247,.8) 50%, transparent 51%),
-      radial-gradient(1px 1px at 18% 74%, rgba(237,239,247,.5) 50%, transparent 51%),
-      radial-gradient(2px 2px at 42% 12%, rgba(237,239,247,.6) 50%, transparent 51%),
-      radial-gradient(1px 1px at 58% 82%, rgba(237,239,247,.45) 50%, transparent 51%),
-      radial-gradient(2px 2px at 88% 62%, rgba(237,239,247,.55) 50%, transparent 51%);
-  }
-  .hero .wrap { position: relative; }
-  .constel { position: absolute; right: 24px; bottom: 16px; pointer-events: none; }
-  .hero-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 64px; align-items: center; }
-  .eyebrow {
-    display: inline-block; font-size: 12px; font-weight: 500;
-    color: var(--accent); background: var(--accent-soft);
-    padding: 4px 12px; border-radius: var(--radius-pill); margin-bottom: 20px;
-  }
-  h1 {
-    font-family: var(--serif); font-size: clamp(34px, 4.5vw, 56px);
-    line-height: 1.18; letter-spacing: -0.01em;
-    font-weight: 700; margin-bottom: 16px;
-  }
-  h1 em {
-    font-style: normal;
-    background: linear-gradient(120deg, var(--accent), #7EE0D8);
-    -webkit-background-clip: text; background-clip: text;
-    color: transparent;
-  }
-  .lead {
-    font-size: 16px; color: var(--text-2);
-    max-width: 34em; margin-bottom: 32px;
-  }
-  .hero-cta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .hero-note { font-size: 12px; color: var(--text-3); margin-top: 16px; }
-
-  /* 右侧：loadout/resolve 读档卡 */
-  .mock {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--radius-lg); box-shadow: var(--shadow);
-    padding: 20px;
-  }
-  .mock-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-  .mock-title { font-size: 14px; font-weight: 600; font-family: var(--mono); }
-  .mock-tag { font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: var(--radius-pill); }
-  .assets { display: grid; gap: 8px; }
-  .asset {
-    display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center;
-    padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius);
-    font-size: 14px;
-  }
-  .asset .name { font-weight: 500; }
-  .asset .type { font-size: 12px; color: var(--text-2); font-family: var(--mono); }
-  .asset .vis {
-    font-size: 12px; padding: 2px 8px; border-radius: var(--radius-pill);
-    background: var(--surface-2); color: var(--text-2);
-  }
-  .asset .vis.team { background: var(--accent-soft); color: var(--accent); }
-  .mock-foot { margin-top: 16px; font-size: 12px; color: var(--text-3); font-family: var(--mono); }
-
-  /* ── stats ──────────────────────────────────── */
-  .stats { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 40px 0; }
-  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
-  .stat .v { font-family: var(--mono); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-  .stat .k { font-size: 14px; color: var(--text-2); margin-top: 4px; }
-
-  /* ── features ───────────────────────────────── */
-  .features { padding: 80px 0; }
-  h2 { font-family: var(--serif); font-size: 28px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 12px; }
-  .kicker { font-family: var(--mono); font-size: 12px; color: var(--text-3); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; }
-  .cta-box .kicker { color: var(--accent); }
-  .section-sub { font-size: 16px; color: var(--text-2); max-width: 40em; margin-bottom: 48px; }
-  .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
-  .feat {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--radius-lg); padding: 24px;
-    transition: transform .15s ease, box-shadow .15s ease;
-  }
-  .feat:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
-  .feat-icon {
-    width: 40px; height: 40px; border-radius: var(--radius);
-    background: var(--accent-soft); color: var(--accent);
-    display: inline-flex; align-items: center; justify-content: center;
-    margin-bottom: 16px;
-  }
-  .feat h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
-  .feat p { font-size: 14px; color: var(--text-2); }
-
-  /* ── cta ────────────────────────────────────── */
-  .cta { padding: 0 0 96px; }
-  .cta-box {
-    background: var(--accent-soft); border-radius: var(--radius-lg);
-    padding: 56px 48px; text-align: center;
-  }
-  .cta-box h2 { margin-bottom: 16px; }
-  .cta-box p { color: var(--text-2); font-size: 16px; margin-bottom: 32px; }
-  .cta-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .cta-box p:last-child { margin-bottom: 0; }
-  .cta-box code { overflow-wrap: anywhere; }
-
-  /* ── footer ─────────────────────────────────── */
-  footer { border-top: 1px solid var(--border); padding: 32px 0; }
-  .fine { font-size: 12px; color: var(--text-3); }
-  .fine a { text-decoration: underline; text-underline-offset: 2px; }
-  .fine a:hover { color: var(--text-2); }
-
-  /* ── responsive ─────────────────────────────── */
-  @media (max-width: 900px) {
-    .hero-grid { grid-template-columns: 1fr; gap: 40px; }
-    .stats-grid { grid-template-columns: repeat(2, 1fr); }
-    .feat-grid { grid-template-columns: 1fr; }
-    .nav-links { display: none; }
-    .hero { padding: 64px 0; }
-    h1 { font-size: 28px; }
-  }
-  @media (max-width: 440px) {
-    .brand span { display: none; }
-    .nav-actions { gap: 8px; }
-    .btn-sm { padding: 0 12px; }
-    .cta-box { padding: 32px 20px; }
-  }
-</style>
-</head>
-<body>
-
-<header class="nav" id="top">
-  <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;width:100%">
-    <a class="brand" href="#top"><b class="b-zh">星澜</b><span>Knowledge</span></a>
-    <nav class="nav-links" aria-label="主导航">
-      <a href="#stats">形态</a>
-      <a href="#features">能力</a>
-      <a href="#cta">起步</a>
-    </nav>
-    <div class="nav-actions">
-      <a class="btn btn-ghost btn-sm" href="#hosts">宿主支持</a>
-      <a class="btn btn-primary btn-sm" href="#cta">开始使用</a>
-    </div>
-  </div>
-</header>
-
-<main>
-  <section class="hero">
-    <svg class="constel" width="300" height="180" viewBox="0 0 300 180" aria-hidden="true">
-      <polyline points="16,150 76,104 146,124 206,52 284,72" fill="none" stroke="#8DA4FF" stroke-opacity=".22"/>
-      <circle cx="16" cy="150" r="2" fill="#EDEFF7" fill-opacity=".7"/>
-      <circle cx="76" cy="104" r="2.5" fill="#EDEFF7" fill-opacity=".8"/>
-      <circle cx="146" cy="124" r="2" fill="#EDEFF7" fill-opacity=".6"/>
-      <circle cx="206" cy="52" r="2.5" fill="#EDEFF7" fill-opacity=".75"/>
-      <circle cx="284" cy="72" r="2" fill="#EDEFF7" fill-opacity=".55"/>
-    </svg>
-    <div class="wrap hero-grid">
-      <div>
-        <span class="eyebrow">团队 Agent 的记忆中枢</span>
-        <h1>新 Agent 上岗，<br>先读一份<em>团队存档</em>。</h1>
-        <p class="lead">先把约定存为私有知识，需要协作时再申请共享。选择目标 Agent，预览它能直接读到哪些内容、哪些需要按需打开。</p>
-        <div class="hero-cta">
-          <a class="btn btn-primary" href="#cta">从控制台开始</a>
-          <a class="btn btn-ghost" href="#hosts">查看宿主支持</a>
-        </div>
-        <p class="hero-note">一个进程 · 一个端口 · 一个 SQLite 文件</p>
-      </div>
-      <div class="mock" aria-hidden="true">
-        <div class="mock-head">
-          <span class="mock-title">loadout/resolve</span>
-          <span class="mock-tag">预览示意</span>
-        </div>
-        <div class="assets">
-          <div class="asset"><span class="name">交付前自查清单</span><span class="type">memory</span><span class="vis team">team</span></div>
-          <div class="asset"><span class="name">设计评审规范</span><span class="type">skill</span><span class="vis team">team</span></div>
-          <div class="asset"><span class="name">部署线路台账</span><span class="type">memory</span><span class="vis">restricted</span></div>
-          <div class="asset"><span class="name">指纹审计笔记</span><span class="type">wiki</span><span class="vis">agent</span></div>
-        </div>
-        <p class="mock-foot">服务端预览 · 不代表宿主已加载</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="stats" id="stats">
-    <div class="wrap stats-grid">
-      <div class="stat"><div class="v">1</div><div class="k">个进程 · hub 全部职责</div></div>
-      <div class="stat"><div class="v">8424</div><div class="k">一个端口 · API / MCP / panel / dl</div></div>
-      <div class="stat"><div class="v">4</div><div class="k">档可见性 · 默认私有，按策略审批</div></div>
-      <div class="stat"><div class="v">10</div><div class="k">个 MCP 工具 · 覆盖检索、沉淀与效用反馈</div></div>
-    </div>
-  </section>
-
-  <section class="features" id="features">
-    <div class="wrap">
-      <p class="kicker">01 / 能力</p>
-      <h2>三件事，不多做</h2>
-      <p class="section-sub">统一资产模型，去掉宿主绑定，补上共享治理与自进化能力。剩下的克制就是产品本身。</p>
-      <div class="feat-grid">
-        <article class="feat">
-          <div class="feat-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+          <div class="nav-right">
+            <a
+              class="icon-btn"
+              href="https://github.com/lianyorker/cinlan-knowledge"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub"
+              title="GitHub"
+            >
+              <svg viewBox="0 0 16 16" width="17" height="17" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+              </svg>
+            </a>
+            <button id="lang-toggle" type="button" class="icon-btn" aria-label="Toggle language">EN</button>
+            <button id="theme-toggle" type="button" class="icon-btn" aria-label="Toggle theme">☀</button>
+            <a
+              class="cta-sm"
+              href="https://github.com/lianyorker/cinlan-knowledge/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-zh="下载 Release →"
+              data-en="Get Release →"
+            >下载 Release →</a>
           </div>
-          <h3>资产化，不是文件堆</h3>
-          <p>记忆、技能、Wiki 和代码图都有所有者、版本与可见范围。由用户主动发起共享，按团队策略立即生效或等待审核。</p>
-        </article>
-        <article class="feat">
-          <div class="feat-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg>
+        </div>
+      </header>
+
+      <main id="top" class="main">
+        <!-- Hero -->
+        <section class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow">
+              <span>✦</span>
+              <span data-zh="v3.0.1 · 自主思考的云端认知大脑操作系统" data-en="v3.0.1 · Autonomous Cognitive Cloud Brain OS">v3.0.1 · 自主思考的云端认知大脑操作系统</span>
+            </div>
+            <h1>
+              <span data-zh="不止记住过去，" data-en="Agent Memory That ">不止记住过去，</span>
+              <span class="grad" data-zh="更能自主推演未来。" data-en="Thinks &amp; Evolves.">更能自主推演未来。</span>
+            </h1>
+            <p
+              class="lead"
+              data-zh="面向超级 Agent、多 Agent 蜂群与工程团队的云端长期记忆基础设施。融合四路并行检索、常驻活页面、领域无关的自主思考引擎（Trajectory → Decision Model → Dreaming）与 PostgreSQL + Redis 高可用集群，让每次会话越用越聪明。"
+              data-en="Open-source long-term memory infrastructure for autonomous agents and engineering swarms. Combines 4-way parallel retrieval, Living Pages, domain-agnostic autonomous dreaming, and PostgreSQL + Redis horizontal clustering."
+            >
+              面向超级 Agent、多 Agent 蜂群与工程团队的云端长期记忆基础设施。融合四路并行检索、常驻活页面、领域无关的自主思考引擎（Trajectory → Decision Model → Dreaming）与 PostgreSQL + Redis 高可用集群，让每次会话越用越聪明。
+            </p>
+            <div class="hero-actions">
+              <a class="btn-primary" href="#quickstart" data-zh="3 分钟快速部署 →" data-en="3-Min Quickstart →">3 分钟快速部署 →</a>
+              <a class="btn-ghost" href="https://github.com/lianyorker/cinlan-knowledge" target="_blank" rel="noopener noreferrer">
+                <span>GitHub (MIT)</span>
+              </a>
+              <a class="btn-ghost" href="#benchmarks" data-zh="查看实测基准" data-en="View Benchmarks">查看实测基准</a>
+            </div>
+            <div class="stat-strip">
+              <div><strong>93.3%</strong><span data-zh="60 题长程准确率" data-en="60-Case Accuracy">60 题长程准确率</span></div>
+              <div><strong>0.67 ms</strong><span data-zh="主动编译 p50" data-en="Compile p50">主动编译 p50</span></div>
+              <div><strong>18</strong><span data-zh="双面同源 MCP" data-en="Isomorphic MCP">双面同源 MCP</span></div>
+              <div><strong>5 OS</strong><span data-zh="原生跨平台 + 集群" data-en="Native + Cluster">原生跨平台 + 集群</span></div>
+            </div>
           </div>
-          <h3>绑定后看预览</h3>
-          <p>审批通过不会自动绑定。保存配装后，服务端按权限、优先级与预算解析，区分直接提供、仅列目录与跳过的条目。</p>
-        </article>
-        <article class="feat">
-          <div class="feat-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>
+
+          <div class="canvas-card">
+            <div class="canvas-head">
+              <div class="canvas-meta">
+                <span class="live-dot"></span>
+                <span data-zh="交互式 4 维认知记忆网络（可拖动旋转）" data-en="Interactive 4D Cognitive Memory Graph (Drag to orbit)">交互式 4 维认知记忆网络（可拖动旋转）</span>
+              </div>
+              <div class="canvas-actions">
+                <button id="graph-pause" type="button" class="pill-btn" data-zh="暂停" data-en="Pause">暂停</button>
+                <button id="graph-reset" type="button" class="pill-btn" aria-label="Reset view">↺</button>
+              </div>
+            </div>
+            <div class="canvas-stage">
+              <canvas id="brain-canvas"></canvas>
+              <div id="graph-tooltip" class="tooltip" hidden><i></i><span></span></div>
+            </div>
+            <div class="canvas-legend" id="graph-legend">
+              <button type="button" class="legend-chip" data-kind="semantic" data-on="true"><i style="background:#38bdf8"></i><span data-zh="语义 Semantic" data-en="Semantic">语义 Semantic</span></button>
+              <button type="button" class="legend-chip" data-kind="temporal" data-on="true"><i style="background:#34d399"></i><span data-zh="时间 Temporal" data-en="Temporal">时间 Temporal</span></button>
+              <button type="button" class="legend-chip" data-kind="entity" data-on="true"><i style="background:#f59e0b"></i><span data-zh="实体 Entity" data-en="Entity">实体 Entity</span></button>
+              <button type="button" class="legend-chip" data-kind="causal" data-on="true"><i style="background:#a78bfa"></i><span data-zh="因果与假设 Causal" data-en="Causal &amp; Hypotheses">因果与假设 Causal</span></button>
+            </div>
           </div>
-          <h3>在宿主里验证</h3>
-          <p>不同宿主通过指令、会话钩子或工具读取。开启新会话，用 knowledge_status 核对 Agent，再询问约定。</p>
-        </article>
-      </div>
+        </section>
+
+        <!-- Benchmarks -->
+        <section id="benchmarks" class="section">
+          <div class="sec-head">
+            <span class="kicker" data-zh="公开可复现基准 · 真实实测数据" data-en="REPRODUCIBLE BENCHMARKS · REAL MEASURED NUMBERS">公开可复现基准 · 真实实测数据</span>
+            <h2 data-zh="准确性、低延迟与极致内存控制" data-en="Proven Retrieval Accuracy, Sub-50ms Latency &amp; Lean Footprint">准确性、低延迟与极致内存控制</h2>
+            <p
+              data-zh="所有数据均由仓库内置脚本 pnpm bench:accuracy 与 pnpm bench:perf 在本地离线隔离库实测得出，零云端刷分、零手工修饰。"
+              data-en="Every figure below is measured directly by pnpm bench:accuracy and pnpm bench:perf on isolated local databases — zero external API cherry-picking."
+            >
+              所有数据均由仓库内置脚本 pnpm bench:accuracy 与 pnpm bench:perf 在本地离线隔离库实测得出，零云端刷分、零手工修饰。
+            </p>
+          </div>
+
+          <div class="bench-grid">
+            <div class="card">
+              <div class="card-top">
+                <div>
+                  <h3 data-zh="60 题长程多会话准确性评测" data-en="60-Case Long-Horizon Accuracy">60 题长程多会话准确性评测</h3>
+                  <span class="sub" data-zh="Cinlan 四路认知引擎 vs 纯 FTS5 词面基线" data-en="Cinlan 4-Way Engine vs Pure FTS5 Baseline">Cinlan 四路认知引擎 vs 纯 FTS5 词面基线</span>
+                </div>
+                <div class="score-pill">
+                  <strong>93.3%</strong>
+                  <span>vs 36.7% FTS</span>
+                </div>
+              </div>
+              <div class="bars" id="accuracy-bars"></div>
+              <div class="bar-foot">
+                <span><i class="dot-ck"></i>Cinlan 4-Way (56/60)</span>
+                <span><i class="dot-fts"></i>Pure FTS5 (22/60)</span>
+                <code>pnpm bench:accuracy</code>
+              </div>
+            </div>
+
+            <div class="perf-col">
+              <div class="perf-card">
+                <div class="perf-icon">⚡</div>
+                <div>
+                  <span class="sub" data-zh="四路混合检索延迟（BM25 + 向量 + 图谱 + 时间）" data-en="4-Way Hybrid Search Latency">四路混合检索延迟（BM25 + 向量 + 图谱 + 时间）</span>
+                  <div class="perf-val">10.99 ms <small>p50 @ 1k</small></div>
+                  <p data-zh="5,000 条带向量资产：p50 44.36 ms · p95 51.72 ms · p99 57.45 ms" data-en="At 5,000 vectorized assets: p50 44.36 ms · p95 51.72 ms · p99 57.45 ms">5,000 条带向量资产：p50 44.36 ms · p95 51.72 ms · p99 57.45 ms</p>
+                </div>
+              </div>
+              <div class="perf-card">
+                <div class="perf-icon">⚙</div>
+                <div>
+                  <span class="sub" data-zh="主动上下文编译（Directives + 活页 + 策略 + 假设）" data-en="Proactive Context Compilation">主动上下文编译（Directives + 活页 + 策略 + 假设）</span>
+                  <div class="perf-val">0.67 ms <small>p50 @ 1k</small></div>
+                  <p data-zh="5,000 资产规模下仅 1.60 ms p50（p95 2.52 ms），含 XML 防闭合净化" data-en="Only 1.60 ms p50 (p95 2.52 ms) at 5k scale with XML frame escaping">5,000 资产规模下仅 1.60 ms p50（p95 2.52 ms），含 XML 防闭合净化</p>
+                </div>
+              </div>
+              <div class="perf-card">
+                <div class="perf-icon">⛁</div>
+                <div>
+                  <span class="sub" data-zh="进程内存占用与磁盘体积" data-en="Runtime Memory &amp; Disk Footprint">进程内存占用与磁盘体积</span>
+                  <div class="perf-val">130.4 MB <small>RSS @ 1k</small></div>
+                  <p data-zh="1k DB 仅 4.64 MB；5k RSS 168.4 MB、DB 21.43 MB（写入 233~392 ops/s）" data-en="1k DB 4.64 MB · 5k RSS 168.4 MB, DB 21.43 MB (233–392 writes/s)">1k DB 仅 4.64 MB；5k RSS 168.4 MB、DB 21.43 MB（写入 233~392 ops/s）</p>
+                </div>
+              </div>
+              <div class="perf-card">
+                <div class="perf-icon">🛡</div>
+                <div>
+                  <span class="sub" data-zh="企业级安全防线（100% 隔离与投毒防御）" data-en="Zero-Leak RBAC &amp; Prompt-Injection Guard">企业级安全防线（100% 隔离与投毒防御）</span>
+                  <div class="perf-val">100% <small data-zh="零越权 / 零闭合" data-en="Isolation">零越权 / 零闭合</small></div>
+                  <p data-zh="每跳检索内嵌 ACCESSIBLE_SQL，PII 自动脱敏，集群总线永不广播私有记忆" data-en="ACCESSIBLE_SQL enforced per hop, PII redaction, private rows never cross cluster bus">每跳检索内嵌 ACCESSIBLE_SQL，PII 自动脱敏，集群总线永不广播私有记忆</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Autonomous Thinking -->
+        <section id="autonomous" class="section">
+          <div class="sec-head">
+            <span class="kicker" data-zh="自主思考内核 v3.0 · 越用越会举一反三" data-en="AUTONOMOUS THINKING ENGINE v3.0">自主思考内核 v3.0 · 越用越会举一反三</span>
+            <h2 data-zh="从“记住用户说过的”进化为“推演你没想到的”" data-en="From Passive Recall to Domain-Agnostic Autonomous Reasoning">从“记住用户说过的”进化为“推演你没想到的”</h2>
+            <p
+              data-zh="不写死任何单一领域规则：无论是研发架构、排障定位、安全攻防演练还是业务增长，大脑持续从历史成败轨迹中抽象策略树，在后台自主推演盲区备选路径并在新会话主动投喂。"
+              data-en="Completely domain-agnostic: across engineering, incident triage, security exercises, or research, the brain abstracts decision trees from trajectories, dreams novel paths offline, and injects proactive alternatives automatically."
+            >
+              不写死任何单一领域规则：无论是研发架构、排障定位、安全攻防演练还是业务增长，大脑持续从历史成败轨迹中抽象策略树，在后台自主推演盲区备选路径并在新会话主动投喂。
+            </p>
+          </div>
+          <div class="flow-grid">
+            <article class="flow-card">
+              <div class="step-badge">01</div>
+              <h3 data-zh="任务推理轨迹 (Trajectory)" data-en="Reasoning Trajectories">任务推理轨迹 (Trajectory)</h3>
+              <p data-zh="自动沉淀每次任务的目标、前提、尝试策略、成功/阻断结果与环境负约束（支持 private / team 隔离），让失败尝试同样转化为认知资产。" data-en="Records goals, preconditions, attempted approaches, outcomes (success/failure/partial), and observed constraints with strict privacy boundaries.">自动沉淀每次任务的目标、前提、尝试策略、成功/阻断结果与环境负约束（支持 private / team 隔离），让失败尝试同样转化为认知资产。</p>
+            </article>
+            <article class="flow-card">
+              <div class="step-badge">02</div>
+              <h3 data-zh="抽象决策模型 (Decision Model)" data-en="Abstract Decision Models">抽象决策模型 (Decision Model)</h3>
+              <p data-zh="脱离具体表象，归纳可跨项目迁移的「前提条件 → 多分支策略 → 预期信号 → 规避反模式」演化树，新场景自动匹配复用。" data-en="Generalizes recurring trajectories into transferable precondition → strategy branches → expected signals → anti-patterns trees.">脱离具体表象，归纳可跨项目迁移的「前提条件 → 多分支策略 → 预期信号 → 规避反模式」演化树，新场景自动匹配复用。</p>
+            </article>
+            <article class="flow-card">
+              <div class="step-badge">03</div>
+              <h3 data-zh="后台自主推演 (Brain Dream)" data-en="Background Dreaming">后台自主推演 (Brain Dream)</h3>
+              <p data-zh="离线空闲时交叉比对多领域轨迹与失败约束，提出用户尚未显式想到的备选方案 B/C 与验证步骤（支持 LLM + 零外部模型确定性兜底）。" data-en="Cross-pollinates multi-domain trajectories offline to synthesize unprompted alternative paths and verification steps — works with or without an LLM.">离线空闲时交叉比对多领域轨迹与失败约束，提出用户尚未显式想到的备选方案 B/C 与验证步骤（支持 LLM + 零外部模型确定性兜底）。</p>
+            </article>
+            <article class="flow-card">
+              <div class="step-badge">04</div>
+              <h3 data-zh="主动编译投喂 + 实证转正" data-en="Proactive Injection &amp; Promotion">主动编译投喂 + 实证转正</h3>
+              <p data-zh="通过 context/compile 主动注入 decision_models 与 proactive_hypotheses 并经 SSE/Webhook 推送；假设一经实证立即晋升为高置信经验记忆。" data-en="Injects matched decision models &amp; hypotheses into every session via context/compile + SSE push; validated hypotheses auto-promote into verified experience memories.">通过 context/compile 主动注入 decision_models 与 proactive_hypotheses 并经 SSE/Webhook 推送；假设一经实证立即晋升为高置信经验记忆。</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- Cluster & 5 Platforms -->
+        <section id="cluster" class="section">
+          <div class="sec-head">
+            <span class="kicker" data-zh="全平台兼容 · 平滑水平扩展" data-en="5-PLATFORM NATIVE &amp; HORIZONTAL CLUSTERING">全平台兼容 · 平滑水平扩展</span>
+            <h2 data-zh="从个人笔记本到多节点高可用集群，一套架构无缝升级" data-en="One Engine — From Embedded Single Binary to Multi-Node HA Cluster">从个人笔记本到多节点高可用集群，一套架构无缝升级</h2>
+          </div>
+          <div class="os-strip">
+            <span class="os-pill">Linux x86_64</span>
+            <span class="os-pill">Linux ARM64</span>
+            <span class="os-pill">macOS Apple Silicon (arm64)</span>
+            <span class="os-pill">macOS Intel (x86_64)</span>
+            <span class="os-pill">Windows x86_64</span>
+            <span class="os-pill">Docker linux/amd64 + arm64</span>
+          </div>
+          <div class="arch-grid">
+            <div class="card">
+              <h3 data-zh="单机极简模式（零外部依赖）" data-en="Embedded Single-Node Mode">单机极简模式（零外部依赖）</h3>
+              <span class="sub" data-zh="适合个人超级 Agent 与 1~50 人研发团队" data-en="Ideal for personal super-agents &amp; teams up to 50 engineers">适合个人超级 Agent 与 1~50 人研发团队</span>
+              <ul class="check-list">
+                <li data-zh="单进程、单端口（8424）、单 SQLite WAL 文件（内置 FTS5 + sqlite-vec）" data-en="Single process, single port (8424), single SQLite WAL DB (FTS5 + sqlite-vec)">单进程、单端口（8424）、单 SQLite WAL 文件（内置 FTS5 + sqlite-vec）</li>
+                <li data-zh="5,000 资产含向量常驻内存仅 168 MB，VACUUM INTO 热备份零停机" data-en="168 MB RSS at 5k vectorized assets with zero-downtime VACUUM INTO hot backup">5,000 资产含向量常驻内存仅 168 MB，VACUUM INTO 热备份零停机</li>
+                <li data-zh="内置中英双语零 API 本地向量，也支持在线热切任意 OpenAI 兼容模型" data-en="Built-in zero-API bilingual vectors + hot-swappable OpenAI-compatible models">内置中英双语零 API 本地向量，也支持在线热切任意 OpenAI 兼容模型</li>
+              </ul>
+            </div>
+            <div class="card card-accent">
+              <h3 data-zh="高并发多节点 HA 集群模式" data-en="Enterprise Multi-Node HA Cluster">高并发多节点 HA 集群模式</h3>
+              <span class="sub" data-zh="适合百人以上组织、大规模多 Agent 蜂群与 99.95% 高可用" data-en="Built for large organizations, agent swarms &amp; high availability">适合百人以上组织、大规模多 Agent 蜂群与 99.95% 高可用</span>
+              <ul class="check-list">
+                <li data-zh="无状态多 Hub 节点挂载 Nginx LB（least_conn + SSE 零缓冲透传）" data-en="Stateless multi-Hub pool behind Nginx LB (least_conn + zero-buffering SSE)">无状态多 Hub 节点挂载 Nginx LB（least_conn + SSE 零缓冲透传）</li>
+                <li data-zh="PostgreSQL 17 + pgvector HNSW 索引 + pg_trgm 共享存储适配器" data-en="PostgreSQL 17 + pgvector HNSW + pg_trgm storage adapter with full Schema v8 DDL">PostgreSQL 17 + pgvector HNSW 索引 + pg_trgm 共享存储适配器</li>
+                <li data-zh="零依赖原生 TCP Redis 7 RESP2 Pub/Sub 事件总线，跨节点实时 SSE 广播与回声抑制" data-en="Zero-dep native TCP Redis RESP2 Pub/Sub bus for cross-node SSE fan-out with echo suppression">零依赖原生 TCP Redis 7 RESP2 Pub/Sub 事件总线，跨节点实时 SSE 广播与回声抑制</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- Quickstart -->
+        <section id="quickstart" class="section">
+          <div class="sec-head">
+            <span class="kicker" data-zh="开箱即用" data-en="DEVELOPER EXPERIENCE">开箱即用</span>
+            <h2 data-zh="选择你喜欢的方式，3 分钟接入星澜记忆" data-en="Plug Into Any Agent, Host, or Cluster in 3 Minutes">选择你喜欢的方式，3 分钟接入星澜记忆</h2>
+          </div>
+          <div class="code-box">
+            <div class="code-tabs" id="code-tabs">
+              <button type="button" class="code-tab" data-tab="cli" data-active="true" data-zh="CLI 3分钟接入" data-en="CLI Quickstart">CLI 3分钟接入</button>
+              <button type="button" class="code-tab" data-tab="cluster" data-zh="Docker HA 集群" data-en="Docker HA Cluster">Docker HA 集群</button>
+              <button type="button" class="code-tab" data-tab="sdk" data-zh="TypeScript SDK (3行接入)" data-en="TypeScript SDK">TypeScript SDK (3行接入)</button>
+              <button type="button" class="code-tab" data-tab="mcp" data-zh="18 同源 MCP 工具" data-en="18 Isomorphic MCP Tools">18 同源 MCP 工具</button>
+              <button type="button" class="copy-btn" id="copy-code" data-zh="复制" data-en="Copy">复制</button>
+            </div>
+            <pre class="code-pre"><code id="code-content"></code></pre>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-inner">
+          <div class="brand">
+            <img src="./cinlan-mark.png" width="22" height="22" alt="" />
+            <span data-zh="星澜记忆中枢 Cinlan Memory Hub v3.0.1 · MIT License 开源" data-en="Cinlan Memory Hub v3.0.1 · MIT License">星澜记忆中枢 Cinlan Memory Hub v3.0.1 · MIT License 开源</span>
+          </div>
+          <div class="footer-links">
+            <a href="https://github.com/lianyorker/cinlan-knowledge" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/lianyorker/cinlan-knowledge/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+            <a href="https://github.com/lianyorker/cinlan-knowledge/blob/main/README-us.md" target="_blank" rel="noopener noreferrer" data-zh="文档" data-en="Docs">文档</a>
+          </div>
+        </div>
+      </footer>
     </div>
-  </section>
-
-  <section class="cta" id="cta">
-    <div class="wrap">
-      <div class="cta-box">
-        <p class="kicker">02 / 起步</p>
-        <h2>从一条私有约定开始</h2>
-        <p>向管理员获取团队 Hub 地址和个人 User Key。在 Hub 地址后加 <code>/panel/guide</code> 打开「开始使用」。在资产详情申请共享，审核通过后再选择 Agent、保存配装并查看预览。</p>
-        <p>自建团队请按源码包的安装说明准备 Node ≥ 24 和 pnpm 10.33.0，构建并启动 Hub。本站是产品说明页，不接收登录密钥。</p>
-        <h2 id="hosts">宿主支持</h2>
-        <p><strong>本轮已验 · 2026-12-13</strong>　控制台、团队审核、绑定和服务端解析。未调用真实宿主或模型。</p>
-        <p><strong>历史验收 · 2026-11</strong>　dsh、Cinlan Harness、Claude Code 有会话验收记录；Codex CLI 验过部分会话项，Gemini CLI 和 Hermes 有接入检查记录。</p>
-        <p><strong>尚待实机</strong>　各宿主新版本需要复测。Codex CLI、Gemini CLI、Hermes、OpenCode 和通用 MCP 客户端仍需在目标环境验证完整会话。</p>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer>
-  <div class="wrap">
-    <p class="fine">© 2026 Cinlan · <a href="#top">返回顶部</a> · <a href="#cta">开始使用</a> · <a href="#hosts">宿主支持</a></p>
-  </div>
-</footer>
-
-</body>
+    <script type="module" src="./app.js"></script>
+  </body>
 </html>

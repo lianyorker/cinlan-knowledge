@@ -143,8 +143,14 @@
   position: relative;
 }
 
-.ck-nav-link .t-icon {
+.ck-nav-link .t-icon,
+.ck-nav-link > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
   font-size: 17px;
+  margin: 0 !important;
+  display: block;
 }
 
 .ck-nav-link:hover,
@@ -164,13 +170,22 @@
   min-height: 32px;
   padding-inline: 12px;
   color: var(--ck-muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: .4px;
+  letter-spacing: .5px;
 }
 
 .ck-group-name .t-icon {
-  font-size: 16px;
+  font-size: 15px;
+}
+
+.ck-group-label {
+  padding: 2px 12px 6px;
+  color: var(--ck-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .5px;
+  user-select: none;
 }
 
 .ck-group-name:hover {
@@ -183,6 +198,82 @@
 .ck-topic-shortcuts button[aria-pressed="true"] { background: var(--ck-soft); color: var(--ck-accent); }
 .ck-topic-shortcuts span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ck-topic-shortcuts small { margin-left: auto; color: var(--ck-muted); }
+
+/* 统一页内 Tab 导航与快捷筛选药丸样式 */
+.ck-page-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--ck-line);
+  padding-bottom: 10px;
+  margin-bottom: 16px;
+}
+
+.ck-page-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ck-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.ck-page-tab-btn:hover {
+  color: var(--ck-ink);
+  background: var(--ck-tint);
+}
+
+.ck-page-tab-btn[data-active="true"] {
+  color: var(--ck-accent);
+  background: color-mix(in srgb, var(--ck-accent) 11%, var(--ck-card));
+  border-color: color-mix(in srgb, var(--ck-accent) 30%, var(--ck-line));
+  font-weight: 600;
+}
+
+.ck-page-tab-btn > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.ck-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ck-filter-pill {
+  padding: 4px 11px;
+  border-radius: 99px;
+  border: 1px solid var(--ck-line);
+  background: var(--ck-card);
+  color: var(--ck-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.ck-filter-pill:hover {
+  color: var(--ck-ink);
+  border-color: var(--ck-accent);
+}
+
+.ck-filter-pill[data-active="true"] {
+  color: var(--ck-accent);
+  background: var(--ck-soft);
+  border-color: color-mix(in srgb, var(--ck-accent) 38%, var(--ck-line));
+  font-weight: 600;
+}
 .ck-quick-inbox { position: relative; }
 .ck-quick-inbox[data-pending="true"]::after {
   content: ""; position: absolute; top: 4px; right: 4px; height: 7px; width: 7px; border-radius: 50%;

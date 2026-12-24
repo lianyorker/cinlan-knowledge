@@ -4,7 +4,6 @@ import { Sparkles } from "lucide-react";
 import type { ExtractedCandidate } from "@cinlan/knowledge-sdk";
 import { useDrafts } from "../app/drafts.js";
 import { buildPath, useApp, useNavigate } from "../app/context.js";
-import { isTeamAdmin } from "../lib/roles.js";
 import { ReviewsPage } from "./Reviews.js";
 import { AssetMark, EmptyState, ErrorBlock, LoadingState, PageHeader, ReadonlyContent, RecordEntry, WorkDrawer, toApiError, useAsync } from "../app/ui.js";
 import { assetTypeLabel, formatTime } from "../lib/format.js";
@@ -19,12 +18,11 @@ import "./inbox.css";
  */
 
 export function InboxPage() {
-  const { currentTeam, verification, route } = useApp();
+  const { currentTeam, route } = useApp();
   const navigate = useNavigate();
   const sections = [
     { name: "drafts", label: tr("个人草稿", "Personal Drafts") },
-    { name: "conflicts", label: tr("记忆冲突", "Conflicts") },
-    ...(isTeamAdmin(verification!, currentTeam) ? [{ name: "team", label: tr("团队审批", "Team Reviews") }] : []),
+    { name: "conflicts", label: tr("草稿冲突", "Draft Conflicts") },
     { name: "mine", label: tr("我的申请", "My Requests") },
   ];
   const active = sections.find((item) => item.name === route.query.get("section"))?.name ?? "drafts";
@@ -34,8 +32,19 @@ export function InboxPage() {
         onClick={() => navigate(buildPath({ name: "inbox", query: { team: currentTeam ?? undefined, section: s.name } }))}>
         {s.label}
       </button>)}
+      <a
+        href={buildPath({ name: "reviews", query: { team: currentTeam ?? undefined } })}
+        style={{ marginLeft: "auto", fontSize: 13, alignSelf: "center", textDecoration: "none", color: "var(--ck-muted)" }}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          navigate(buildPath({ name: "reviews", query: { team: currentTeam ?? undefined } }));
+        }}
+      >
+        {tr("团队审批工作台 →", "Team Reviews →")}
+      </a>
     </nav>
-    {active === "mine" || active === "team" ? <ReviewsPage key={active} inbox={active} />
+    {active === "mine" ? <ReviewsPage key={active} inbox="mine" />
       : <DraftQueue key={active} conflicts={active === "conflicts"} />}
   </>;
 }

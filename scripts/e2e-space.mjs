@@ -108,12 +108,12 @@ export async function checkSpace({ page, call, team, key, agentId, base }) {
   console.log("PASS 记忆空间：真实标签、三视图联动、明确采纳纠正、检索与来源");
   await page.goto(`${base}/panel/inbox`);
   await page.waitText("收件箱是空的");
-  assert.ok(await page.clickButton("记忆冲突"));
+  assert.ok(await page.clickButton("草稿冲突"));
   await page.waitText("暂无待核对的冲突");
-  assert.ok(await page.clickButton("团队审批"));
-  await page.waitText("当前没有待办的审批");
   assert.ok(await page.clickButton("我的申请"));
   await page.waitText("我的申请 · 查看审核结果");
+  await page.goto(`${base}/panel/reviews`);
+  await page.waitText("当前没有待办的审批");
   for (let i = 0; i < 59; i++) {
     await call("asset/create", key, { team, type: "memory", tags: ["归集验证"], title: `分页验证 ${i}`, content: `分页记录 ${i}` });
   }

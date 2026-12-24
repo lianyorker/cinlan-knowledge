@@ -18,7 +18,7 @@ import { closeAllSseSubscribers, handleSseEvents } from "./events.js";
 import { servePanel } from "./panel.js";
 import { createRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./ratelimit.js";
 
-export const SERVER_VERSION = "3.0.0";
+export const SERVER_VERSION = "3.0.1";
 
 export interface SchedulerStatus {
   backup: SchedulerEntry;
@@ -117,12 +117,6 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
 
   if (path === "/") {
     res.writeHead(302, { location: "/panel/" });
-    res.end();
-    return;
-  }
-
-  if (path === "/home") {
-    res.writeHead(302, { location: "/panel/home" });
     res.end();
     return;
   }

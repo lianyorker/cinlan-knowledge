@@ -7,15 +7,15 @@
 **会自主思考的 Agent 云端长期记忆与认知大脑操作系统**
 
 <p>
-  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Release-v3.0.0-2563EB?style=flat-square" alt="Release v3.0.0" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0D9488?style=flat-square" alt="Apache-2.0 License" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.0.1"><img src="https://img.shields.io/badge/Release-v3.0.1-2563EB?style=flat-square" alt="Release v3.0.1" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0D9488?style=flat-square" alt="MIT License" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
   <a href="#五平台原生兼容与集群扩展"><img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-0284C7?style=flat-square" alt="5 Platforms" /></a>
   <a href="#18-个双面同源-mcp-工具"><img src="https://img.shields.io/badge/MCP-18%20Tools%20stdio%20%26%20HTTP-6E56CF?style=flat-square" alt="18 Isomorphic MCP Tools" /></a>
   <a href="#实测准确性与性能基准"><img src="https://img.shields.io/badge/60--Case%20Accuracy-93.3%25-10B981?style=flat-square" alt="93.3% Accuracy" /></a>
 </p>
 
-**简体中文** · [English](./README-us.md) · [交互式官方首页（`/home`）](#web-控制台与在线官方首页) · [GitHub Releases](https://github.com/lianyorker/cinlan-knowledge/releases)
+**简体中文** · [English](./README-us.md) · [官方首页（独立静态站）](https://lianyorker.github.io/cinlan-knowledge/) · [GitHub Releases](https://github.com/lianyorker/cinlan-knowledge/releases)
 
 </div>
 
@@ -150,7 +150,7 @@ node packages/hub/lib/bin.js bootstrap --config ./knowledge.config.json --name a
 # 拷贝 CLI 分发包供团队成员安装
 mkdir -p ./data/dl && cp ./dist/ck.tgz ./data/dl/ck.tgz
 
-# 启动 Hub（默认监听 8424，控制台 /panel/，官方首页 /home）
+# 启动 Hub（默认监听 8424，控制台 /panel/）
 node packages/hub/lib/bin.js serve --config ./knowledge.config.json
 ```
 
@@ -198,18 +198,18 @@ const openai = wrapOpenAI(new OpenAI(), brain);
 
 ---
 
-## Web 控制台与在线官方首页
+## Web 控制台与独立官方首页
 
-启动 Hub 后可直接访问：
-
-- **`/home`（`/panel/home`）**：免登录交互式官方首页（可拖动旋转的 4 维认知记忆网络、实测准确性与延迟仪表盘、自主思考流水线与一键复制部署命令）。
+- **独立官方首页（`site/`）**：与 Hub 服务端物理拆分的静态官网（可免费部署至 GitHub Pages / Cloudflare Pages），内置可拖动旋转的 4 维认知记忆网络、实测准确性与延迟仪表盘、自主思考流水线与一键复制部署命令。
 - **`/panel/space`**：3D 旋涡记忆星图与投递预算预览。
-- **`/panel/brain`**：认知大脑工作台（常驻活页面、零噪声实体图谱、摄入趋势与技能蒸馏、**自主思考与假设**四大页签）。
-- **`/panel/evolution`**：LLM / 向量模型热配置、LLM Requests 可观测日志、零落库抽取/防护沙盒与集群运维状态。
+- **`/panel/brain`**：认知大脑工作台（常驻活页面、实体图谱、自主思考与假设、摄入趋势与技能蒸馏四大页签）。
+- **`/panel/assets`**：全量资产库 + 图谱冲突与替代治理。
+- **`/panel/audit`**：审计与日志中心（操作审计流水含快捷筛选 + 仅 SA 可见的 LLM 调用日志）。
+- **`/panel/evolution`**：模型与自进化中心（模型与向量 · 调度与通知 · 沙盒与运维三页签）。
 
 ---
 
 ## 安全与开源协议
 
 - **安全基线**：Bearer Token 常量时间比对（`timingSafeEqual`）、Key Scopes 最小权限、防 SSRF 远端回调校验、Memory Guard PII/投毒拦截、XML 边界防闭合转义、只增不改元数据审计日志。
-- **开源协议**：本项目基于 [Apache-2.0 License](./LICENSE) 开源。
+- **开源协议**：本项目基于 [MIT License](./LICENSE) 开源。

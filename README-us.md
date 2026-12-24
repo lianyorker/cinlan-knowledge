@@ -7,15 +7,15 @@
 **Autonomous Cognitive Cloud Brain & Long-Term Memory OS for Agents and Engineering Swarms**
 
 <p>
-  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Release-v3.0.0-2563EB?style=flat-square" alt="Release v3.0.0" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-0D9488?style=flat-square" alt="Apache-2.0 License" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.0.1"><img src="https://img.shields.io/badge/Release-v3.0.1-2563EB?style=flat-square" alt="Release v3.0.1" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0D9488?style=flat-square" alt="MIT License" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
   <a href="#5-platform-native-support--horizontal-clustering"><img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-0284C7?style=flat-square" alt="5 Platforms" /></a>
   <a href="#18-isomorphic-mcp-tools"><img src="https://img.shields.io/badge/MCP-18%20Tools%20stdio%20%26%20HTTP-6E56CF?style=flat-square" alt="18 Isomorphic MCP Tools" /></a>
   <a href="#reproducible-accuracy--performance-benchmarks"><img src="https://img.shields.io/badge/60--Case%20Accuracy-93.3%25-10B981?style=flat-square" alt="93.3% Accuracy" /></a>
 </p>
 
-[简体中文](./README.md) · **English** · [Interactive Homepage (`/home`)](#interactive-homepage--console) · [GitHub Releases](https://github.com/lianyorker/cinlan-knowledge/releases)
+[简体中文](./README.md) · **English** · [Official Homepage (`site/`)](https://lianyorker.github.io/cinlan-knowledge/) · [GitHub Releases](https://github.com/lianyorker/cinlan-knowledge/releases)
 
 </div>
 
@@ -173,16 +173,18 @@ Both local stdio (`ck mcp`) and remote Streamable HTTP (`POST /mcp`) expose the 
 
 ---
 
-## Interactive Homepage & Console
+## Console & Standalone Official Homepage
 
-- **`/home` (`/panel/home`)**: Public interactive homepage with draggable 4D cognitive graph, live benchmark dashboard, autonomous thinking pipeline, and quickstart snippets.
+- **Standalone Homepage (`site/`)**: Decoupled static marketing & quickstart site (deployable free to GitHub Pages / Cloudflare Pages) featuring a draggable 4D cognitive graph, live benchmark charts, autonomous thinking pipeline, and copyable quickstart snippets.
 - **`/panel/space`**: Interactive 3D spiral galaxy memory map & loadout budget preview.
-- **`/panel/brain`**: Cognitive Brain Console (Living Pages, Entity Graph, Trends & Skill Distillation, **Autonomous Thinking**).
-- **`/panel/evolution`**: Hot-configurable LLM/Embedding providers, LLM Request observability logs, zero-write Retain/Guard sandbox & runtime ops.
+- **`/panel/brain`**: Cognitive Brain Console (Living Pages, Entity Graph, Autonomous Thinking, Trends & Skill Distillation).
+- **`/panel/assets`**: Asset library + Graph Conflicts & Supersedes governance.
+- **`/panel/audit`**: Audit & Logs (operation audit trail with quick filters + SA-only LLM Requests).
+- **`/panel/evolution`**: Models & Evolution (Models & Vectors · Schedule & Alerts · Sandbox & Ops).
 
 ---
 
 ## Security & License
 
 - **Security Hardening**: Constant-time `timingSafeEqual` key verification, scoped API keys, SSRF egress protection, Memory Guard PII & prompt-injection detection, XML boundary escaping, and append-only audit logs.
-- **License**: Released under the [Apache-2.0 License](./LICENSE).
+- **License**: Released under the [MIT License](./LICENSE).

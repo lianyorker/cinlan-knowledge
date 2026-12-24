@@ -1,6 +1,6 @@
 {
   "name": "@cinlan/knowledge-sdk",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "type": "module",
   "description": "cinlan-knowledge 契约：信封、错误枚举、P1 动作类型、fixture",
   "exports": {

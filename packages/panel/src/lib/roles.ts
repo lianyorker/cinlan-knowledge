@@ -37,10 +37,12 @@ export function roleLabel(role: TeamRole | undefined): string {
   return tr("非成员", "Non-member");
 }
 
-export type MenuGroup = "工作区" | "管理";
+export type MenuGroup = "工作区" | "协作与资产" | "系统与观测";
 
 export function menuGroupLabel(group: MenuGroup): string {
-  return group === "管理" ? tr("管理", "Admin") : tr("工作区", "Workspace");
+  if (group === "协作与资产") return tr("协作与资产", "Collaboration");
+  if (group === "系统与观测") return tr("系统与观测", "System & Logs");
+  return tr("工作区", "Workspace");
 }
 
 export interface MenuItem {
@@ -52,19 +54,19 @@ export interface MenuItem {
 const MENU: { path: MenuItem["path"]; zh: string; en: string; group: MenuGroup; adminOnly: boolean; saOnly?: boolean }[] = [
   { path: "/space", zh: "记忆空间", en: "Memory Space", group: "工作区", adminOnly: false },
   { path: "/brain", zh: "认知大脑", en: "Cognitive Brain", group: "工作区", adminOnly: false },
-  { path: "/inbox", zh: "收件箱", en: "Inbox", group: "工作区", adminOnly: false },
   { path: "/search", zh: "知识检索", en: "Search & Ask", group: "工作区", adminOnly: false },
+  { path: "/inbox", zh: "收件箱", en: "Inbox", group: "工作区", adminOnly: false },
   { path: "/agents", zh: "Agent 配装", en: "Agent Loadout", group: "工作区", adminOnly: false },
-  { path: "/assets", zh: "资产库", en: "Assets", group: "管理", adminOnly: false },
-  { path: "/reviews", zh: "审批", en: "Reviews", group: "管理", adminOnly: false },
-  { path: "/teams", zh: "团队", en: "Teams", group: "管理", adminOnly: false },
-  { path: "/access", zh: "访问控制", en: "Access Control", group: "管理", adminOnly: false },
-  { path: "/usage", zh: "用量", en: "Usage", group: "管理", adminOnly: true },
-  { path: "/audit", zh: "审计", en: "Audit Log", group: "管理", adminOnly: true },
-  { path: "/evolution", zh: "自进化与模型", en: "Evolution & Models", group: "管理", adminOnly: false, saOnly: true },
+  { path: "/assets", zh: "资产库", en: "Assets", group: "协作与资产", adminOnly: false },
+  { path: "/reviews", zh: "审批", en: "Reviews", group: "协作与资产", adminOnly: false },
+  { path: "/teams", zh: "团队", en: "Teams", group: "协作与资产", adminOnly: false },
+  { path: "/access", zh: "访问控制", en: "Access Control", group: "协作与资产", adminOnly: false },
+  { path: "/usage", zh: "用量统计", en: "Usage", group: "系统与观测", adminOnly: true },
+  { path: "/audit", zh: "审计与日志", en: "Audit & Logs", group: "系统与观测", adminOnly: true },
+  { path: "/evolution", zh: "模型与自进化", en: "Models & Evolution", group: "系统与观测", adminOnly: false, saOnly: true },
 ];
 
-/** 侧栏菜单（panel-design.md §6.3）。用量与审计对 SA / TA 出现；自进化与模型仅 SA 出现。 */
+/** 侧栏菜单：3 个语义分组（工作区 / 协作与资产 / 系统与观测）。用量统计与审计与日志对 SA / TA 出现；模型与自进化仅 SA 出现。 */
 export function menuFor(v: Verification, team?: string | null): MenuItem[] {
   const admin = team === undefined ? v.is_system_admin || v.teams.some((t) => t.role === "admin") : canManageTeam(v, team);
   return MENU.filter((item) => (!item.adminOnly || admin) && (!item.saOnly || v.is_system_admin)).map(({ path, zh, en, group }) => ({

@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Button, Input, Select, Table, Textarea, MessagePlugin, Popconfirm, Tag } from "tdesign-react";
 import { AddIcon, ChevronRightIcon, DownloadIcon, EditIcon, LockOnIcon, RefreshIcon, RobotIcon, SearchIcon } from "tdesign-icons-react";
+import { FolderOpen, GitMerge } from "lucide-react";
 import type {
   Asset,
+  AssetLink,
   AssetStatus,
   AssetType,
   AssetVersion,
@@ -38,6 +40,7 @@ import { findMembership } from "../lib/roles.js";
 import { scopes, selected, shareLabel, type Filters } from "../workflow.js";
 import { ApiError } from "../lib/api.js";
 import { lineDiff } from "../lib/diff.js";
+import { shortId } from "../lib/audit.js";
 import { tr } from "../lib/i18n.js";
 
 function getTypeOptions(): { label: string; value: AssetType }[] {
@@ -98,6 +101,76 @@ export function AssetsPage() {
   );
   const rows = state.data?.items ?? [];
   const [exporting, setExporting] = useState(false);
+  const [assetView, setAssetView] = useState<"all" | "conflicts">(() =>
+    query.get("view") === "conflicts" ? "conflicts" : "all",
+  );
+  const [govBusy, setGovBusy] = useState<string | null>(null);
+  const [govKey, setGovKey] = useState(0);
+
+  const linksState = useAsync(
+    (signal) =>
+      membership && assetView === "conflicts"
+        ? app.call("link/list", { team_id: membership.team_id, limit: 100 }, { signal })
+        : Promise.resolve(null),
+    [membership?.team_id, assetView, govKey],
+  );
+  const govLinks: AssetLink[] = (linksState.data?.links ?? []).filter(
+    (l) => l.relation === "supersedes" || l.relation === "contradicts",
+  );
+
+  const switchAssetView = (next: "all" | "conflicts") => {
+    setAssetView(next);
+    change({ view: next === "conflicts" ? "conflicts" : undefined });
+  };
+
+  const runGov = async (key: string, fn: () => Promise<void>) => {
+    setGovBusy(key);
+    try {
+      await fn();
+      setGovKey((n) => n + 1);
+      state.reload();
+    } catch (cause) {
+      MessagePlugin.error(toApiError(cause).message);
+    } finally {
+      setGovBusy(null);
+    }
+  };
+
+  const mergeSuperseded = (link: AssetLink) =>
+    runGov(`mrg-${link.id}`, async () => {
+      const res = await app.call("asset/merge", {
+        source_asset_id: link.to_asset_id,
+        target_asset_id: link.from_asset_id,
+        append_content: true,
+        note: "Graph conflict governance merge",
+      });
+      MessagePlugin.success(
+        tr(
+          `已合并到新版 v${res.version} 并归档旧条（迁移 ${res.links_migrated} 条图谱边）`,
+          `Merged into v${res.version} and archived older asset (${res.links_migrated} edges migrated)`,
+        ),
+      );
+    });
+
+  const archiveSuperseded = (link: AssetLink) =>
+    runGov(`arc-${link.id}`, async () => {
+      const res = await app.call("asset/set-status", {
+        asset_id: link.to_asset_id,
+        action: "archive",
+        note: `Superseded by ${link.from_title ?? link.from_asset_id}`,
+      });
+      MessagePlugin.success(
+        "status" in res
+          ? tr("已提交归档审批", "Submitted archive review")
+          : tr(`已归档旧记忆《${link.to_title ?? link.to_asset_id}》`, `Archived superseded asset "${link.to_title ?? link.to_asset_id}"`),
+      );
+    });
+
+  const dismissGovLink = (link: AssetLink) =>
+    runGov(`del-${link.id}`, async () => {
+      await app.call("link/delete", { link_id: link.id });
+      MessagePlugin.success(tr("已解除该关联边", "Graph link dismissed"));
+    });
 
   const exportMarkdown = async () => {
     if (!membership) return;
@@ -148,7 +221,103 @@ export function AssetsPage() {
         }
       />
 
-      {!membership ? <EmptyState title={tr("请选择已加入的团队", "Select a joined team")} hint={tr("新建私有约定需要团队成员身份。请联系管理员添加成员。", "Team membership is required to create assets. Ask an admin to invite you.")} /> : <section className="ck-panel ck-library">
+      {!membership ? <EmptyState title={tr("请选择已加入的团队", "Select a joined team")} hint={tr("新建私有约定需要团队成员身份。请联系管理员添加成员。", "Team membership is required to create assets. Ask an admin to invite you.")} /> : (
+      <>
+      <div className="ck-page-tabs" role="tablist" aria-label={tr("资产视图切换", "Asset views")}>
+        <button type="button" role="tab" className="ck-page-tab-btn" data-active={assetView === "all"} onClick={() => switchAssetView("all")}>
+          <FolderOpen size={15} />{tr("全部资产", "All Assets")}
+        </button>
+        <button type="button" role="tab" className="ck-page-tab-btn" data-active={assetView === "conflicts"} onClick={() => switchAssetView("conflicts")}>
+          <GitMerge size={15} />{tr("图谱冲突与替代", "Conflicts & Supersedes")}
+        </button>
+      </div>
+
+      {assetView === "conflicts" ? (
+        <section className="ck-panel ck-library">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
+            <p className="ck-muted" style={{ margin: 0, fontSize: 13 }}>
+              {tr(
+                "图谱识别出的新版替代旧版（supersedes）或内容冲突（contradicts）资产对，可在此合并、归档旧条或解除误报关联。",
+                "Manage supersedes and contradicts asset pairs discovered in the knowledge graph — merge, archive outdated entries, or dismiss false positives.",
+              )}
+            </p>
+            <Button variant="outline" size="small" icon={<RefreshIcon />} onClick={() => setGovKey((n) => n + 1)}>
+              {tr("刷新关联", "Refresh Links")}
+            </Button>
+          </div>
+          {linksState.loading ? <LoadingState /> : linksState.error ? <ErrorBlock error={linksState.error} onRetry={linksState.reload} /> : govLinks.length === 0 ? (
+            <EmptyState
+              title={tr("当前团队无待处理的冲突或替代资产", "No pending graph conflicts or supersedes")}
+              hint={tr("当知识图谱发现新版替代或内容冲突时，关联记录会自动出现在这里。", "Discovered supersedes and contradicts pairs appear here automatically.")}
+            />
+          ) : (
+            <Table
+              rowKey="id"
+              data={govLinks}
+              size="small"
+              columns={[
+                {
+                  colKey: "relation",
+                  title: tr("关系", "Relation"),
+                  width: 112,
+                  cell: ({ row }) => (
+                    <Tag size="small" variant="light" theme={row.relation === "contradicts" ? "danger" : "warning"}>
+                      {row.relation === "contradicts" ? tr("内容冲突", "Contradicts") : tr("已被替代", "Superseded")}
+                    </Tag>
+                  ),
+                },
+                {
+                  colKey: "from",
+                  title: tr("新版 / 起点资产", "Newer / Source Asset"),
+                  cell: ({ row }) => (
+                    <div>
+                      <button type="button" className="ck-open" style={{ padding: 0 }} onClick={() => open(row.from_asset_id)}>
+                        <strong>{row.from_title || row.from_asset_id}</strong>
+                      </button>
+                      <div className="ck-muted ck-small">{row.note || shortId(row.from_asset_id)}</div>
+                    </div>
+                  ),
+                },
+                {
+                  colKey: "to",
+                  title: tr("旧版 / 对端资产", "Older / Target Asset"),
+                  cell: ({ row }) => (
+                    <div>
+                      <button type="button" className="ck-open" style={{ padding: 0 }} onClick={() => open(row.to_asset_id)}>
+                        {row.to_title || row.to_asset_id}
+                      </button>
+                      <div className="ck-muted ck-small">{shortId(row.to_asset_id)}</div>
+                    </div>
+                  ),
+                },
+                {
+                  colKey: "ops",
+                  title: tr("治理操作", "Actions"),
+                  width: 260,
+                  cell: ({ row }) => (
+                    <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                      {row.relation === "supersedes" && (
+                        <>
+                          <Button size="small" variant="outline" loading={govBusy === `mrg-${row.id}`} disabled={govBusy !== null} onClick={() => void mergeSuperseded(row)}>
+                            {tr("合并到新版", "Merge into Newer")}
+                          </Button>
+                          <Button size="small" variant="outline" theme="warning" loading={govBusy === `arc-${row.id}`} disabled={govBusy !== null} onClick={() => void archiveSuperseded(row)}>
+                            {tr("归档旧条", "Archive Older")}
+                          </Button>
+                        </>
+                      )}
+                      <Button size="small" variant="text" loading={govBusy === `del-${row.id}`} disabled={govBusy !== null} onClick={() => void dismissGovLink(row)}>
+                        {tr("忽略关联", "Dismiss")}
+                      </Button>
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </section>
+      ) : (
+      <section className="ck-panel ck-library">
       <div className="ck-filters ck-tools ck-asset-tools" role="search" aria-label={tr("筛选资产", "Filter assets")}>
         <Input
           prefixIcon={<SearchIcon />}
@@ -240,7 +409,10 @@ export function AssetsPage() {
           />
       ) : null}
       <ListPages cursor={cursor} next={state.data?.next_cursor ?? ""} onPage={(value) => change({ cursor: value })} />
-      </section>}
+      </section>
+      )}
+      </>
+      )}
       {openAsset && <AssetDrawer key={openAsset} assetId={openAsset} onClose={close} onChanged={state.reload} />}
       {creating && <CreateAssetDrawer
         onClose={close}

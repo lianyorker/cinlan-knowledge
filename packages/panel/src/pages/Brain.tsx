@@ -68,7 +68,18 @@ export function BrainPage() {
   const team = app.currentTeam;
   const isAdmin = canManageTeam(app.verification!, team);
 
-  const [tab, setTab] = useState<BrainTab>("pages");
+  const [tab, setTab] = useState<BrainTab>(() => {
+    const raw = app.route.query.get("tab");
+    return raw === "entities" || raw === "thinking" || raw === "trends" ? raw : "pages";
+  });
+  const switchTab = (next: BrainTab) => {
+    setTab(next);
+    const params = new URLSearchParams(location.search);
+    if (next === "pages") params.delete("tab");
+    else params.set("tab", next);
+    const qs = params.toString();
+    history.replaceState(history.state, "", qs ? `${location.pathname}?${qs}` : location.pathname);
+  };
   const [reloadKey, setReloadKey] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -444,17 +455,17 @@ export function BrainPage() {
 
       {/* Mode Tabs */}
       <div className="brain-tabs" role="tablist">
-        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "pages"} onClick={() => setTab("pages")}>
+        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "pages"} onClick={() => switchTab("pages")}>
           <BookOpen size={15} />{tr("常驻活页面", "Living Pages")} ({pages.length})
         </button>
-        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "entities"} onClick={() => setTab("entities")}>
+        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "entities"} onClick={() => switchTab("entities")}>
           <Network size={15} />{tr("实体图谱", "Entity Graph")} ({graphTotals.entities})
         </button>
-        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "trends"} onClick={() => setTab("trends")}>
-          <Sparkles size={15} />{tr("摄入趋势与技能进化", "Trends & Skill Distillation")}
-        </button>
-        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "thinking"} onClick={() => setTab("thinking")}>
+        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "thinking"} onClick={() => switchTab("thinking")}>
           <Lightbulb size={15} />{tr("自主思考与假设", "Autonomous Thinking")}
+        </button>
+        <button type="button" role="tab" className="brain-tab-btn" data-active={tab === "trends"} onClick={() => switchTab("trends")}>
+          <Sparkles size={15} />{tr("摄入趋势与技能蒸馏", "Trends & Skill Distillation")}
         </button>
       </div>
 

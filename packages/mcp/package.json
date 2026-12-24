@@ -1,6 +1,6 @@
 {
   "name": "@cinlan/knowledge-mcp",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "type": "module",
   "description": "cinlan-knowledge MCP 面：五个工具的唯一实现，hub 的 /mcp 与 ck mcp 共用",
   "exports": {

@@ -16,14 +16,14 @@ import { useI18n } from "../lib/i18n.js";
 
 const ICONS: Record<MenuItem["path"], ReactElement> = {
   "/space": <RelationIcon />,
-  "/brain": <Brain size={16} strokeWidth={1.9} />,
+  "/brain": <Brain size={17} strokeWidth={1.9} />,
   "/search": <SearchIcon />,
   "/assets": <FolderOpenIcon />,
   "/inbox": <MailIcon />,
   "/reviews": <TaskCheckedIcon />,
   "/usage": <ChartBarIcon />,
   "/audit": <HistoryIcon />,
-  "/evolution": <Sparkles size={16} strokeWidth={1.9} />,
+  "/evolution": <Sparkles size={17} strokeWidth={1.9} />,
   "/agents": <RobotIcon />,
   "/teams": <UsergroupIcon />,
   "/access": <KeyIcon />,
@@ -187,14 +187,14 @@ function Brand() {
   const navigate = useNavigate();
   return (
     <a
-      href="/panel/home"
+      href="/panel/space"
       className="ck-brand"
-      title={tr("访问星澜官方首页", "Visit Official Homepage")}
+      title={tr("返回记忆空间", "Back to Memory Space")}
       style={{ textDecoration: "none", color: "inherit" }}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         e.preventDefault();
-        navigate("/panel/home");
+        navigate("/panel/space");
       }}
     >
       <BrandMark size={32} />
@@ -244,7 +244,7 @@ function Navigation(props: { items: MenuItem[]; active: string; folded: boolean;
         const expanded = props.folded || !hidden.includes(group);
         return (
           <div key={group} className="ck-nav-group">
-            {!props.folded && group === "管理" && <button type="button" className="ck-group-name" aria-expanded={expanded}
+            {!props.folded && (group === "协作与资产" || group === "系统与观测") && <button type="button" className="ck-group-name" aria-expanded={expanded}
               onClick={() => setHidden(expanded ? [...hidden, group] : hidden.filter((name) => name !== group))}>
               {menuGroupLabel(group)}{expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
             </button>}

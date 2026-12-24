@@ -2,6 +2,31 @@
 
 All notable changes to **Cinlan Memory Hub (`cinlan-knowledge`)** are documented in this file.
 
+## [3.0.1] - 2026-12-24
+
+Console UX reorganization, standalone official homepage extraction, SVG benchmark fixes, and MIT license update.
+
+### License & Benchmark Charts
+- **License Update**: Switched repository and all 6 workspace packages from Apache-2.0 to **MIT License** (`LICENSE`, `packages/*/package.json`, `README.md`, `README-us.md`, `site/`).
+- **SVG Benchmark Chart Fixes**: Escaped XML `&` in `docs/assets/benchmark-latency.svg` (`aria-label`) to fix strict XML rendering, and widened `docs/assets/benchmark-accuracy.svg` to `960px` with clean spacing to eliminate title/badge and label/bar overlaps.
+
+### Console Layout Reorganization & Alignment
+- **Sidebar Icon Alignment**: Unified `.ck-nav-link > .t-icon` and `.ck-nav-link > svg` to `17px` with zero extra margins so `lucide-react` icons align pixel-perfectly with TDesign icons in expanded, collapsed, and mobile drawer views.
+- **3-Group Semantic Navigation** (100% existing `/panel/*` routes preserved):
+  - **Workspace**: `Memory Space` · `Cognitive Brain` · `Search & Ask` · `Inbox` · `Agent Loadout`
+  - **Collaboration & Assets**: `Assets` · `Reviews` · `Teams` · `Access Control`
+  - **System & Observability** (admin-only): `Usage` · `Audit & Logs` · `Models & Evolution`
+- **Page De-duplication & Tab Cleanup**:
+  - `Brain`: Reordered tabs to `Living Pages` · `Entity Graph` · `Autonomous Thinking` · `Trends & Skill Distillation`, with `?tab=` deep-linking.
+  - `Inbox`: Focused on personal queues (`Personal Drafts` · `Draft Conflicts` · `My Requests`); removed duplicate nested Team Reviews (unified at `/panel/reviews`).
+  - `Assets`: Added `All Assets` / `Graph Conflicts & Supersedes` tabs, relocating `supersedes / contradicts` governance out of SA-only settings.
+  - `Audit & Logs`: Upgraded to 2 tabs — `Operation Audit Trail` (with quick category pills: `All` / `Evolution & Models` / `Access & Reviews` / `Asset Changes`) and SA-only `LLM Request Logs`.
+  - `Models & Evolution`: Replaced the 11-screen vertical scroll page and right-side floating rail with 3 clean tabs — `Models & Vectors` · `Schedule & Alerts` · `Sandbox & Ops`.
+
+### Standalone Official Homepage (`site/`)
+- Extracted the interactive official homepage from `packages/panel` into a decoupled static Vite project under **`site/`** (zero backend dependency, SEO-friendly metadata), removing `Home.tsx` / `home.css` / `/home` coupling from Hub & Console.
+- Added `.github/workflows/pages.yml` to automatically build and deploy `site/` to GitHub Pages.
+
 ## [3.0.0] - 2026-12-24
 
 Major release introducing the **Domain-Agnostic Autonomous Thinking Brain**, **Enterprise Multi-Node HA Clustering (PostgreSQL 17 `pgvector` + zero-dependency TCP Redis 7 Pub/Sub)**, **5-Platform Native CI & Multi-Arch Docker**, **Reproducible Accuracy & Latency Benchmarks**, and an **Interactive Official Homepage (`/home`)** (Schema v8, zero-downtime migration preserving 100% existing asset hashes).

@@ -177,9 +177,13 @@ async function runScale(targetAssets) {
   }
 }
 
+function escapeXml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 function renderPerfSvg(report) {
-  const width = 860;
-  const height = 310;
+  const width = 960;
+  const height = 326;
   const s1 = report.scales[0];
   const s5 = report.scales[1];
 
@@ -218,22 +222,22 @@ function renderPerfSvg(report) {
     .map((c, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
-      const x = 28 + col * 408;
-      const y = 84 + row * 98;
+      const x = 28 + col * 458;
+      const y = 88 + row * 102;
       return `
   <g transform="translate(${x}, ${y})">
-    <rect width="396" height="84" rx="12" fill="#111c33" stroke="#1e293b" stroke-width="1.2" />
-    <rect x="0" y="14" width="4" height="56" rx="2" fill="${c.accent}" />
-    <text x="18" y="25" fill="#94a3b8" font-size="11.5" font-weight="600">${c.title}</text>
-    <text x="18" y="56" fill="#f8fafc" font-size="25" font-weight="800">${c.big}</text>
-    <text x="18" y="74" fill="#94a3b8" font-size="11">${c.sub}</text>
-    <rect x="262" y="12" width="122" height="22" rx="11" fill="#0f172a" stroke="${c.accent}" stroke-opacity="0.45" />
-    <text x="323" y="27" text-anchor="middle" fill="${c.accent}" font-size="10.5" font-weight="600">${c.badge}</text>
+    <rect width="446" height="88" rx="12" fill="#111c33" stroke="#1e293b" stroke-width="1.2" />
+    <rect x="0" y="14" width="4" height="60" rx="2" fill="${c.accent}" />
+    <text x="18" y="26" fill="#94a3b8" font-size="12" font-weight="600">${escapeXml(c.title)}</text>
+    <text x="18" y="58" fill="#f8fafc" font-size="25" font-weight="800">${escapeXml(c.big)}</text>
+    <text x="18" y="77" fill="#94a3b8" font-size="11.5">${escapeXml(c.sub)}</text>
+    <rect x="304" y="12" width="128" height="23" rx="11.5" fill="#0f172a" stroke="${c.accent}" stroke-opacity="0.45" />
+    <text x="368" y="27.5" text-anchor="middle" fill="${c.accent}" font-size="10.5" font-weight="600">${escapeXml(c.badge)}</text>
   </g>`;
     })
     .join("");
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Cinlan Memory v3.0 Performance & Footprint">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Cinlan Memory v3.0 Performance and Footprint">
   <defs>
     <linearGradient id="perfBg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0b1120" />
@@ -242,11 +246,11 @@ function renderPerfSvg(report) {
   </defs>
   <rect width="${width}" height="${height}" rx="16" fill="url(#perfBg)" stroke="#1e293b" stroke-width="1.5" />
   <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
-    <text x="28" y="38" fill="#f8fafc" font-size="19" font-weight="700">Cinlan Memory v3.0 — Real Latency, Throughput &amp; Footprint</text>
-    <text x="28" y="60" fill="#94a3b8" font-size="12">Measured on ${report.platform} · Node ${report.node} · SQLite WAL + sqlite-vec (${report.sqlite_vec ? "active" : "fallback"}) · Entity Graph + Proactive Compiler</text>
+    <text x="28" y="40" fill="#f8fafc" font-size="20" font-weight="700">Cinlan Memory v3.0 — Real Latency, Throughput &amp; Footprint</text>
+    <text x="28" y="64" fill="#94a3b8" font-size="12.5">Measured on ${escapeXml(report.platform)} · Node ${escapeXml(report.node)} · SQLite WAL + sqlite-vec (${report.sqlite_vec ? "active" : "fallback"}) · Entity Graph + Proactive Compiler</text>
     ${cardEls}
-    <text x="28" y="${height - 14}" fill="#64748b" font-size="11">Measured at ${report.measured_at.slice(0, 19).replace("T", " ")} UTC</text>
-    <text x="${width - 28}" y="${height - 14}" text-anchor="end" fill="#64748b" font-size="11">Reproducible: pnpm bench:perf</text>
+    <text x="28" y="${height - 16}" fill="#64748b" font-size="11.5">Measured at ${escapeXml(report.measured_at.slice(0, 19).replace("T", " "))} UTC</text>
+    <text x="${width - 28}" y="${height - 16}" text-anchor="end" fill="#64748b" font-size="11.5">Reproducible: pnpm bench:perf</text>
   </g>
 </svg>
 `;

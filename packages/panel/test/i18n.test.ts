@@ -46,7 +46,8 @@ test("i18n switch toggles zh-CN and en-US cleanly across all panel dictionaries"
   assert.equal(auditActions["asset/import"], "导入资产");
   assert.equal(auditTargets["review"], "审批单");
   assert.equal(menuGroupLabel("工作区"), "工作区");
-  assert.equal(menuGroupLabel("管理"), "管理");
+  assert.equal(menuGroupLabel("协作与资产"), "协作与资产");
+  assert.equal(menuGroupLabel("系统与观测"), "系统与观测");
   assert.equal(roleLabel("admin"), "团队管理员");
   assert.equal(topicName(""), "未分类");
   assert.equal(GROUP_LABEL.ready, "已适配");
@@ -64,14 +65,15 @@ test("i18n switch toggles zh-CN and en-US cleanly across all panel dictionaries"
   assert.equal(auditActions["asset/import"], "Import Asset");
   assert.equal(auditTargets["review"], "Review");
   assert.equal(menuGroupLabel("工作区"), "Workspace");
-  assert.equal(menuGroupLabel("管理"), "Admin");
+  assert.equal(menuGroupLabel("协作与资产"), "Collaboration");
+  assert.equal(menuGroupLabel("系统与观测"), "System & Logs");
   assert.equal(roleLabel("admin"), "Team Admin");
   assert.equal(topicName(""), "Untagged");
   assert.equal(GROUP_LABEL.ready, "Supported");
 
   const menus = menuFor(saUser, "cinlan");
   assert.equal(menus[0]?.label, "Memory Space");
-  assert.equal(menus.find((m) => m.path === "/evolution")?.label, "Evolution & Models");
+  assert.equal(menus.find((m) => m.path === "/evolution")?.label, "Models & Evolution");
 
   assert.match(describeErrorCode("FORBIDDEN"), /permissions/i);
   assert.match(

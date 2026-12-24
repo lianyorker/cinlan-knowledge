@@ -31,7 +31,7 @@ export function UsagePage() {
   if (!app.currentTeam) {
     return (
       <>
-        <PageHeader title={tr("用量", "Usage")} />
+        <PageHeader title={tr("用量统计", "Usage")} />
         <EmptyState title={tr("请先选择团队", "Select a team first")} hint={tr("用量按团队统计。在顶栏切换到某个团队后，这里会显示该团队的注入和打开记录。", "Usage is aggregated per team. Switch to a team in the top bar to inspect injection and open metrics.")} />
       </>
     );
@@ -40,7 +40,7 @@ export function UsagePage() {
   if (!canSee) {
     return (
       <>
-        <PageHeader title={tr("用量", "Usage")} />
+        <PageHeader title={tr("用量统计", "Usage")} />
         <EmptyState title={tr("当前身份看不到用量", "Usage requires Admin privileges")} hint={tr("用量只对 System Admin 和团队管理员开放。", "Usage analytics are available to System Admins and Team Admins only.")} />
       </>
     );
@@ -54,7 +54,7 @@ export function UsagePage() {
   return (
     <>
       <PageHeader
-        title={tr("用量", "Usage")}
+        title={tr("用量统计", "Usage")}
         description={data ? tr(`窗口 ${data.from} ~ ${data.to}（UTC，${data.days} 天）`, `Window ${data.from} ~ ${data.to} (UTC, ${data.days} days)`) : tr("按 UTC 天聚合", "Aggregated by UTC day")}
         actions={
           <Select

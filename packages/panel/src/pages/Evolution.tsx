@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import { Button, Checkbox, Input, MessagePlugin, Select, Switch, Table, Tag, Textarea } from "tdesign-react";
 import { RefreshIcon } from "tdesign-icons-react";
-import { Activity, ArrowUp, Bell, Brain, Compass, Cpu, Database, GitMerge, HardDriveDownload, History, ListTree, Minimize2, Play, ShieldAlert, ShieldCheck, Sparkles, TestTube2, X, Zap } from "lucide-react";
-import type { ActionRes, AssetLink, BackupInfo, CompactReport, IntegrityReport, RetainStrategy, SystemStats, WebhookEvent } from "@cinlan/knowledge-sdk";
-import { useApp } from "../app/context.js";
+import { Bell, Brain, Cpu, Database, HardDriveDownload, Minimize2, Play, ShieldAlert, ShieldCheck, Sparkles, TestTube2, Zap } from "lucide-react";
+import type { ActionRes, BackupInfo, CompactReport, IntegrityReport, RetainStrategy, SystemStats, WebhookEvent } from "@cinlan/knowledge-sdk";
+import { useApp, useNavigate } from "../app/context.js";
 import { EmptyState, ErrorBlock, LoadingState, PageHeader, toApiError, useAsync } from "../app/ui.js";
-import { auditActions, shortId } from "../lib/audit.js";
+import { shortId } from "../lib/audit.js";
 import { formatNumber, formatTime, visibilityLabel } from "../lib/format.js";
 import { canSeeEvolution } from "../lib/roles.js";
 import { tr } from "../lib/i18n.js";
 import "./evolution.css";
+
+type EvoTab = "models" | "schedule" | "ops";
 
 type StatusData = ActionRes<"cognitive/status">;
 type ConsolidateRes = ActionRes<"evolution/consolidate">;
@@ -25,8 +27,21 @@ interface RunBanner {
 
 export function EvolutionPage() {
   const app = useApp();
+  const navigate = useNavigate();
   const allowed = canSeeEvolution(app.verification!);
   const [reloadKey, setReloadKey] = useState(0);
+  const [tab, setTab] = useState<EvoTab>(() => {
+    const raw = app.route.query.get("tab");
+    return raw === "schedule" || raw === "ops" ? raw : "models";
+  });
+  const switchTab = (next: EvoTab) => {
+    setTab(next);
+    const params = new URLSearchParams(location.search);
+    if (next === "models") params.delete("tab");
+    else params.set("tab", next);
+    const qs = params.toString();
+    history.replaceState(history.state, "", qs ? `${location.pathname}?${qs}` : location.pathname);
+  };
 
   const state = useAsync(
     (signal) =>
@@ -38,16 +53,6 @@ export function EvolutionPage() {
   const sysStats = useAsync(
     (signal) => (allowed ? app.call("system/stats", {}, { signal }) : Promise.resolve(null)),
     [allowed, reloadKey],
-  );
-  const graphGovernance = useAsync(
-    (signal) =>
-      allowed && app.currentTeam
-        ? app.call("link/list", { team: app.currentTeam, limit: 100 }, { signal })
-        : Promise.resolve(null),
-    [allowed, app.currentTeam, reloadKey],
-  );
-  const govLinks: AssetLink[] = (graphGovernance.data?.links ?? []).filter(
-    (l) => l.relation === "supersedes" || l.relation === "contradicts",
   );
 
   // LLM 睡眠整理表单
@@ -97,12 +102,7 @@ export function EvolutionPage() {
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [compactReport, setCompactReport] = useState<CompactReport | null>(null);
 
-  // LLM Requests 日志 + Retain & Guard 沙盒状态
-  const [llmOnlyErr, setLlmOnlyErr] = useState(false);
-  const llmLogsState = useAsync(
-    (signal) => (allowed ? app.call("cognitive/llm-logs", { limit: 40, only_errors: llmOnlyErr }, { signal }) : Promise.resolve(null)),
-    [allowed, llmOnlyErr, reloadKey],
-  );
+  // Retain & Guard 沙盒状态
   const [sbStrategy, setSbStrategy] = useState<RetainStrategy>("concise");
   const [sbScope, setSbScope] = useState("global");
   const [sbText, setSbText] = useState("");
@@ -150,9 +150,9 @@ export function EvolutionPage() {
   if (!allowed) {
     return (
       <>
-        <PageHeader title={tr("自进化与模型", "Evolution & Models")} />
+        <PageHeader title={tr("模型与自进化", "Models & Evolution")} />
         <EmptyState
-          title={tr("仅系统管理员可访问自进化与模型控制台", "System Admin required for Evolution & Models")}
+          title={tr("仅系统管理员可访问模型与自进化控制台", "System Admin required for Models & Evolution")}
           hint={tr("大模型端点、语义向量配置与全库自进化调度属于系统级设置，请使用 System Admin 密钥登录。", "LLM endpoints, vector brain settings, and global evolution schedules are system-level settings.")}
         />
       </>
@@ -417,36 +417,6 @@ export function EvolutionPage() {
       refresh();
     });
 
-  const archiveSuperseded = (link: AssetLink) =>
-    runAction(`gov-arc-${link.id}`, async () => {
-      const res = await app.call("asset/set-status", {
-        asset_id: link.to_asset_id,
-        action: "archive",
-        note: `Superseded by ${link.from_title ?? link.from_asset_id}`,
-      });
-      MessagePlugin.success("status" in res ? tr("已提交归档审批", "Submitted archive review") : tr(`已归档旧记忆《${link.to_title ?? link.to_asset_id}》`, `Archived superseded asset "${link.to_title ?? link.to_asset_id}"`));
-      refresh();
-    });
-
-  const mergeSuperseded = (link: AssetLink) =>
-    runAction(`gov-mrg-${link.id}`, async () => {
-      const res = await app.call("asset/merge", {
-        source_asset_id: link.to_asset_id,
-        target_asset_id: link.from_asset_id,
-        append_content: true,
-        note: "Evolution governance merge",
-      });
-      MessagePlugin.success(tr(`已合并到新版 v${res.version} 并归档旧条（迁移 ${res.links_migrated} 条图谱边）`, `Merged into v${res.version} and archived old asset (${res.links_migrated} graph edges migrated)`));
-      refresh();
-    });
-
-  const dismissGovLink = (link: AssetLink) =>
-    runAction(`gov-del-${link.id}`, async () => {
-      await app.call("link/delete", { link_id: link.id });
-      MessagePlugin.success(tr("已解除该关联边", "Graph link dismissed"));
-      refresh();
-    });
-
   const stats: SystemStats | null = sysStats.data ?? null;
 
   const data: StatusData | null = state.data ?? null;
@@ -458,10 +428,10 @@ export function EvolutionPage() {
   return (
     <div className="evo-page">
       <PageHeader
-        title={tr("自进化与模型", "Evolution & Models")}
+        title={tr("模型与自进化", "Models & Evolution")}
         description={tr(
-          "统一配置与监控外部 AGI 记忆引擎：自动工作记忆、语义向量脑、大模型睡眠整理与效用反馈闭环。保存即热生效，密钥仅落服务端 0600 文件。",
-          "Configure and monitor the external AGI memory engine: auto working memory, semantic vector brain, LLM sleep consolidation, and utility feedback loop. Changes take effect immediately; keys are stored exclusively in server-side 0600 files.",
+          "按模块管理大模型与语义向量、自进化调度与通知、提取防护沙盒与系统运维。保存即热生效，密钥仅落服务端 0600 文件。",
+          "Manage LLM & vector endpoints, evolution schedules & alerts, and sandbox & ops in clean tabs. Changes hot-reload immediately.",
         )}
         actions={
           <>
@@ -485,10 +455,31 @@ export function EvolutionPage() {
       {state.loading && !data && <LoadingState text={tr("正在读取自进化引擎状态与模型配置…", "Loading evolution engine telemetry and model configuration…")} />}
 
       {data && tel && cfg && (
-        <div className="evo-layout">
-          <div className="evo-main">
-          {/* 1. 四大引擎实时遥测 */}
-          <section id="evo-overview" className="evo-kpis evo-section-anchor" aria-label={tr("自进化引擎遥测", "Evolution Engine Telemetry")}>
+        <div className="evo-main">
+          {/* 顶部 3 页签（彻底告别 11 屏超长瀑布流与右侧浮窗导航） */}
+          <div className="ck-page-tabs" role="tablist" aria-label={tr("模型与自进化页签", "Models and evolution tabs")} style={{ marginBottom: 0 }}>
+            <button type="button" role="tab" className="ck-page-tab-btn" data-active={tab === "models"} onClick={() => switchTab("models")}>
+              <Brain size={15} />{tr("模型与向量", "Models & Vectors")}
+            </button>
+            <button type="button" role="tab" className="ck-page-tab-btn" data-active={tab === "schedule"} onClick={() => switchTab("schedule")}>
+              <Zap size={15} />{tr("调度与通知", "Schedule & Alerts")}
+            </button>
+            <button type="button" role="tab" className="ck-page-tab-btn" data-active={tab === "ops"} onClick={() => switchTab("ops")}>
+              <Database size={15} />{tr("沙盒与运维", "Sandbox & Ops")}
+            </button>
+            <span style={{ marginLeft: "auto", display: "inline-flex", gap: 14, fontSize: 12.5, alignItems: "center" }}>
+              <a href="/panel/audit?tab=llm" onClick={(e) => { e.preventDefault(); navigate("/panel/audit?tab=llm"); }} style={{ textDecoration: "none", color: "var(--ck-muted)" }}>
+                {tr("LLM 调用日志 →", "LLM Logs →")}
+              </a>
+              <a href="/panel/assets?view=conflicts" onClick={(e) => { e.preventDefault(); navigate("/panel/assets?view=conflicts"); }} style={{ textDecoration: "none", color: "var(--ck-muted)" }}>
+                {tr("冲突治理 →", "Conflicts →")}
+              </a>
+            </span>
+          </div>
+
+          {/* 1. 四大引擎实时遥测（模型与向量页签展示） */}
+          {tab === "models" && (
+          <section id="evo-overview" className="evo-kpis" aria-label={tr("自进化引擎遥测", "Evolution Engine Telemetry")}>
             <article className="evo-kpi">
               <div className="evo-kpi-head">
                 <span>{tr("自动工作记忆", "Auto Working Memory")}</span>
@@ -569,6 +560,7 @@ export function EvolutionPage() {
               </div>
             </article>
           </section>
+          )}
 
           {/* 2. 演练 / 手动执行回执 */}
           {banner && (
@@ -630,8 +622,9 @@ export function EvolutionPage() {
             </section>
           )}
 
-          {/* 3. 三块可视化配置表单 */}
-          <section className="evo-grid" aria-label={tr("模型与自进化配置", "Models and Evolution Settings")}>
+          {/* 3. 配置表单（按 Tab 分区展示） */}
+          {tab === "models" && (
+          <section className="evo-grid" aria-label={tr("模型与向量配置", "Models and Vector Settings")}>
             {/* 卡片 A：大模型 LLM 配置 */}
             <article id="evo-llm" className="evo-card evo-section-anchor">
               <div className="evo-card-head">
@@ -897,7 +890,12 @@ export function EvolutionPage() {
                 </Button>
               </div>
             </article>
+          </section>
+          )}
 
+          {tab === "schedule" && (
+          <>
+          <section className="evo-grid" aria-label={tr("调度与通知配置", "Schedule and Alerts")}>
             {/* 卡片 C：外部 AGI 自进化与自动配装调度 */}
             <article id="evo-auto" className="evo-card evo-card-full evo-section-anchor">
               <div className="evo-card-head">
@@ -1069,8 +1067,8 @@ export function EvolutionPage() {
             </article>
           </section>
 
-          {/* 4. 工作记忆显著性 Top 15 实时预览 */}
-          <section id="evo-salience" className="evo-card evo-section-anchor" aria-label={tr("工作记忆显著性预览", "Working Memory Salience Preview")}>
+            {/* 4. 工作记忆显著性 Top 15 实时预览 */}
+          <section id="evo-salience" className="evo-card" aria-label={tr("工作记忆显著性预览", "Working Memory Salience Preview")}>
             <div className="evo-card-head">
               <div>
                 <h2>{tr("工作记忆显著性 Top 15 实时预览", "Working Memory Salience Top 15 Live Queue")}</h2>
@@ -1152,106 +1150,13 @@ export function EvolutionPage() {
               />
             )}
           </section>
-
-          {/* 4.5 图谱替代与冲突一键治理 */}
-          {app.currentTeam && govLinks.length > 0 && (
-            <section id="evo-governance" className="evo-card evo-section-anchor" aria-label={tr("图谱替代与冲突治理", "Graph Supersede & Conflict Governance")}>
-              <div className="evo-card-head">
-                <div>
-                  <h2>
-                    <GitMerge size={17} /> {tr(`已被替代与冲突记忆治理（${govLinks.length}）`, `Superseded & Conflicting Memories (${govLinks.length})`)}
-                  </h2>
-                  <p>
-                    {tr(
-                      "图谱识别出新版替代旧版（supersedes）或内容冲突（contradicts）的活跃记忆对，可一键合并、归档旧条或解除误报关联。",
-                      "Active memory pairs flagged as supersedes or contradicts in the knowledge graph — merge, archive outdated entries, or dismiss false positives in one click.",
-                    )}
-                  </p>
-                </div>
-              </div>
-              <Table
-                rowKey="id"
-                data={govLinks}
-                size="small"
-                columns={[
-                  {
-                    colKey: "relation",
-                    title: tr("关系", "Relation"),
-                    width: 104,
-                    cell: ({ row }) => (
-                      <Tag size="small" variant="light" theme={row.relation === "contradicts" ? "danger" : "warning"}>
-                        {row.relation === "contradicts" ? tr("内容冲突", "Contradicts") : tr("已被替代", "Superseded")}
-                      </Tag>
-                    ),
-                  },
-                  {
-                    colKey: "from",
-                    title: tr("新版 / 起点记忆", "Newer / Source Memory"),
-                    cell: ({ row }) => (
-                      <div>
-                        <strong>{row.from_title || row.from_asset_id}</strong>
-                        <div className="evo-run-detail">{row.note || shortId(row.from_asset_id)}</div>
-                      </div>
-                    ),
-                  },
-                  {
-                    colKey: "to",
-                    title: tr("旧版 / 对端记忆", "Older / Target Memory"),
-                    cell: ({ row }) => (
-                      <div>
-                        <span>{row.to_title || row.to_asset_id}</span>
-                        <div className="evo-run-detail">{shortId(row.to_asset_id)}</div>
-                      </div>
-                    ),
-                  },
-                  {
-                    colKey: "ops",
-                    title: tr("治理操作", "Actions"),
-                    width: 250,
-                    cell: ({ row }) => (
-                      <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-                        {row.relation === "supersedes" && (
-                          <>
-                            <Button
-                              size="small"
-                              variant="outline"
-                              loading={busy === `gov-mrg-${row.id}`}
-                              disabled={busy !== null}
-                              onClick={() => void mergeSuperseded(row)}
-                            >
-                              {tr("合并到新版", "Merge into Newer")}
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="outline"
-                              theme="warning"
-                              loading={busy === `gov-arc-${row.id}`}
-                              disabled={busy !== null}
-                              onClick={() => void archiveSuperseded(row)}
-                            >
-                              {tr("归档旧条", "Archive Older")}
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          size="small"
-                          variant="text"
-                          loading={busy === `gov-del-${row.id}`}
-                          disabled={busy !== null}
-                          onClick={() => void dismissGovLink(row)}
-                        >
-                          {tr("忽略关联", "Dismiss")}
-                        </Button>
-                      </span>
-                    ),
-                  },
-                ]}
-              />
-            </section>
+          </>
           )}
 
+          {tab === "ops" && (
+          <>
           {/* 5. 系统健康与数据备份（SA 运维入口） */}
-          <section id="evo-health" className="evo-card evo-section-anchor" aria-label={tr("系统健康与数据备份", "System Health & Backups")}>
+          <section id="evo-health" className="evo-card" aria-label={tr("系统健康与数据备份", "System Health & Backups")}>
             <div className="evo-card-head">
               <div>
                 <h2>
@@ -1517,253 +1422,10 @@ export function EvolutionPage() {
               </div>
             )}
           </section>
-
-          {/* 5c. LLM / 向量请求可观测日志 */}
-          <section id="evo-llm-logs" className="evo-card evo-section-anchor" aria-label={tr("LLM 请求日志", "LLM Requests Log")}>
-            <div className="evo-card-head">
-              <div>
-                <h2>
-                  <Activity size={17} />
-                  {tr("LLM Requests 调用可观测日志", "LLM Requests Observability")}
-                </h2>
-                <p>
-                  {tr(
-                    "记录反思问答、活页面刷新、策略提取与技能蒸馏的耗时、Token 与脱敏错误，绝不留存任何明文密钥或私有正文。",
-                    "Tracks latency, tokens, and secret-redacted errors for Reflect, Living Pages, Extraction, and Skill Distillation — never logs secrets or private bodies.",
-                  )}
-                </p>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 12.5, color: "var(--ck-muted)" }}>{tr("仅看失败", "Errors only")}</span>
-                <Switch value={llmOnlyErr} onChange={(v) => setLlmOnlyErr(Boolean(v))} />
-              </div>
-            </div>
-            {llmLogsState.data && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-                <Tag variant="light">{tr("总计", "Total")}: {llmLogsState.data.summary.total}</Tag>
-                <Tag variant="light" theme="success">{tr("成功", "OK")}: {llmLogsState.data.summary.ok}</Tag>
-                <Tag variant="light" theme={llmLogsState.data.summary.failed > 0 ? "danger" : "default"}>
-                  {tr("失败", "Failed")}: {llmLogsState.data.summary.failed}
-                </Tag>
-                <Tag variant="light" theme="primary">
-                  {tr("平均耗时", "Avg Latency")}: {llmLogsState.data.summary.avg_latency_ms} ms
-                </Tag>
-                <Tag variant="light">{tr("累计 Token", "Total Tokens")}: {formatNumber(llmLogsState.data.summary.total_tokens)}</Tag>
-              </div>
-            )}
-            {llmLogsState.loading ? (
-              <LoadingState text={tr("正在读取 LLM 调用日志…", "Loading LLM request logs…")} />
-            ) : (llmLogsState.data?.logs.length ?? 0) === 0 ? (
-              <EmptyState
-                title={tr("暂无 LLM 调用记录", "No LLM request logs yet")}
-                hint={tr("执行 AI 深度问答、活页面刷新或沙盒提取后，调用遥测将自动记录在此。", "Run Agentic Reflect, Living Page refresh, or Sandbox extraction to see telemetry here.")}
-              />
-            ) : (
-              <Table
-                rowKey="id"
-                size="small"
-                data={llmLogsState.data!.logs}
-                columns={[
-                  { colKey: "operation", title: tr("操作", "Operation"), width: 150, cell: ({ row }) => <code>{row.operation}</code> },
-                  { colKey: "model", title: tr("模型", "Model"), width: 170 },
-                  {
-                    colKey: "ok",
-                    title: tr("状态", "Status"),
-                    width: 80,
-                    cell: ({ row }) => <Tag size="small" variant="light" theme={row.ok ? "success" : "danger"}>{row.ok ? "OK" : "ERR"}</Tag>,
-                  },
-                  { colKey: "latency_ms", title: tr("耗时", "Latency"), width: 90, cell: ({ row }) => `${row.latency_ms} ms` },
-                  {
-                    colKey: "tokens",
-                    title: "Tokens",
-                    width: 110,
-                    cell: ({ row }) =>
-                      row.prompt_tokens !== null || row.completion_tokens !== null
-                        ? `${row.prompt_tokens ?? 0} / ${row.completion_tokens ?? 0}`
-                        : `${row.prompt_chars}c`,
-                  },
-                  {
-                    colKey: "error",
-                    title: tr("脱敏详情", "Redacted Detail"),
-                    cell: ({ row }) => <span className="evo-run-detail">{row.error ?? "—"}</span>,
-                  },
-                  { colKey: "created_at", title: tr("时间", "Time"), width: 150, cell: ({ row }) => formatTime(row.created_at) },
-                ]}
-              />
-            )}
-          </section>
-
-          {/* 6. 最近自进化与配置审计流水 */}
-          <section id="evo-runs" className="evo-card evo-section-anchor" aria-label={tr("最近自进化流水", "Recent Evolution Runs")}>
-            <div className="evo-card-head">
-              <div>
-                <h2>{tr("最近自进化与模型操作流水", "Recent Evolution & Model Audit Stream")}</h2>
-                <p>
-                  {tr(
-                    "自动采纳、自动归档、自动配装、自动归类、心智模型蒸馏、效用反馈与配置热更新全留痕。",
-                    "Full audit trail of auto-adoption, auto-archiving, auto-loadout, auto-tagging, mental-model distillation, feedback, and runtime config updates.",
-                  )}
-                </p>
-              </div>
-            </div>
-            {data.recent_runs.length === 0 ? (
-              <EmptyState
-                title={tr("暂无自进化流水", "No evolution runs yet")}
-                hint={tr("点击上方「立即自进化」或「立即睡眠整理」触发首轮运行。", "Click 'Run Evolution' or 'Consolidate Now' above to trigger the first run.")}
-              />
-            ) : (
-              <Table
-                rowKey="id"
-                data={data.recent_runs}
-                size="small"
-                columns={[
-                  {
-                    colKey: "action",
-                    title: tr("动作", "Action"),
-                    width: 190,
-                    cell: ({ row }) => (
-                      <div>
-                        <strong>{auditActions[row.action] ?? row.action}</strong>
-                        <div className="evo-run-detail">{row.action}</div>
-                      </div>
-                    ),
-                  },
-                  {
-                    colKey: "target",
-                    title: tr("对象", "Target"),
-                    width: 150,
-                    cell: ({ row }) => (row.target_id ? <code>{shortId(row.target_id)}</code> : "—"),
-                  },
-                  {
-                    colKey: "detail",
-                    title: tr("摘要", "Summary"),
-                    cell: ({ row }) => <span className="evo-run-detail">{JSON.stringify(row.detail)}</span>,
-                  },
-                  {
-                    colKey: "at",
-                    title: tr("时间", "Time"),
-                    width: 150,
-                    cell: ({ row }) => formatTime(row.at),
-                  },
-                ]}
-              />
-            )}
-          </section>
-          </div>
-          <EvolutionQuickNav hasGovernance={Boolean(app.currentTeam && govLinks.length > 0)} />
+          </>
+          )}
         </div>
       )}
     </div>
-  );
-}
-
-const QUICK_NAV_ITEMS = [
-  { id: "evo-overview", zh: "状态总览", en: "Overview", icon: Compass },
-  { id: "evo-llm", zh: "大模型 LLM", en: "LLM Settings", icon: Brain },
-  { id: "evo-embedding", zh: "语义向量脑", en: "Vector Brain", icon: Cpu },
-  { id: "evo-auto", zh: "自进化调度", en: "Auto-Evolution", icon: Zap },
-  { id: "evo-webhook", zh: "事件 Webhook", en: "Event Webhook", icon: Bell },
-  { id: "evo-salience", zh: "显著性 Top 15", en: "Salience Top 15", icon: ListTree },
-  { id: "evo-governance", zh: "图谱冲突治理", en: "Graph Governance", icon: GitMerge, governanceOnly: true },
-  { id: "evo-health", zh: "健康与备份", en: "Health & Backup", icon: Database },
-  { id: "evo-sandbox", zh: "提取防护沙盒", en: "Guard Sandbox", icon: ShieldAlert },
-  { id: "evo-llm-logs", zh: "LLM 调用日志", en: "LLM Requests", icon: Activity },
-  { id: "evo-runs", zh: "操作流水", en: "Audit Stream", icon: History },
-] as const;
-
-function EvolutionQuickNav({ hasGovernance }: { hasGovernance: boolean }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [active, setActive] = useState("evo-overview");
-  const items = QUICK_NAV_ITEMS.filter((it) => !("governanceOnly" in it && it.governanceOnly) || hasGovernance);
-
-  useEffect(() => {
-    const scroller = document.querySelector(".ck-main");
-    if (!scroller) return;
-    const track = () => {
-      const topLine = scroller.getBoundingClientRect().top + 140;
-      let cur = items[0]?.id ?? "evo-overview";
-      for (const it of items) {
-        const el = document.getElementById(it.id);
-        if (el && el.getBoundingClientRect().top <= topLine) cur = it.id;
-      }
-      if (scroller.scrollHeight - scroller.scrollTop <= scroller.clientHeight + 4) {
-        cur = items[items.length - 1]?.id ?? cur;
-      }
-      setActive(cur);
-    };
-    track();
-    scroller.addEventListener("scroll", track, { passive: true });
-    return () => scroller.removeEventListener("scroll", track);
-  }, [hasGovernance]);
-
-  const jump = (id: string) => {
-    setActive(id);
-    setDrawerOpen(false);
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  const scrollTop = () => {
-    const scroller = document.querySelector(".ck-main");
-    if (scroller) scroller.scrollTo({ top: 0, behavior: "smooth" });
-    else window.scrollTo({ top: 0, behavior: "smooth" });
-    setActive("evo-overview");
-    setDrawerOpen(false);
-  };
-
-  const navList = (closable: boolean) => (
-    <nav className="evo-quick-nav-card" aria-label={tr("快捷导航", "Quick Navigation")}>
-      <div className="evo-quick-nav-head">
-        <span>{tr("快捷导航", "Quick Nav")}</span>
-        {closable && (
-          <button type="button" aria-label={tr("收起快捷导航", "Collapse quick navigation")} onClick={() => setDrawerOpen(false)}>
-            <X size={13} />
-          </button>
-        )}
-      </div>
-      {items.map((it) => {
-        const Icon = it.icon;
-        return (
-          <button
-            key={it.id}
-            type="button"
-            className="evo-quick-nav-item"
-            data-active={active === it.id ? "true" : undefined}
-            onClick={() => jump(it.id)}
-          >
-            <Icon size={13} />
-            <span>{tr(it.zh, it.en)}</span>
-          </button>
-        );
-      })}
-      <div className="evo-quick-nav-foot">
-        <button type="button" className="evo-quick-nav-item" onClick={scrollTop}>
-          <ArrowUp size={13} />
-          <span>{tr("回到顶部", "Back to Top")}</span>
-        </button>
-      </div>
-    </nav>
-  );
-
-  return (
-    <>
-      <aside className="evo-quick-rail" aria-label={tr("快捷导航栏", "Quick Navigation Rail")}>
-        {navList(false)}
-      </aside>
-      <aside className="evo-quick-fab-wrap" aria-label={tr("移动端快捷导航", "Mobile Quick Navigation")}>
-        {drawerOpen ? (
-          navList(true)
-        ) : (
-          <button
-            type="button"
-            className="evo-quick-nav-fab"
-            title={tr("快捷导航", "Quick Nav")}
-            aria-label={tr("展开快捷导航", "Open quick navigation")}
-            onClick={() => setDrawerOpen(true)}
-          >
-            <Compass size={18} />
-          </button>
-        )}
-      </aside>
-    </>
   );
 }
