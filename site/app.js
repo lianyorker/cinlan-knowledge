@@ -138,85 +138,67 @@ document.getElementById("copy-code")?.addEventListener("click", async () => {
   } catch {}
 });
 
-// Interactive 4D Cognitive Memory Graph
-function buildGraph() {
-  const labels = [
-    ["硬铁律: 禁止重载防火墙", "Directive: No Firewall Reload", "causal"],
-    ["活页: 系统架构拓扑", "Living Page: Component Map", "semantic"],
-    ["实体: postgres-pgvector", "Entity: postgres-pgvector", "entity"],
-    ["推演假设: 多路径超时隔离", "Hypothesis: Multi-Path Timeout", "causal"],
-    ["决策树: 高并发反压策略", "Decision Model: Backpressure", "causal"],
-    ["时间窗: 2026-12 发布变更", "Temporal: 2026-12 Rollout", "temporal"],
-    ["实体: redis-pubsub-bus", "Entity: redis-pubsub-bus", "entity"],
-    ["经验: Symlink 零停机回滚", "Experience: Symlink Rollback", "semantic"],
-    ["技能: 自动故障自愈 SOP", "Skill: Self-Healing Runbook", "semantic"],
-    ["轨迹: 连接池耗尽复盘", "Trajectory: Pool Exhaustion", "temporal"],
-    ["实体: context-compiler", "Entity: context-compiler", "entity"],
-    ["防护: Prompt Injection 拦截", "Guard: Injection Defense", "causal"],
-    ["观察: 向量召回 p50 11ms", "Observation: Vector p50 11ms", "temporal"],
-    ["实体: sqlite-vec-hnsw", "Entity: sqlite-vec-hnsw", "entity"],
-    ["决策树: 跨节点 SSE 广播", "Decision: Cross-Node SSE", "causal"],
-    ["活页: 关键架构决策记录", "Living Page: Key Decisions", "semantic"],
-    ["时间窗: 昨日权限策略校准", "Temporal: ACL Calibration", "temporal"],
-    ["假设: 冷记忆自动降级目录", "Hypothesis: Cold Downgrade", "causal"],
-    ["实体: mcp-18-tools", "Entity: mcp-18-tools", "entity"],
-    ["经验: 跨语言混合重排 RRF", "Experience: Bilingual RRF", "semantic"],
-    ["轨迹: 增量构建缓存优化", "Trajectory: Build Caching", "temporal"],
-    ["实体: nginx-sse-upstream", "Entity: nginx-sse-upstream", "entity"],
-    ["观察: 内存峰值稳定 168MB", "Observation: 168MB Peak RSS", "temporal"],
-    ["技能: Git 仓库冷启动索引", "Skill: Git Cold-Start Index", "semantic"],
-    ["决策树: 隐私可见边界隔离", "Decision: Privacy Boundary", "causal"],
-    ["活页: 线上运维与备份手册", "Living Page: Ops Runbook", "semantic"],
-    ["实体: trajectory-dreamer", "Entity: trajectory-dreamer", "entity"],
-    ["假设: 替代边自动降权旧知", "Hypothesis: Supersedes Decay", "causal"],
-  ];
-
-  const nodes = labels.map(([zh, en, kind], i) => {
-    const phi = Math.acos(1 - (2 * (i + 0.5)) / labels.length);
-    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
-    const radius = 0.62 + ((i * 37) % 10) * 0.036;
-    return {
-      zh,
-      en,
-      kind,
-      x: radius * Math.sin(phi) * Math.cos(theta),
-      y: radius * Math.cos(phi),
-      z: radius * Math.sin(phi) * Math.sin(theta),
-      r: i % 5 === 0 ? 6.2 : i % 3 === 0 ? 4.8 : 3.6,
-    };
-  });
-
-  const edges = [];
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const dist = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y, nodes[i].z - nodes[j].z);
-      if (dist < 0.72 || (nodes[i].kind === nodes[j].kind && dist < 0.96 && (i + j) % 2 === 0)) {
-        edges.push({ a: i, b: j, kind: nodes[i].kind });
-      }
-    }
-  }
-  return { nodes, edges };
-}
+// Interactive 3D Spiral Galaxy Star Map (powered by ./galaxy.js)
+const MEMORY_ITEMS = [
+  { zh: "硬铁律: 禁止重载防火墙", en: "Directive: No Firewall Reload", kind: "causal" },
+  { zh: "活页: 系统架构拓扑", en: "Living Page: Component Map", kind: "semantic" },
+  { zh: "实体: postgres-pgvector", en: "Entity: postgres-pgvector", kind: "entity" },
+  { zh: "推演假设: 多路径超时隔离", en: "Hypothesis: Multi-Path Timeout", kind: "causal" },
+  { zh: "决策树: 高并发反压策略", en: "Decision Model: Backpressure", kind: "causal" },
+  { zh: "时间窗: 2026-12 发布变更", en: "Temporal: 2026-12 Rollout", kind: "temporal" },
+  { zh: "实体: redis-pubsub-bus", en: "Entity: redis-pubsub-bus", kind: "entity" },
+  { zh: "经验: Symlink 零停机回滚", en: "Experience: Symlink Rollback", kind: "semantic" },
+  { zh: "技能: 自动故障自愈 SOP", en: "Skill: Self-Healing Runbook", kind: "semantic" },
+  { zh: "轨迹: 连接池耗尽复盘", en: "Trajectory: Pool Exhaustion", kind: "temporal" },
+  { zh: "实体: context-compiler", en: "Entity: context-compiler", kind: "entity" },
+  { zh: "防护: Prompt Injection 拦截", en: "Guard: Injection Defense", kind: "causal" },
+  { zh: "观察: 向量召回 p50 11ms", en: "Observation: Vector p50 11ms", kind: "temporal" },
+  { zh: "实体: sqlite-vec-hnsw", en: "Entity: sqlite-vec-hnsw", kind: "entity" },
+  { zh: "决策树: 跨节点 SSE 广播", en: "Decision: Cross-Node SSE", kind: "causal" },
+  { zh: "活页: 关键架构决策记录", en: "Living Page: Key Decisions", kind: "semantic" },
+  { zh: "时间窗: 昨日权限策略校准", en: "Temporal: ACL Calibration", kind: "temporal" },
+  { zh: "假设: 冷记忆自动降级目录", en: "Hypothesis: Cold Downgrade", kind: "causal" },
+  { zh: "实体: mcp-18-tools", en: "Entity: mcp-18-tools", kind: "entity" },
+  { zh: "经验: 跨语言混合重排 RRF", en: "Experience: Bilingual RRF", kind: "semantic" },
+  { zh: "轨迹: 增量构建缓存优化", en: "Trajectory: Build Caching", kind: "temporal" },
+  { zh: "实体: nginx-sse-upstream", en: "Entity: nginx-sse-upstream", kind: "entity" },
+  { zh: "观察: 内存峰值稳定 168MB", en: "Observation: 168MB Peak RSS", kind: "temporal" },
+  { zh: "技能: Git 仓库冷启动索引", en: "Skill: Git Cold-Start Index", kind: "semantic" },
+  { zh: "决策树: 隐私可见边界隔离", en: "Decision: Privacy Boundary", kind: "causal" },
+  { zh: "活页: 线上运维与备份手册", en: "Living Page: Ops Runbook", kind: "semantic" },
+  { zh: "实体: trajectory-dreamer", en: "Entity: trajectory-dreamer", kind: "entity" },
+  { zh: "假设: 替代边自动降权旧知", en: "Hypothesis: Supersedes Decay", kind: "causal" },
+];
 
 function initCanvas() {
   const canvas = document.getElementById("brain-canvas");
   const tooltip = document.getElementById("graph-tooltip");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!canvas || !window.CinlanGalaxy) return;
 
-  const graph = buildGraph();
   const active = { semantic: true, temporal: true, entity: true, causal: true };
   let paused = false;
-  let rotY = 0.35;
-  let rotX = 0.22;
-  let dragging = false;
-  let lastX = 0;
-  let lastY = 0;
-  let projected = [];
+
+  const ctrl = window.CinlanGalaxy.mount(canvas, {
+    items: MEMORY_ITEMS,
+    colors: EDGE_COLORS,
+    active,
+    onHover: (hit) => {
+      if (!tooltip) return;
+      if (hit) {
+        tooltip.hidden = false;
+        tooltip.style.left = `${hit.x}px`;
+        tooltip.style.top = `${hit.y}px`;
+        tooltip.querySelector("i").style.background = EDGE_COLORS[hit.node.kind];
+        tooltip.querySelector("span").textContent = lang === "en" ? hit.node.en : hit.node.zh;
+      } else {
+        tooltip.hidden = true;
+      }
+    },
+  });
 
   document.getElementById("graph-pause")?.addEventListener("click", (e) => {
     paused = !paused;
+    ctrl?.setPaused(paused);
     const btn = e.currentTarget;
     btn.setAttribute("data-zh", paused ? "继续" : "暂停");
     btn.setAttribute("data-en", paused ? "Play" : "Pause");
@@ -224,8 +206,7 @@ function initCanvas() {
   });
 
   document.getElementById("graph-reset")?.addEventListener("click", () => {
-    rotX = 0.22;
-    rotY = 0.35;
+    ctrl?.reset();
   });
 
   for (const chip of document.querySelectorAll(".legend-chip")) {
@@ -235,133 +216,6 @@ function initCanvas() {
       chip.setAttribute("data-on", String(active[k]));
     });
   }
-
-  canvas.addEventListener("pointerdown", (e) => {
-    dragging = true;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
-  });
-  canvas.addEventListener("pointermove", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    if (dragging) {
-      rotY += (e.clientX - lastX) * 0.008;
-      rotX = Math.max(-1.2, Math.min(1.2, rotX + (e.clientY - lastY) * 0.008));
-      lastX = e.clientX;
-      lastY = e.clientY;
-      if (tooltip) tooltip.hidden = true;
-      return;
-    }
-    let best = null;
-    for (const p of projected) {
-      if (!active[p.node.kind]) continue;
-      const d = Math.hypot(p.sx - mx, p.sy - my);
-      if (d < 18 && (!best || d < best.d)) best = { p, d };
-    }
-    if (tooltip) {
-      if (best) {
-        tooltip.hidden = false;
-        tooltip.style.left = `${best.p.sx}px`;
-        tooltip.style.top = `${best.p.sy}px`;
-        tooltip.querySelector("i").style.background = EDGE_COLORS[best.p.node.kind];
-        tooltip.querySelector("span").textContent = lang === "en" ? best.p.node.en : best.p.node.zh;
-      } else {
-        tooltip.hidden = true;
-      }
-    }
-  });
-  canvas.addEventListener("pointerup", () => { dragging = false; });
-  canvas.addEventListener("pointerleave", () => {
-    dragging = false;
-    if (tooltip) tooltip.hidden = true;
-  });
-
-  function render() {
-    const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(260, Math.round(rect.width));
-    const h = Math.max(260, Math.round(rect.height));
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    if (!paused && !dragging) rotY += 0.0038;
-
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, w, h);
-
-    const cx = w / 2;
-    const cy = h / 2;
-    const radiusPx = Math.min(w, h) * 0.42;
-    const aura = ctx.createRadialGradient(cx, cy, 12, cx, cy, radiusPx * 1.25);
-    if (dark) {
-      aura.addColorStop(0, "rgba(56, 189, 248, 0.16)");
-      aura.addColorStop(0.55, "rgba(139, 92, 246, 0.08)");
-      aura.addColorStop(1, "rgba(15, 23, 42, 0)");
-    } else {
-      aura.addColorStop(0, "rgba(83, 68, 220, 0.11)");
-      aura.addColorStop(0.55, "rgba(14, 165, 233, 0.05)");
-      aura.addColorStop(1, "rgba(255, 255, 255, 0)");
-    }
-    ctx.fillStyle = aura;
-    ctx.fillRect(0, 0, w, h);
-
-    const cosY = Math.cos(rotY);
-    const sinY = Math.sin(rotY);
-    const cosX = Math.cos(rotX);
-    const sinX = Math.sin(rotX);
-
-    projected = graph.nodes.map((node) => {
-      const x1 = node.x * cosY - node.z * sinY;
-      const z1 = node.x * sinY + node.z * cosY;
-      const y2 = node.y * cosX - z1 * sinX;
-      const z2 = node.y * sinX + z1 * cosX;
-      const scale = 2.6 / (2.6 - z2);
-      return { node, sx: cx + x1 * radiusPx * scale, sy: cy + y2 * radiusPx * scale, z: z2, scale };
-    });
-
-    for (const e of graph.edges) {
-      if (!active[e.kind]) continue;
-      const pa = projected[e.a];
-      const pb = projected[e.b];
-      ctx.beginPath();
-      ctx.moveTo(pa.sx, pa.sy);
-      ctx.lineTo(pb.sx, pb.sy);
-      ctx.strokeStyle = EDGE_COLORS[e.kind];
-      ctx.globalAlpha = Math.max(0.08, Math.min(0.45, ((pa.z + pb.z) / 2 + 1.1) * 0.24));
-      ctx.lineWidth = 1.05;
-      ctx.stroke();
-    }
-
-    const sorted = [...projected].sort((a, b) => a.z - b.z);
-    for (const p of sorted) {
-      if (!active[p.node.kind]) continue;
-      const color = EDGE_COLORS[p.node.kind];
-      const alpha = Math.max(0.32, Math.min(1, (p.z + 1.15) * 0.52));
-      const r = p.node.r * (0.72 + p.scale * 0.28);
-      ctx.globalAlpha = alpha * 0.35;
-      ctx.beginPath();
-      ctx.arc(p.sx, p.sy, r * 2.1, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(p.sx, p.sy, r * 0.42, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-    }
-
-    ctx.restore();
-    requestAnimationFrame(render);
-  }
-  requestAnimationFrame(render);
 }
 
 applyTheme();
