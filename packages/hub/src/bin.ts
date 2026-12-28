@@ -172,6 +172,7 @@ async function serve(argv: string[]): Promise<void> {
             const out = evolutionTick(db, {
               adoptAfterHours: liveEvo.adoptAfterHours,
               archiveAfterDays: liveEvo.archiveAfterDays,
+              supersededArchiveAfterDays: liveEvo.supersededArchiveAfterDays ?? 7,
               autoLoadout: liveEvo.autoLoadout,
               autoBudgetChars: liveEvo.autoBudgetChars,
               autoInjectMax: liveEvo.autoInjectMax,

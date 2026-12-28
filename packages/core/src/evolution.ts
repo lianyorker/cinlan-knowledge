@@ -34,6 +34,8 @@ export interface EvolutionOptions {
   adoptAfterHours: number;
   /** 无实证标记的草稿超过该天数 → 自动归档 */
   archiveAfterDays: number;
+  /** 私有被替代（supersedes）旧条超过该天数后自动归档；默认 7 天，0 表示关闭。 */
+  supersededArchiveAfterDays?: number;
   /** 是否运行自动工作记忆配装调度（M1；缺省 false，保持历史契约兼容） */
   autoLoadout?: boolean;
   /** 自动调度允许占用的总注入字符上限（含已有手工/模板注入估算），默认 4500 */
@@ -58,6 +60,7 @@ export interface EvolutionResult {
   archived: string[];
   demoted?: string[];
   expired?: string[];
+  superseded_archived?: string[];
   auto_loadout?: AutoLoadoutSummary;
 }
 
@@ -97,6 +100,7 @@ export function hasEvidenceMarker(title: string, content: string): boolean {
 const DEFAULT_AUTO_BUDGET_CHARS = 4500;
 const DEFAULT_AUTO_INJECT_MAX = 6;
 const DEFAULT_AUTO_CATALOG_MAX = 25;
+const DEFAULT_SUPERSEDED_ARCHIVE_DAYS = 7;
 /** 单条记忆自动进 <core> 全文注入的最大正文字符数；超长参考文档降级进 <catalog> 按需打开。 */
 const AUTO_INJECT_ITEM_MAX_CHARS = 2400;
 const AUTO_INJECT_ATOM_MAX_CHARS = 1400;
@@ -272,6 +276,69 @@ function autoExpireStalePrivate(db: Db, now: Date): string[] {
   }
   return expired;
 }
+/**
+ * 私有被替代旧条自动归档：
+ * - 仅针对 visibility = 'private' 且 status IN ('active', 'deprecated') 的被替代旧条（绝不静默归档团队共享资产）；
+ * - supersedes 边已存在 ≥ days 天（给足人工撤销误报窗口）；
+ * - 替代新版仍处于 active 且未过期，且旧条所有者可读（同人私有或团队可见）；
+ * - 旧条在替代边建立后未被手工修订，且未被活跃 Agent 手工/模板固定绑定；
+ * - 归档而非物理删除，可随时通过 knowledge_restore / 资产库恢复，每步写 audit 留痕。
+ */
+function autoArchiveSupersededPrivate(db: Db, days: number, now: Date): string[] {
+  if (days <= 0) return [];
+  const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const nowStr = now.toISOString();
+  const rows = db
+    .prepare(
+      `SELECT l.id AS link_id, l.from_asset_id AS from_id, l.to_asset_id AS to_id, l.created_at AS linked_at
+         FROM asset_link l
+         JOIN asset old_a ON old_a.id = l.to_asset_id
+         JOIN asset new_a ON new_a.id = l.from_asset_id
+        WHERE l.relation = 'supersedes'
+          AND l.created_at <= ?
+          AND old_a.visibility = 'private'
+          AND old_a.status IN ('active', 'deprecated')
+          AND old_a.updated_at <= l.created_at
+          AND new_a.status = 'active'
+          AND (new_a.expires_at IS NULL OR new_a.expires_at > ?)
+          AND (new_a.owner_user_id = old_a.owner_user_id OR new_a.visibility = 'team')
+          AND NOT EXISTS (
+            SELECT 1 FROM agent_asset aa
+            JOIN agent ag ON ag.id = aa.agent_id
+            WHERE aa.asset_id = old_a.id AND ag.status = 'active' AND aa.source IN ('manual', 'template')
+          )
+        ORDER BY l.created_at ASC, l.id ASC`,
+    )
+    .all(cutoff, nowStr) as unknown as { link_id: string; from_id: string; to_id: string; linked_at: string }[];
+
+  const archived: string[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (seen.has(r.to_id)) continue;
+    seen.add(r.to_id);
+    const asset = reloadAsset(db, r.to_id);
+    if (asset.visibility !== "private" || (asset.status !== "active" && asset.status !== "deprecated")) continue;
+    withTx(db, () => {
+      applyStatus(db, asset, "archived");
+      writeAudit(db, {
+        action: "evolution/auto-archive-superseded",
+        actor_user_id: asset.owner_user_id,
+        target_type: "asset",
+        target_id: asset.id,
+        detail: {
+          reason: "superseded private asset past threshold",
+          superseded_by: r.from_id,
+          link_id: r.link_id,
+          linked_at: r.linked_at,
+          superseded_archive_after_days: days,
+        },
+      });
+    });
+    archived.push(asset.id);
+  }
+  return archived;
+}
+
 function autoDemoteByFeedback(db: Db, feedbackMap: Map<string, FeedbackSummary>): string[] {
   const demoted: string[] = [];
   for (const [assetId, fb] of feedbackMap) {
@@ -567,6 +634,10 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
   if (!Number.isFinite(options.archiveAfterDays) || options.archiveAfterDays < 0) {
     throw invalid("invalid argument", ["archive_after_days must be a non-negative number"]);
   }
+  const supersededDays = options.supersededArchiveAfterDays ?? DEFAULT_SUPERSEDED_ARCHIVE_DAYS;
+  if (!Number.isFinite(supersededDays) || supersededDays < 0) {
+    throw invalid("invalid argument", ["superseded_archive_after_days must be a non-negative number"]);
+  }
   const now = options.now ?? new Date();
   const rows = db
     .prepare(
@@ -625,6 +696,7 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
   const feedbackMap = feedbackScoresByAsset(db, 90, now);
   const demoted = autoDemoteByFeedback(db, feedbackMap);
   const expired = autoExpireStalePrivate(db, now);
+  const supersededArchived = autoArchiveSupersededPrivate(db, supersededDays, now);
 
   const autoSummary =
     options.autoLoadout === true
@@ -642,6 +714,7 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
     archived,
     ...(demoted.length > 0 || options.autoLoadout === true ? { demoted } : {}),
     ...(expired.length > 0 || options.autoLoadout === true ? { expired } : {}),
+    ...(supersededArchived.length > 0 || options.autoLoadout === true ? { superseded_archived: supersededArchived } : {}),
     ...(autoSummary !== undefined ? { auto_loadout: autoSummary } : {}),
   };
 }

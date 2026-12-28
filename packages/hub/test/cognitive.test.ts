@@ -252,6 +252,7 @@ test("config loader validates evolution v2, embedding provider, and cognitive se
     assert.equal(out.config?.embedding?.provider, "local");
     assert.equal(out.config?.evolution?.autoLoadout, true);
     assert.equal(out.config?.evolution?.autoBudgetChars, 4800);
+    assert.equal(out.config?.evolution?.supersededArchiveAfterDays, 7);
     assert.equal(out.config?.cognitive?.autoTag, true);
     assert.equal(out.config?.cognitive?.llm?.model, "deepseek-v4.1-flash");
   } finally {
@@ -295,7 +296,7 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
 
     // 热保存 LLM + Embedding + Auto-Loadout 配置，密钥单独落 0600 文件且绝不回显明文
     const saved = await callRpc("cognitive/config-set", saKey, {
-      evolution: { every: "4h", adopt_after_hours: 12, archive_after_days: 7, auto_loadout: true, auto_budget_chars: 5000 },
+      evolution: { every: "4h", adopt_after_hours: 12, archive_after_days: 7, superseded_archive_after_days: 10, auto_loadout: true, auto_budget_chars: 5000 },
       embedding: { provider: "local", dims: 128 },
       cognitive: {
         every: "8h",
@@ -314,7 +315,7 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
     const stData = st.env.data as {
       config: {
         source: string;
-        evolution: { auto_loadout: boolean; auto_budget_chars: number };
+        evolution: { auto_loadout: boolean; auto_budget_chars: number; superseded_archive_after_days: number };
         embedding: { provider: string; dims: number };
         cognitive: { llm: { model: string; has_api_key: boolean; api_key_hint: string } };
       };
@@ -323,6 +324,7 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
     assert.equal(stData.config.source, "runtime_override");
     assert.equal(stData.config.evolution.auto_loadout, true);
     assert.equal(stData.config.evolution.auto_budget_chars, 5000);
+    assert.equal(stData.config.evolution.superseded_archive_after_days, 10);
     assert.equal(stData.config.embedding.provider, "local");
     assert.equal(stData.config.cognitive.llm.model, "deepseek-v4.1-flash");
     assert.equal(stData.config.cognitive.llm.has_api_key, true);
@@ -334,6 +336,7 @@ test("SA cognitive control plane: status telemetry, hot config-set with masked 0
     const freshCfg: HubConfig = { ...config, evolution: undefined, embedding: undefined, cognitive: undefined };
     assert.equal(loadRuntimeOverride(freshCfg), true);
     assert.equal(freshCfg.evolution?.autoLoadout, true);
+    assert.equal(freshCfg.evolution?.supersededArchiveAfterDays, 10);
     assert.equal(freshCfg.cognitive?.llm?.model, "deepseek-v4.1-flash");
 
     // 本地向量连通测试

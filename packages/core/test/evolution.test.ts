@@ -455,3 +455,70 @@ test("evolution: 实测 and 已验证 markers qualify for auto-adoption after ad
     cleanup(dir);
   }
 });
+
+test("evolution: superseded private assets auto-archive after threshold while protecting team, fresh, edited, pinned, and disabled (0)", () => {
+  const { db, dir, sa, alice, team } = fixture();
+  try {
+    addMember(db, sa, team, sa, "admin");
+    const agent = createAgent(db, alice, team, { name: "alice-sup", host: "claude-code" });
+    const now = new Date("2026-12-28T12:00:00.000Z");
+    const tenDaysAgo = new Date(now.getTime() - 10 * 86_400_000).toISOString();
+    const eightDaysAgo = new Date(now.getTime() - 8 * 86_400_000).toISOString();
+    const twoDaysAgo = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+
+    const makePair = (prefix: string, owner: User) => {
+      const older = createAsset(db, as(owner), team.id, { type: "memory", title: `${prefix} 旧版`, content: "旧内容", layer: "atom" }).asset;
+      const newer = createAsset(db, as(owner), team.id, { type: "memory", title: `${prefix} 新版`, content: "新内容", layer: "atom" }).asset;
+      const { link } = createAssetLink(db, as(owner), { from_asset_id: newer.id, to_asset_id: older.id, relation: "supersedes" });
+      return { older, newer, link };
+    };
+
+    // 1. 满 8 天、未修改、未手工固定的私有旧条 -> 应自动归档
+    const p1 = makePair("可归档私有", alice);
+    db.prepare("UPDATE asset SET updated_at = ? WHERE id = ?").run(tenDaysAgo, p1.older.id);
+    db.prepare("UPDATE asset_link SET created_at = ? WHERE id = ?").run(eightDaysAgo, p1.link.id);
+
+    // 2. 未满 7 天的私有旧条 -> 保留
+    const p2 = makePair("新鲜私有", alice);
+    db.prepare("UPDATE asset SET updated_at = ? WHERE id = ?").run(tenDaysAgo, p2.older.id);
+    db.prepare("UPDATE asset_link SET created_at = ? WHERE id = ?").run(twoDaysAgo, p2.link.id);
+
+    // 3. 团队共享旧条（即使满 8 天） -> 绝不静默归档
+    const p3 = makePair("团队共享", sa);
+    const { plan, elevates } = planVisibility(db, as(sa), p3.older, { visibility: "team" });
+    setVisibilityThroughGate(db, as(sa), p3.older, plan, elevates);
+    db.prepare("UPDATE asset SET updated_at = ? WHERE id = ?").run(tenDaysAgo, p3.older.id);
+    db.prepare("UPDATE asset_link SET created_at = ? WHERE id = ?").run(eightDaysAgo, p3.link.id);
+
+    // 4. 被手工固定在活跃 Agent 的私有旧条 -> 受保护不归档
+    const p4 = makePair("手工固定", alice);
+    bindAsset(db, as(alice), { agent_id: agent.id, asset_id: p4.older.id, priority: 10, injection_mode: "inject" });
+    db.prepare("UPDATE asset SET updated_at = ? WHERE id = ?").run(tenDaysAgo, p4.older.id);
+    db.prepare("UPDATE asset_link SET created_at = ? WHERE id = ?").run(eightDaysAgo, p4.link.id);
+
+    // 5. 在替代边建立后又被手工修订过的私有旧条 -> 不归档
+    const p5 = makePair("后续修订", alice);
+    db.prepare("UPDATE asset SET updated_at = ? WHERE id = ?").run(twoDaysAgo, p5.older.id);
+    db.prepare("UPDATE asset_link SET created_at = ? WHERE id = ?").run(eightDaysAgo, p5.link.id);
+
+    // supersededArchiveAfterDays: 0 关闭时一条都不归档
+    const offOut = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14, supersededArchiveAfterDays: 0, now });
+    assert.equal(offOut.superseded_archived, undefined);
+    assert.equal(reloadAsset(db, p1.older.id).status, "active");
+
+    // 默认 7 天启用：仅归档 p1.older，其余 4 条全部保留并写审计
+    const onOut = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14, autoLoadout: true, now });
+    assert.deepEqual(onOut.superseded_archived, [p1.older.id]);
+    assert.equal(reloadAsset(db, p1.older.id).status, "archived");
+    assert.equal(reloadAsset(db, p2.older.id).status, "active");
+    assert.equal(reloadAsset(db, p3.older.id).status, "active");
+    assert.equal(reloadAsset(db, p4.older.id).status, "active");
+    assert.equal(reloadAsset(db, p5.older.id).status, "active");
+
+    const audit = db.prepare("SELECT action, detail FROM audit WHERE target_id = ?").all(p1.older.id) as { action: string; detail: string }[];
+    assert.ok(audit.some((a) => a.action === "evolution/auto-archive-superseded" && a.detail.includes(p1.newer.id)));
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});

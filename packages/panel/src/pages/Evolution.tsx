@@ -80,6 +80,7 @@ export function EvolutionPage() {
   const [evoEvery, setEvoEvery] = useState("6h");
   const [adoptHours, setAdoptHours] = useState("24");
   const [archiveDays, setArchiveDays] = useState("14");
+  const [supersededArchiveDays, setSupersededArchiveDays] = useState("7");
   const [budgetChars, setBudgetChars] = useState("4500");
   const [injectMax, setInjectMax] = useState("6");
   const [catalogMax, setCatalogMax] = useState("25");
@@ -134,6 +135,7 @@ export function EvolutionPage() {
     setEvoEvery(cfg.evolution.every);
     setAdoptHours(String(cfg.evolution.adopt_after_hours));
     setArchiveDays(String(cfg.evolution.archive_after_days));
+    setSupersededArchiveDays(String(cfg.evolution.superseded_archive_after_days ?? 7));
     setBudgetChars(String(cfg.evolution.auto_budget_chars));
     setInjectMax(String(cfg.evolution.auto_inject_max));
     setCatalogMax(String(cfg.evolution.auto_catalog_max));
@@ -293,6 +295,7 @@ export function EvolutionPage() {
           every: evoEvery.trim(),
           adopt_after_hours: Number(adoptHours),
           archive_after_days: Number(archiveDays),
+          superseded_archive_after_days: Number(supersededArchiveDays),
           auto_loadout: autoLoadout,
           auto_budget_chars: Number(budgetChars),
           auto_inject_max: Number(injectMax),
@@ -358,10 +361,11 @@ export function EvolutionPage() {
     runAction("tick", async () => {
       const res = await app.call("evolution/tick", {});
       setBanner({ kind: "tick", at: new Date().toISOString(), tick: res });
+      const supCount = res.superseded_archived?.length ?? 0;
       MessagePlugin.success(
         tr(
-          `自进化完成：采纳 ${res.adopted.length}，归档 ${res.archived.length}，调度 Agent ${res.auto_loadout?.agents_updated ?? 0}`,
-          `Evolution tick done: adopted ${res.adopted.length}, archived ${res.archived.length}, scheduled ${res.auto_loadout?.agents_updated ?? 0} Agent(s)`,
+          `自进化完成：采纳 ${res.adopted.length}，归档 ${res.archived.length}${supCount > 0 ? `，被替代旧条归档 ${supCount}` : ""}，调度 Agent ${res.auto_loadout?.agents_updated ?? 0}`,
+          `Evolution tick done: adopted ${res.adopted.length}, archived ${res.archived.length}${supCount > 0 ? `, superseded archived ${supCount}` : ""}, scheduled ${res.auto_loadout?.agents_updated ?? 0} Agent(s)`,
         ),
       );
       refresh();
@@ -685,8 +689,8 @@ export function EvolutionPage() {
               {banner.tick && (
                 <div className="evo-kpi-sub">
                   {tr(
-                    `扫描草稿 ${banner.tick.scanned} 条 · 自动采纳 ${banner.tick.adopted.length} 条 · 自动归档 ${banner.tick.archived.length} 条 · 负反馈降级 ${banner.tick.demoted?.length ?? 0} 条 · 自动调度 Agent ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0}（新增/更新 ${banner.tick.auto_loadout?.bound ?? 0}，移除 ${banner.tick.auto_loadout?.unbound ?? 0}）`,
-                    `Scanned ${banner.tick.scanned} drafts · Adopted ${banner.tick.adopted.length} · Archived ${banner.tick.archived.length} · Demoted ${banner.tick.demoted?.length ?? 0} · Auto-scheduled Agents ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0} (+${banner.tick.auto_loadout?.bound ?? 0} / -${banner.tick.auto_loadout?.unbound ?? 0})`,
+                    `扫描草稿 ${banner.tick.scanned} 条 · 自动采纳 ${banner.tick.adopted.length} 条 · 自动归档 ${banner.tick.archived.length} 条 · 被替代旧条归档 ${banner.tick.superseded_archived?.length ?? 0} 条 · 负反馈降级 ${banner.tick.demoted?.length ?? 0} 条 · 自动调度 Agent ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0}（新增/更新 ${banner.tick.auto_loadout?.bound ?? 0}，移除 ${banner.tick.auto_loadout?.unbound ?? 0}）`,
+                    `Scanned ${banner.tick.scanned} drafts · Adopted ${banner.tick.adopted.length} · Archived ${banner.tick.archived.length} · Superseded archived ${banner.tick.superseded_archived?.length ?? 0} · Demoted ${banner.tick.demoted?.length ?? 0} · Auto-scheduled Agents ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0} (+${banner.tick.auto_loadout?.bound ?? 0} / -${banner.tick.auto_loadout?.unbound ?? 0})`,
                   )}
                 </div>
               )}
@@ -1049,6 +1053,10 @@ export function EvolutionPage() {
                 <label className="evo-field">
                   <span>{tr("无实证陈旧草稿自动归档（天）", "Unverified Stale Draft Auto-Archive (days)")}</span>
                   <Input value={archiveDays} placeholder="14" onChange={(v) => setArchiveDays(String(v))} />
+                </label>
+                <label className="evo-field">
+                  <span>{tr("私有被替代旧条自动归档（天，0 关闭）", "Superseded Private Auto-Archive (days, 0 = off)")}</span>
+                  <Input value={supersededArchiveDays} placeholder="7" onChange={(v) => setSupersededArchiveDays(String(v))} />
                 </label>
                 <label className="evo-field">
                   <span>{tr("自进化定时巡检周期（Nh）", "Evolution Tick Interval (Nh)")}</span>

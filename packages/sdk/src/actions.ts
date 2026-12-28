@@ -672,6 +672,7 @@ export interface RpcActions {
     req: {
       adopt_after_hours?: number;
       archive_after_days?: number;
+      superseded_archive_after_days?: number;
       auto_loadout?: boolean;
       auto_budget_chars?: number;
       auto_inject_max?: number;
@@ -683,6 +684,7 @@ export interface RpcActions {
       archived: Id[];
       demoted?: Id[];
       expired?: Id[];
+      superseded_archived?: Id[];
       auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
     };
   };
@@ -739,6 +741,7 @@ export interface RpcActions {
           every: string;
           adopt_after_hours: number;
           archive_after_days: number;
+          superseded_archive_after_days: number;
           auto_loadout: boolean;
           auto_budget_chars: number;
           auto_inject_max: number;
@@ -819,6 +822,7 @@ export interface RpcActions {
         every?: string;
         adopt_after_hours?: number;
         archive_after_days?: number;
+        superseded_archive_after_days?: number;
         auto_loadout?: boolean;
         auto_budget_chars?: number;
         auto_inject_max?: number;

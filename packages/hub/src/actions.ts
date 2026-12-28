@@ -1194,6 +1194,7 @@ register("evolution/tick", (ctx, body) => {
   rejectUnknownKeys(body, [
     "adopt_after_hours",
     "archive_after_days",
+    "superseded_archive_after_days",
     "auto_loadout",
     "auto_budget_chars",
     "auto_inject_max",
@@ -1202,6 +1203,7 @@ register("evolution/tick", (ctx, body) => {
   const evo = ctx.config?.evolution;
   const adoptAfterHours = optNumber(body, "adopt_after_hours") ?? evo?.adoptAfterHours ?? 24;
   const archiveAfterDays = optNumber(body, "archive_after_days") ?? evo?.archiveAfterDays ?? 14;
+  const supersededArchiveAfterDays = optNumber(body, "superseded_archive_after_days") ?? evo?.supersededArchiveAfterDays ?? 7;
   const autoLoadout = optBoolean(body, "auto_loadout") ?? evo?.autoLoadout;
   const autoBudgetChars = optNumber(body, "auto_budget_chars") ?? evo?.autoBudgetChars;
   const autoInjectMax = optNumber(body, "auto_inject_max") ?? evo?.autoInjectMax;
@@ -1209,6 +1211,7 @@ register("evolution/tick", (ctx, body) => {
   return core.evolutionTickAsAdmin(ctx.db, ctx.user, {
     adoptAfterHours,
     archiveAfterDays,
+    supersededArchiveAfterDays,
     ...(autoLoadout !== undefined ? { autoLoadout } : {}),
     ...(autoBudgetChars !== undefined ? { autoBudgetChars } : {}),
     ...(autoInjectMax !== undefined ? { autoInjectMax } : {}),

@@ -20,6 +20,8 @@ export interface EvolutionConfig {
   every: string;
   adoptAfterHours: number;
   archiveAfterDays: number;
+  /** 私有被替代（supersedes）旧条超过该天数后自动归档（默认 7；0 表示关闭）。团队共享资产绝不静默归档。 */
+  supersededArchiveAfterDays?: number;
   /** M1：是否启用自动工作记忆配装调度（零手工绑定）。缺省 false 保持历史契约兼容。 */
   autoLoadout?: boolean;
   autoBudgetChars?: number;
@@ -261,10 +263,18 @@ export function loadConfig(file: string): ConfigLoadResult {
       const every = parseEveryHours(given.every, "evolution.every", problems);
       const adoptAfterHours = given.adopt_after_hours === undefined ? 24 : given.adopt_after_hours;
       const archiveAfterDays = given.archive_after_days === undefined ? 14 : given.archive_after_days;
+      const rawSupersededArchive = given.superseded_archive_after_days ?? given.supersededArchiveAfterDays;
+      const supersededArchiveAfterDays = rawSupersededArchive === undefined ? 7 : rawSupersededArchive;
       const validAdopt = typeof adoptAfterHours === "number" && Number.isInteger(adoptAfterHours) && adoptAfterHours >= 1;
       const validArchive = typeof archiveAfterDays === "number" && Number.isInteger(archiveAfterDays) && archiveAfterDays >= 1;
+      const validSupersededArchive =
+        typeof supersededArchiveAfterDays === "number" &&
+        Number.isInteger(supersededArchiveAfterDays) &&
+        supersededArchiveAfterDays >= 0 &&
+        supersededArchiveAfterDays <= 3650;
       if (!validAdopt) problems.push("evolution.adopt_after_hours: positive integer");
       if (!validArchive) problems.push("evolution.archive_after_days: positive integer");
+      if (!validSupersededArchive) problems.push("evolution.superseded_archive_after_days: integer 0..3650");
 
       const rawAutoLoadout = given.auto_loadout ?? given.autoLoadout;
       let autoLoadout: boolean | undefined;
@@ -294,11 +304,12 @@ export function loadConfig(file: string): ConfigLoadResult {
         } else autoCatalogMax = rawCatalogMax;
       }
 
-      if (every && validAdopt && validArchive) {
+      if (every && validAdopt && validArchive && validSupersededArchive) {
         evolution = {
           every,
           adoptAfterHours,
           archiveAfterDays,
+          supersededArchiveAfterDays,
           ...(autoLoadout !== undefined ? { autoLoadout } : {}),
           ...(autoBudgetChars !== undefined ? { autoBudgetChars } : {}),
           ...(autoInjectMax !== undefined ? { autoInjectMax } : {}),

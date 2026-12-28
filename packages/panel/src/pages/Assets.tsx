@@ -237,8 +237,8 @@ export function AssetsPage() {
           <div className="ck-tools ck-library-bar">
             <p className="ck-muted ck-library-bar-note">
               {tr(
-                "图谱识别出的新版替代旧版（supersedes）或内容冲突（contradicts）资产对，可在此合并、归档旧条或解除误报关联。",
-                "Manage supersedes and contradicts asset pairs discovered in the knowledge graph — merge, archive outdated entries, or dismiss false positives.",
+                "图谱识别出的新版替代旧版（supersedes）或内容冲突（contradicts）资产对。旧条已自动降权，私有被替代旧条超期后将由自进化自动归档（默认 7 天，可在「模型与自进化 → 调度与通知」调整或关闭），也可在此手动合并、归档或忽略误报。",
+                "Supersedes and contradicts pairs discovered in the graph. Older entries are auto-downranked, and private superseded entries auto-archive after the configured threshold (default 7d under Models & Evolution → Schedule & Alerts). You can also merge, archive, or dismiss manually.",
               )}
             </p>
             <Button variant="outline" size="small" icon={<RefreshIcon />} onClick={() => setGovKey((n) => n + 1)}>

@@ -106,6 +106,7 @@ export function sanitizedConfigView(config: HubConfig): StatusConfigView {
       every: evo?.every ?? "6h",
       adopt_after_hours: evo?.adoptAfterHours ?? 24,
       archive_after_days: evo?.archiveAfterDays ?? 14,
+      superseded_archive_after_days: evo?.supersededArchiveAfterDays ?? 7,
       auto_loadout: evo?.autoLoadout === true,
       auto_budget_chars: evo?.autoBudgetChars ?? 4500,
       auto_inject_max: evo?.autoInjectMax ?? 6,
@@ -189,6 +190,10 @@ export function applyRuntimeConfig(
         g.archive_after_days !== undefined
           ? validateInt(g.archive_after_days, "evolution.archive_after_days", 1, 3650)
           : (prev?.archiveAfterDays ?? 14),
+      supersededArchiveAfterDays:
+        g.superseded_archive_after_days !== undefined
+          ? validateInt(g.superseded_archive_after_days, "evolution.superseded_archive_after_days", 0, 3650)
+          : (prev?.supersededArchiveAfterDays ?? 7),
       autoLoadout: g.auto_loadout !== undefined ? Boolean(g.auto_loadout) : (prev?.autoLoadout ?? false),
       autoBudgetChars:
         g.auto_budget_chars !== undefined
@@ -206,6 +211,7 @@ export function applyRuntimeConfig(
     config.evolution = nextEvo;
     detail["evolution"] = {
       every: nextEvo.every,
+      superseded_archive_after_days: nextEvo.supersededArchiveAfterDays,
       auto_loadout: nextEvo.autoLoadout,
       auto_budget_chars: nextEvo.autoBudgetChars,
     };
