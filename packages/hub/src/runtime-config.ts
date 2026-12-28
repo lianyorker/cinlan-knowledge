@@ -457,12 +457,12 @@ export function buildCognitiveStatus(
 
   const draftRows = db
     .prepare(
-      `SELECT v.content
+      `SELECT a.title, v.content
          FROM asset a JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
         WHERE a.status = 'draft'`,
     )
-    .all() as unknown as { content: string }[];
-  const draftsWithEvidence = draftRows.filter((r) => /实证|实测|已验证|evidence|verified/i.test(r.content)).length;
+    .all() as unknown as { title: string; content: string }[];
+  const draftsWithEvidence = draftRows.filter((r) => core.hasEvidenceMarker(r.title, r.content)).length;
 
   const mentalModels = (
     db

@@ -58,7 +58,6 @@ export interface GuideContext {
 
 const ROSTER: { host: string; title: string; phase: "P1" | "P2"; group: GuideGroup }[] = [
   { host: "dsh", title: "DeepSeek Harness", phase: "P1", group: "ready" },
-  { host: "cinlan-harness", title: "Cinlan Harness", phase: "P1", group: "ready" },
   { host: "claude-code", title: "Claude Code", phase: "P1", group: "ready" },
   { host: "codex", title: "Codex CLI", phase: "P2", group: "ready" },
   { host: "gemini-cli", title: "Gemini CLI", phase: "P2", group: "ready" },
@@ -184,8 +183,8 @@ function deliveryLabel(decl: HostDeclaration): string {
 }
 
 /**
- * 客户端矩阵（panel-design.md §5 Block B）。顺序固定：dsh → cinlan-harness → claude-code
- * → codex → gemini-cli → opencode → hermes → 通用 MCP 宿主。
+ * 客户端矩阵（panel-design.md §5 Block B）。顺序固定：dsh → claude-code
+ * → codex → gemini-cli → opencode → hermes → windsurf → 通用 MCP 宿主。
  * bundle 里没有的宿主（还没落地 agents/<host>/）按 roster 里的分组出卡，但不给片段。
  */
 export function buildGuide(bundle: HostBundle, ctx: GuideContext): GuideCard[] {

@@ -33,7 +33,7 @@ test("审批以申请所属团队为准，系统管理员不继承团队审批�
 
 test("区分无记录、免审共享、未提交、待审、退回和通过", () => {
   const asset = { owner_user_id: "me", visibility: "private" } as const;
-  assert.equal(shareLabel(asset, null, "me"), "未提交");
+  assert.equal(shareLabel(asset, null, "me"), "未提交共享");
   assert.equal(shareLabel(asset, undefined, "me"), "无可见记录");
   assert.equal(shareLabel({ ...asset, visibility: "team" }, null, "me"), "无可见记录");
   assert.equal(shareLabel(asset, "pending", "me"), "待审核");

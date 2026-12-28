@@ -21,7 +21,7 @@ export const reviewLabels: Record<ReviewStatus, string> = localizedRecord(
 
 export function shareLabel(asset: Pick<Asset, "visibility" | "owner_user_id">, status: ReviewStatus | null | undefined, userId: string) {
   if (status) return reviewLabels[status];
-  if (status === null && asset.visibility === "private" && asset.owner_user_id === userId) return tr("未提交", "Not submitted");
+  if (status === null && asset.visibility === "private" && asset.owner_user_id === userId) return tr("未提交共享", "Not shared");
   return tr("无可见记录", "No visible record");
 }
 

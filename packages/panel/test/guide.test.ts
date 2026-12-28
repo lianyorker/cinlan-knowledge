@@ -18,7 +18,7 @@ test("矩阵顺序固定，未落地宿主不给片段", () => {
   const cards = buildGuide({ hosts: [] }, CTX);
   assert.deepEqual(
     cards.map((c) => c.host),
-    ["dsh", "cinlan-harness", "claude-code", "codex", "gemini-cli", "opencode", "hermes", "windsurf", "generic"],
+    ["dsh", "claude-code", "codex", "gemini-cli", "opencode", "hermes", "windsurf", "generic"],
   );
   const byName = new Map(cards.map((c) => [c.host, c]));
   for (const host of ["gemini-cli", "opencode"]) {
@@ -36,7 +36,7 @@ test("矩阵顺序固定，未落地宿主不给片段", () => {
 test("真实模板：已适配宿主为 ready，build 命令与声明一致", () => {
   const cards = buildGuide(realBundle(), CTX);
   const byName = new Map(cards.map((c) => [c.host, c]));
-  for (const host of ["dsh", "cinlan-harness", "claude-code", "codex", "gemini-cli", "hermes", "opencode", "windsurf"]) {
+  for (const host of ["dsh", "claude-code", "codex", "gemini-cli", "hermes", "opencode", "windsurf"]) {
     const card = byName.get(host)!;
     assert.equal(card.group, "ready");
     assert.equal(card.setupCommand, `ck setup --host ${host} --agent core/cc-ly`);
@@ -99,6 +99,6 @@ test("分组：空组不渲染，标签按文档", () => {
   const groups = groupGuide(buildGuide(realBundle(), CTX));
   assert.deepEqual(
     groups.map((g) => [g.group, g.label, g.cards.length]),
-    [["ready", "已适配", 9]],
+    [["ready", "已适配", 8]],
   );
 });

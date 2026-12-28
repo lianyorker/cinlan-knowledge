@@ -88,7 +88,12 @@ export interface AutoLoadoutOptions {
   now?: Date;
 }
 
-const EVIDENCE_RE = /实证|实测|已验证|evidence|verified/i;
+const EVIDENCE_RE = /(?<![无未没非不])(?:实证|实测)|已验证|(?<!\bno\s)(?<!\bwithout\s)\b(?:evidence|verified)\b/i;
+
+/** 判断草稿标题或正文是否含有效实证/实测标记（排除「无实证」「未实测」「no evidence」「unverified」等否定词）。 */
+export function hasEvidenceMarker(title: string, content: string): boolean {
+  return EVIDENCE_RE.test(title) || EVIDENCE_RE.test(content);
+}
 const DEFAULT_AUTO_BUDGET_CHARS = 4500;
 const DEFAULT_AUTO_INJECT_MAX = 6;
 const DEFAULT_AUTO_CATALOG_MAX = 25;
@@ -98,6 +103,7 @@ const AUTO_INJECT_ATOM_MAX_CHARS = 1400;
 
 interface DraftRow {
   id: string;
+  title: string;
   created_at: string;
   source: string;
   content: string;
@@ -564,7 +570,7 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
   const now = options.now ?? new Date();
   const rows = db
     .prepare(
-      `SELECT a.id AS id, a.created_at AS created_at, a.source AS source, v.content AS content
+      `SELECT a.id AS id, a.title AS title, a.created_at AS created_at, a.source AS source, v.content AS content
        FROM asset a JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
        WHERE a.status = 'draft'`,
     )
@@ -573,7 +579,7 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
   const archived: string[] = [];
   for (const row of rows) {
     const ageMs = now.getTime() - new Date(row.created_at).getTime();
-    const hasEvidence = EVIDENCE_RE.test(row.content);
+    const hasEvidence = hasEvidenceMarker(row.title, row.content);
     const proofCount = parseProofCount(row.source);
     const qualified = hasEvidence || proofCount >= 2;
     if (qualified && ageMs >= options.adoptAfterHours * 3600_000) {

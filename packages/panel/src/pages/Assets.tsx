@@ -234,8 +234,8 @@ export function AssetsPage() {
 
       {assetView === "conflicts" ? (
         <section className="ck-panel ck-library">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
-            <p className="ck-muted" style={{ margin: 0, fontSize: 13 }}>
+          <div className="ck-tools ck-library-bar">
+            <p className="ck-muted ck-library-bar-note">
               {tr(
                 "图谱识别出的新版替代旧版（supersedes）或内容冲突（contradicts）资产对，可在此合并、归档旧条或解除误报关联。",
                 "Manage supersedes and contradicts asset pairs discovered in the knowledge graph — merge, archive outdated entries, or dismiss false positives.",

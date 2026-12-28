@@ -22,8 +22,10 @@ function readHost(dir) {
   return { name: declaration.name, title: declaration.title, declaration, templates };
 }
 
+const HIDDEN_HOSTS = new Set(["cinlan-harness"]);
+
 const hosts = readdirSync(AGENTS)
-  .filter((d) => statSync(join(AGENTS, d)).isDirectory())
+  .filter((d) => !HIDDEN_HOSTS.has(d) && statSync(join(AGENTS, d)).isDirectory())
   .sort()
   .map(readHost);
 

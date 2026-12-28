@@ -227,7 +227,7 @@ export function AuditPage() {
 
       {tab === "llm" && isSA ? (
         <section className="ck-panel ck-library" aria-label={tr("LLM 调用日志", "LLM Request Logs")}>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14 }}>
+          <div className="ck-tools ck-library-bar">
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               {llmLogsState.data && (
                 <>

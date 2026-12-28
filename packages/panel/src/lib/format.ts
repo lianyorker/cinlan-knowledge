@@ -136,4 +136,4 @@ export const ASSET_TYPES = Object.keys(ASSET_TYPE) as AssetType[];
 export const ASSET_STATUSES = Object.keys(ASSET_STATUS) as AssetStatus[];
 export const VISIBILITIES = Object.keys(VISIBILITY) as Visibility[];
 export const REVIEW_STATUSES = Object.keys(REVIEW_STATUS) as ReviewStatus[];
-export const KNOWN_HOSTS = Object.keys(HOST);
+export const KNOWN_HOSTS = Object.keys(HOST).filter((host) => host !== "cinlan-harness");

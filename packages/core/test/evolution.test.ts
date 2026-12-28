@@ -428,18 +428,27 @@ test("evolution: 实测 and 已验证 markers qualify for auto-adoption after ad
       content: "2026-12-23 DoH 实测：dns 解析指向源站。",
       status: "draft",
     }).asset;
+    const dTitleOnly = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "代理缺陷定位（2026-12-25 实测）",
+      content: "CONNECT 隧道到 80 端口被上游拒绝，改用直连后通过。",
+      status: "draft",
+    }).asset;
     const d2 = createAsset(db, as(alice), team.id, {
       type: "memory",
-      title: "待核查猜测",
-      content: "待验证，暂未测试。",
+      title: "待核查猜测（未实测 / unverified）",
+      content: "待验证，目前无实证，no evidence yet。",
       status: "draft",
     }).asset;
     ageDraft(db, d1.id, 26);
+    ageDraft(db, dTitleOnly.id, 26);
     ageDraft(db, d2.id, 26);
     const out = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14 });
-    assert.deepEqual(out.adopted, [d1.id]);
+    assert.deepEqual(new Set(out.adopted), new Set([d1.id, dTitleOnly.id]));
     assert.equal(reloadAsset(db, d1.id).status, "active");
     assert.equal(reloadAsset(db, d1.id).visibility, "private");
+    assert.equal(reloadAsset(db, dTitleOnly.id).status, "active");
+    assert.equal(reloadAsset(db, dTitleOnly.id).visibility, "private");
     assert.equal(reloadAsset(db, d2.id).status, "draft");
   } finally {
     closeDatabase(db);

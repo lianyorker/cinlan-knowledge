@@ -358,6 +358,20 @@ button:where(:not(.t-button)) {
 .ck-library > .ck-error { margin: 0 20px 20px; }
 .ck-tools, .ck-audit-form { padding: 18px 22px; }
 .ck-tools { gap: 12px; }
+.ck-library-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.ck-library-bar-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  flex: 1 1 320px;
+}
+.ck-library-bar > .t-button { flex: none; }
 .ck-tools .ck-check { margin-left: 6px; }
 .ck-asset-tools > :first-child { flex: 1 1 250px; margin-right: auto; max-width: min(46%, 550px); }
 .ck-asset-tools > .t-select__wrap { flex: 0 1 144px; min-width: 98px; }
