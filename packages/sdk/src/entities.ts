@@ -712,6 +712,11 @@ export interface Hypothesis {
   source_ids: Id[];
   created_by: Id;
   validated_note: string | null;
+  /** v3.2 可机判验证规约与隔离实验认领租约（支撑假设自动验真闭环） */
+  verification_spec?: string;
+  claimed_by?: Id | null;
+  claimed_at?: string | null;
+  claim_expires_at?: string | null;
   created_at: string;
   updated_at: string;
 }

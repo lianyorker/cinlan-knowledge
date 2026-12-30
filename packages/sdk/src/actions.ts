@@ -685,6 +685,9 @@ export interface RpcActions {
       demoted?: Id[];
       expired?: Id[];
       superseded_archived?: Id[];
+      deduped_drafts?: Id[];
+      pruned_decisions?: Id[];
+      implicit_feedback?: number;
       auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
     };
   };
@@ -1207,6 +1210,17 @@ export interface RpcActions {
       limit?: number;
     };
     res: { hypotheses: Hypothesis[] };
+  };
+  /** 自主思考内核：认领一条开放盲区假设以执行隔离对照验证（带租约防多 Agent 并发重复验证）。 */
+  "hypothesis/claim": {
+    req: {
+      team_id?: Id;
+      team?: string;
+      scope?: string;
+      hypothesis_id?: Id;
+      lease_minutes?: number;
+    };
+    res: { hypothesis: Hypothesis | null; claimed: boolean };
   };
   /** 自主思考内核：验证/采纳/驳回一条后台假设（验证通过可自动沉淀为实证记忆，形成学习闭环）。 */
   "hypothesis/resolve": {

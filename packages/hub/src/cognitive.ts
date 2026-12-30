@@ -1279,7 +1279,17 @@ export async function runConsolidation(
   }
 
   if (options.dryRun !== true) {
-    if (reflected.length > 0 || decisionsEvolved > 0 || hypothesesCreated > 0) {
+    if (reflected.length > 0 || pagesRefreshed > 0 || decisionsEvolved > 0 || hypothesesCreated > 0 || skillsDistilled > 0) {
+      const digestLines = [
+        `### 星澜记忆大脑睡眠进化简报 (${core.nowIso().slice(0, 16).replace("T", " ")} UTC)`,
+        `- 心智模型蒸馏：${reflected.length} 个主题`,
+        `- 常驻活页面刷新：${pagesRefreshed} 份`,
+        `- 策略决策树演化：${decisionsEvolved} 个`,
+        `- 新增盲区假设：${hypothesesCreated} 条`,
+        `- 经验→技能蒸馏草稿：${skillsDistilled} 份`,
+        `- 向量回填 / 图谱新边：${embedded} / +${linksCreated}`,
+        ...(errors.length > 0 ? [`- 异常告警：${errors.length} 条（${errors[0]}）`] : []),
+      ];
       void dispatchWebhook(
         config,
         "evolution.reflect",
@@ -1292,6 +1302,7 @@ export async function runConsolidation(
           hypotheses_created: hypothesesCreated,
           skills_distilled: skillsDistilled,
           embedded,
+          digest_markdown: digestLines.join("\n"),
         },
         options.fetchImpl,
       );

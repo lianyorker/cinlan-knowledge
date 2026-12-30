@@ -17,6 +17,7 @@ import { createCliSession } from "./mcp.js";
 import { PrepareError, parseAgent, type PreparedLoadout } from "./prepare.js";
 import { applyPlan, planSetup, type SetupPlan } from "./setup.js";
 import { runSkillsSync, syncSkills } from "./sync.js";
+import { runWatchPass } from "./watch.js";
 import { VERSION } from "./version.js";
 
 const USAGE = `usage:
@@ -24,6 +25,7 @@ const USAGE = `usage:
   ck setup --host <h> --agent <team>/<name> [--transport stdio|http] [--rules] [--write]
   ck mcp --host <h> --agent <team>/<name> [--baseline brief|full]
   ck hook <event> --host <h> --agent <team>/<name>       # event: session-start | pre-llm-call | prompt-recall | session-end
+  ck watch --team <slug> [--dir <path>] [--once] [--interval <sec>] [--scope <s] [--dry-run]
   ck skills sync --host <h> --agent <team>/<name>
   ck doctor [--host <h>]
   ck rpc <action> [json]                                 # e.g. ck rpc auth/verify '{}'
@@ -684,6 +686,62 @@ async function cmdReflect(argv: string[]): Promise<void> {
   }
 }
 
+async function cmdWatch(argv: string[]): Promise<void> {
+  const team = requireFlag(argv, "--team");
+  const config = requireConfig();
+  const dirs: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--dir" && i + 1 < argv.length) {
+      dirs.push(argv[i + 1]!);
+      i++;
+    }
+  }
+  const once = has(argv, "--once");
+  const dryRun = has(argv, "--dry-run");
+  const host = flag(argv, "--host") ?? "watch";
+  const scope = flag(argv, "--scope");
+  const limitRaw = flag(argv, "--limit");
+  const limit = limitRaw !== undefined && Number.isInteger(Number(limitRaw)) ? Number(limitRaw) : undefined;
+  const intervalSec = Math.max(10, Number(flag(argv, "--interval") ?? 60) || 60);
+  const settleSecRaw = flag(argv, "--settle-sec");
+  const settleSec = settleSecRaw !== undefined && Number.isFinite(Number(settleSecRaw)) ? Number(settleSecRaw) : once ? 0 : 30;
+
+  const execOnce = async () => {
+    const out = await runWatchPass({
+      config,
+      team,
+      host,
+      scope,
+      dirs: dirs.length > 0 ? dirs : undefined,
+      settleSec,
+      limit,
+      dryRun,
+      timeoutMs: timeoutMs(),
+    });
+    process.stdout.write(JSON.stringify(out) + "\n");
+    return out;
+  };
+
+  if (once || dryRun) {
+    const out = await execOnce();
+    process.exitCode = out.ok ? 0 : 1;
+    return;
+  }
+
+  let running = true;
+  const stop = () => {
+    running = false;
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  while (running) {
+    await execOnce();
+    if (!running) break;
+    await new Promise((r) => setTimeout(r, intervalSec * 1000));
+  }
+  process.exitCode = 0;
+}
+
 // ------------------------------------------------------------------ 分发
 
 (async (): Promise<void> => {
@@ -701,6 +759,7 @@ async function cmdReflect(argv: string[]): Promise<void> {
   else if (command === "setup") await cmdSetup(rest);
   else if (command === "mcp") await cmdMcp(rest);
   else if (command === "hook") await cmdHook(rest);
+  else if (command === "watch") await cmdWatch(rest);
   else if (command === "skills") await cmdSkills(rest);
   else if (command === "doctor") await cmdDoctor(rest);
   else if (command === "import") await cmdImport(rest);

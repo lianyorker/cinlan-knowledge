@@ -7,9 +7,11 @@ import { writeAudit } from "./audit.js";
 import { captureGroup } from "./capture.js";
 import { invalid } from "./errors.js";
 import { feedbackScoresByAsset } from "./feedback.js";
-import { nowIso } from "./ids.js";
+import { newId, nowIso } from "./ids.js";
 import { graphSignalMaps } from "./link.js";
 import { requireSystemAdmin } from "./meta.js";
+import { findSimilarAssets } from "./similarity.js";
+import { pruneFailingDecisionModels } from "./thinking.js";
 import { withTx } from "./tx.js";
 
 /**
@@ -61,6 +63,9 @@ export interface EvolutionResult {
   demoted?: string[];
   expired?: string[];
   superseded_archived?: string[];
+  deduped_drafts?: string[];
+  pruned_decisions?: string[];
+  implicit_feedback?: number;
   auto_loadout?: AutoLoadoutSummary;
 }
 
@@ -627,6 +632,122 @@ export function autoScheduleLoadouts(db: Db, options: AutoLoadoutOptions = {}): 
   };
 }
 
+/**
+ * 隐式行为效用反馈（v3.2，补齐纯 MCP 无钩子宿主的自动效用回流）：
+ * 1. 跨天复用：过去 30 天内被 Agent 在 ≥3 个不同 UTC 日实际 opened 且无负反馈的活跃资产 → 记 1 条隐式 `helpful`（14 天内最多 1 条防通胀）；
+ * 2. 活跃替代：被更新的活跃资产通过 `supersedes` 边替代的旧条 → 记 1 条隐式 `outdated`（30 天内最多 1 条）。
+ */
+function recordImplicitFeedback(db: Db, now: Date): number {
+  const nowStr = now.toISOString();
+  const since30dDay = new Date(now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const since14dIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+  const since30dIso = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+
+  let written = 0;
+
+  // 1) 跨天高频复用 → implicit helpful
+  const reusedRows = db
+    .prepare(
+      `SELECT u.asset_id, a.owner_user_id, COUNT(DISTINCT u.day) AS active_days
+         FROM usage_daily u
+         JOIN asset a ON a.id = u.asset_id
+        WHERE u.day >= ? AND u.opened > 0
+          AND a.status = 'active' AND (a.expires_at IS NULL OR a.expires_at > ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM asset_feedback f
+             WHERE f.asset_id = u.asset_id AND f.created_at >= ?
+               AND (f.note LIKE 'auto-implicit:reused%' OR f.outcome IN ('outdated', 'wrong'))
+          )
+        GROUP BY u.asset_id
+       HAVING active_days >= 3
+        ORDER BY active_days DESC
+        LIMIT 20`,
+    )
+    .all(since30dDay, nowStr, since14dIso) as unknown as { asset_id: string; owner_user_id: string; active_days: number }[];
+
+  const ins = db.prepare(
+    `INSERT INTO asset_feedback (id, asset_id, user_id, agent_id, outcome, note, created_at)
+     VALUES (?, ?, ?, NULL, ?, ?, ?)`,
+  );
+  for (const r of reusedRows) {
+    ins.run(newId("fb"), r.asset_id, r.owner_user_id, "helpful", `auto-implicit:reused-${r.active_days}d`, nowStr);
+    written++;
+  }
+
+  // 2) 活跃替代边旧条 → implicit outdated
+  const supersededRows = db
+    .prepare(
+      `SELECT DISTINCT l.to_asset_id AS asset_id, old_a.owner_user_id, l.from_asset_id
+         FROM asset_link l
+         JOIN asset old_a ON old_a.id = l.to_asset_id
+         JOIN asset new_a ON new_a.id = l.from_asset_id
+        WHERE l.relation = 'supersedes'
+          AND old_a.status = 'active' AND new_a.status = 'active'
+          AND (new_a.expires_at IS NULL OR new_a.expires_at > ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM asset_feedback f
+             WHERE f.asset_id = l.to_asset_id AND f.created_at >= ?
+               AND f.note LIKE 'auto-implicit:superseded%'
+          )
+        LIMIT 15`,
+    )
+    .all(nowStr, since30dIso) as unknown as { asset_id: string; owner_user_id: string; from_asset_id: string }[];
+
+  for (const r of supersededRows) {
+    ins.run(newId("fb"), r.asset_id, r.owner_user_id, "outdated", `auto-implicit:superseded-by-${r.from_asset_id}`, nowStr);
+    written++;
+  }
+
+  return written;
+}
+
+/**
+ * 重复草稿智能分诊归档（v3.2）：超过 24h 的私有草稿若与同一用户可见的已生效资产高度重复（相似度 ≥ 0.85），
+ * 自动归档并记录 `duplicate_of` 审计（可随时恢复），减少收件箱重复积压。
+ */
+function autoArchiveDuplicateDrafts(db: Db, now: Date): string[] {
+  const cutoff = new Date(now.getTime() - 24 * 3600_000).toISOString();
+  const drafts = db
+    .prepare(
+      `SELECT a.id, a.team_id, a.owner_user_id, a.title, v.content
+         FROM asset a JOIN asset_version v ON v.asset_id = a.id AND v.version = a.current_version
+        WHERE a.status = 'draft' AND a.visibility = 'private' AND a.type = 'memory'
+          AND a.created_at <= ?
+        ORDER BY a.created_at ASC
+        LIMIT 40`,
+    )
+    .all(cutoff) as unknown as { id: string; team_id: string; owner_user_id: string; title: string; content: string }[];
+
+  const deduped: string[] = [];
+  for (const d of drafts) {
+    const similar = findSimilarAssets(
+      db,
+      { user: { id: d.owner_user_id } },
+      { team_id: d.team_id, exclude_id: d.id, title: d.title, content: d.content, limit: 1 },
+    );
+    const top = similar[0];
+    if (!top || top.reason !== "near_duplicate" || top.similarity < 0.85) continue;
+    const asset = reloadAsset(db, d.id);
+    if (asset.status !== "draft" || asset.visibility !== "private") continue;
+    withTx(db, () => {
+      applyStatus(db, asset, "archived");
+      writeAudit(db, {
+        action: "evolution/dedup-draft",
+        actor_user_id: asset.owner_user_id,
+        target_type: "asset",
+        target_id: asset.id,
+        detail: {
+          reason: "duplicate of active asset",
+          duplicate_of: top.asset_id,
+          similarity: top.similarity,
+        },
+      });
+    });
+    deduped.push(asset.id);
+  }
+  return deduped;
+}
+
 export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResult {
   if (!Number.isFinite(options.adoptAfterHours) || options.adoptAfterHours < 0) {
     throw invalid("invalid argument", ["adopt_after_hours must be a non-negative number"]);
@@ -693,6 +814,11 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
     }
   }
 
+  // v3.2：先做隐式效用反馈、重复草稿清理与低胜率策略树自然选择，再算显著性降权与自动配装
+  const implicitFeedback = recordImplicitFeedback(db, now);
+  const dedupedDrafts = autoArchiveDuplicateDrafts(db, now);
+  const prunedDecisions = pruneFailingDecisionModels(db, now);
+
   const feedbackMap = feedbackScoresByAsset(db, 90, now);
   const demoted = autoDemoteByFeedback(db, feedbackMap);
   const expired = autoExpireStalePrivate(db, now);
@@ -715,6 +841,9 @@ export function evolutionTick(db: Db, options: EvolutionOptions): EvolutionResul
     ...(demoted.length > 0 || options.autoLoadout === true ? { demoted } : {}),
     ...(expired.length > 0 || options.autoLoadout === true ? { expired } : {}),
     ...(supersededArchived.length > 0 || options.autoLoadout === true ? { superseded_archived: supersededArchived } : {}),
+    ...(dedupedDrafts.length > 0 ? { deduped_drafts: dedupedDrafts } : {}),
+    ...(prunedDecisions.length > 0 ? { pruned_decisions: prunedDecisions } : {}),
+    ...(implicitFeedback > 0 ? { implicit_feedback: implicitFeedback } : {}),
     ...(autoSummary !== undefined ? { auto_loadout: autoSummary } : {}),
   };
 }

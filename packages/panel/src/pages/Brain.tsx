@@ -367,6 +367,15 @@ export function BrainPage() {
       refreshAll();
     });
 
+  const handleClaimHypothesis = (hyp: Hypothesis) =>
+    runAction(`hyp-${hyp.id}-claim`, async () => {
+      const out = await app.call("hypothesis/claim", { hypothesis_id: hyp.id, lease_minutes: 30 });
+      if (out.claimed) {
+        MessagePlugin.success(tr("已认领该假设（锁定 30 分钟验真租约），实证完成后点击「实证转正」或「证伪」", "Hypothesis claimed (30-min verification lease); submit Validate or Reject once tested"));
+      }
+      refreshAll();
+    });
+
   const handleResolveHypothesis = (hyp: Hypothesis, status: "validated" | "rejected" | "dismissed") =>
     runAction(`hyp-${hyp.id}-${status}`, async () => {
       const out = await app.call("hypothesis/resolve", {
@@ -964,6 +973,19 @@ export function BrainPage() {
                             ))}
                           </ul>
                         )}
+                        {h.verification_spec && (
+                          <p className="brain-thinking-text">
+                            <strong>{tr("最小验真规约：", "Verification Spec: ")}</strong>{h.verification_spec}
+                          </p>
+                        )}
+                        {h.claimed_by && h.status === "open" && (
+                          <div className="brain-page-item-meta" style={{ marginTop: 4 }}>
+                            <Tag size="small" variant="light" theme="warning">
+                              {tr("验真进行中", "Verification Claimed")}
+                              {h.claim_expires_at ? ` · ${tr("租约至", "until")} ${formatTime(h.claim_expires_at)}` : ""}
+                            </Tag>
+                          </div>
+                        )}
                         {promotedByHyp[h.id] && (
                           <div className="brain-page-item-meta" style={{ marginTop: 6 }}>
                             <a
@@ -980,6 +1002,15 @@ export function BrainPage() {
                         )}
                         {h.status === "open" && (
                           <div className="brain-toolbar-group" style={{ marginTop: 8 }}>
+                            <Button
+                              size="small"
+                              theme="primary"
+                              variant="outline"
+                              loading={busy === `hyp-${h.id}-claim`}
+                              onClick={() => void handleClaimHypothesis(h)}
+                            >
+                              {h.claimed_by ? tr("续期认领", "Renew Claim") : tr("认领验真", "Claim")}
+                            </Button>
                             <Button
                               size="small"
                               theme="success"

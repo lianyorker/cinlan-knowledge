@@ -362,10 +362,13 @@ export function EvolutionPage() {
       const res = await app.call("evolution/tick", {});
       setBanner({ kind: "tick", at: new Date().toISOString(), tick: res });
       const supCount = res.superseded_archived?.length ?? 0;
+      const dupCount = res.deduped_drafts?.length ?? 0;
+      const pruneCount = res.pruned_decisions?.length ?? 0;
+      const impFb = res.implicit_feedback ?? 0;
       MessagePlugin.success(
         tr(
-          `自进化完成：采纳 ${res.adopted.length}，归档 ${res.archived.length}${supCount > 0 ? `，被替代旧条归档 ${supCount}` : ""}，调度 Agent ${res.auto_loadout?.agents_updated ?? 0}`,
-          `Evolution tick done: adopted ${res.adopted.length}, archived ${res.archived.length}${supCount > 0 ? `, superseded archived ${supCount}` : ""}, scheduled ${res.auto_loadout?.agents_updated ?? 0} Agent(s)`,
+          `自进化完成：采纳 ${res.adopted.length}，归档 ${res.archived.length}${supCount > 0 ? `，被替代旧条归档 ${supCount}` : ""}${dupCount > 0 ? `，重复草稿清理 ${dupCount}` : ""}${pruneCount > 0 ? `，低胜率策略淘汰 ${pruneCount}` : ""}${impFb > 0 ? `，隐式效用反馈 +${impFb}` : ""}，调度 Agent ${res.auto_loadout?.agents_updated ?? 0}`,
+          `Evolution tick done: adopted ${res.adopted.length}, archived ${res.archived.length}${supCount > 0 ? `, superseded archived ${supCount}` : ""}${dupCount > 0 ? `, deduped drafts ${dupCount}` : ""}${pruneCount > 0 ? `, pruned decisions ${pruneCount}` : ""}${impFb > 0 ? `, implicit feedback +${impFb}` : ""}, scheduled ${res.auto_loadout?.agents_updated ?? 0} Agent(s)`,
         ),
       );
       refresh();
@@ -705,8 +708,8 @@ export function EvolutionPage() {
               {banner.tick && (
                 <div className="evo-kpi-sub">
                   {tr(
-                    `扫描草稿 ${banner.tick.scanned} 条 · 自动采纳 ${banner.tick.adopted.length} 条 · 自动归档 ${banner.tick.archived.length} 条 · 被替代旧条归档 ${banner.tick.superseded_archived?.length ?? 0} 条 · 负反馈降级 ${banner.tick.demoted?.length ?? 0} 条 · 自动调度 Agent ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0}（新增/更新 ${banner.tick.auto_loadout?.bound ?? 0}，移除 ${banner.tick.auto_loadout?.unbound ?? 0}）`,
-                    `Scanned ${banner.tick.scanned} drafts · Adopted ${banner.tick.adopted.length} · Archived ${banner.tick.archived.length} · Superseded archived ${banner.tick.superseded_archived?.length ?? 0} · Demoted ${banner.tick.demoted?.length ?? 0} · Auto-scheduled Agents ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0} (+${banner.tick.auto_loadout?.bound ?? 0} / -${banner.tick.auto_loadout?.unbound ?? 0})`,
+                    `扫描草稿 ${banner.tick.scanned} 条 · 自动采纳 ${banner.tick.adopted.length} 条 · 自动归档 ${banner.tick.archived.length} 条 · 重复草稿清理 ${banner.tick.deduped_drafts?.length ?? 0} 条 · 被替代旧条归档 ${banner.tick.superseded_archived?.length ?? 0} 条 · 低胜率策略淘汰 ${banner.tick.pruned_decisions?.length ?? 0} 个 · 隐式反馈 +${banner.tick.implicit_feedback ?? 0} · 负反馈降级 ${banner.tick.demoted?.length ?? 0} 条 · 自动调度 Agent ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0}`,
+                    `Scanned ${banner.tick.scanned} drafts · Adopted ${banner.tick.adopted.length} · Archived ${banner.tick.archived.length} · Deduped drafts ${banner.tick.deduped_drafts?.length ?? 0} · Superseded archived ${banner.tick.superseded_archived?.length ?? 0} · Pruned decisions ${banner.tick.pruned_decisions?.length ?? 0} · Implicit feedback +${banner.tick.implicit_feedback ?? 0} · Demoted ${banner.tick.demoted?.length ?? 0} · Auto-scheduled Agents ${banner.tick.auto_loadout?.agents_updated ?? 0}/${banner.tick.auto_loadout?.agents_scanned ?? 0}`,
                   )}
                 </div>
               )}

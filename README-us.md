@@ -88,8 +88,10 @@ Domain-agnostic by design — never hardcoded to a single vertical:
              Proactive context/compile Injection + SSE / Webhook Broadcast
 ```
 
-- **Strict Privacy Boundary**: `brain/dream` cleanly separates personal dreaming (`personal=true`, owner's private traces → private hypotheses only) from team dreaming (`personal=false`, admin-only, ingests **only** `visibility = 'team'` rows — zero private leakage).
-- **Works Offline or LLM-Powered**: Automatically falls back to deterministic heuristic strategy induction when no external LLM is configured, and seamlessly upgrades to deep semantic dreaming once connected to any OpenAI-compatible model.
+- **Strict Privacy Boundary & Strategy Self-Evolution**: `brain/dream` cleanly separates personal dreaming (`personal=true`, owner's private traces → private decision models & hypotheses) from team dreaming (`personal=false`, admin-only, ingests **only** `visibility = 'team'` rows — zero private leakage). New trajectories update branch win-rates & Bayesian confidence automatically, low-win-rate strategies are pruned by natural selection, and cross-domain structural archetypes enable analogical transfer to unfamiliar tasks.
+- **7-Phase Autonomous Sleep Loop & Verification Claim Protocol**: Scheduled sleep consolidation automatically runs auto-tagging, mental-model reflection, embeddings, semantic graph linking, dirty Living Page refresh, isolated personal/team dreaming, and experience-to-skill distillation with webhook digests; Agents can claim open hypotheses with a lease (`hypothesis/claim`) for isolated verification and report outcomes back.
+- **Zero-Prompt Ingestion Across All Hosts**: Combines `ck hook prompt-recall` (backed by `context/compile`), `ck hook session-end` (one-pass drafts + trajectories + implicit feedback + hypothesis verdicts), `ck watch` (local session watcher for pure-MCP hosts), and server-side implicit reuse feedback.
+- **Works Offline or LLM-Powered**: Automatically falls back to deterministic heuristic induction when no external LLM is configured, and upgrades seamlessly with any OpenAI-compatible LLM (with 3-stage tolerant JSON repair).
 
 ---
 
@@ -123,6 +125,7 @@ npm install -g https://<your-hub-domain>/dl/ck.tgz
 ck login --hub https://<your-hub-domain>
 ck bind --team <team-slug>
 ck import --git . --team <team-slug> --bootstrap-pages
+ck watch --team <team-slug> --once --dry-run
 ```
 
 ### 2. Single-Node Server (Node.js ≥ 24, pnpm 10.33.0)
@@ -169,7 +172,7 @@ Both local stdio (`ck mcp`) and remote Streamable HTTP (`POST /mcp`) expose the 
 | **Ingestion & Guard (4)** | `knowledge_save` · `knowledge_forget` · `knowledge_restore` · `knowledge_extract` | Guarded memory writes, soft-forget/restore & strategy-based transcript extraction |
 | **Governance & Graph (5)** | `knowledge_share` · `knowledge_status` · `knowledge_feedback` · `knowledge_link` · `knowledge_session_report` | Visibility review gate, loadout status, utility feedback, knowledge graph links & telemetry |
 | **Pages & Compiler (2)** | `knowledge_pages` · `knowledge_compile_context` | Standing-query Living Pages & budgeted `<cinlan_brain>` context compilation |
-| **Autonomous Thinking (3)** | `knowledge_record_trajectory` · `knowledge_hypotheses` · `knowledge_dream` | Record reasoning traces, resolve/promote dreamed hypotheses & run Dream cycles |
+| **Autonomous Thinking (3)** | `knowledge_record_trajectory` · `knowledge_hypotheses` · `knowledge_dream` | Record traces & evolve strategy win-rates, claim/resolve/promote hypotheses & run Dream cycles |
 
 ---
 

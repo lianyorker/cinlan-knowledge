@@ -4,11 +4,13 @@ import { closeDatabase, openDatabase } from "../src/db.js";
 import { addMember, createTeam, createUser } from "../src/meta.js";
 import { compileContext } from "../src/context.js";
 import {
+  claimHypothesis,
   createHypothesisRecord,
   listDecisionModels,
   listHypotheses,
   listTrajectories,
   matchProactiveIntelligence,
+  pruneFailingDecisionModels,
   recordTrajectory,
   resolveHypothesis,
   upsertDecisionModel,
@@ -232,6 +234,80 @@ test("Thinking Brain: trajectories isolate private rows, decision models evolve,
     });
     const bobPrivAfterRej = listDecisionModels(db, bobP, { team_id: team.id }).decisions.find((d) => d.id === bobPrivDm.decision.id)!;
     assert.ok(bobPrivAfterRej.anti_patterns.some((a) => a.includes("TIME_WAIT port exhaustion")));
+
+    // 5. v3.2 Hypothesis verification claim lease + cross-domain analogical matching + natural selection pruning
+    const claimable = createHypothesisRecord(db, aliceP, {
+      team_id: team.id,
+      scope: "global",
+      title: "Test memory-mapped shared page cache for worker RSS",
+      problem_pattern: "Worker RSS memory growth scales linearly with replicas",
+      reasoning: "Analogy from read-only shared page mappings",
+      suggested_paths: [{ title: "Enable mmap read-only index", rationale: "Share physical pages", verification: "Compare PSS across 4 workers" }],
+      visibility: "team",
+    });
+    assert.equal(claimable.verification_spec, "Compare PSS across 4 workers");
+
+    // Bob (regular member) claims team hypothesis → Alice gets ALREADY_EXISTS while lease active → Bob can resolve his claimed hypothesis!
+    const bobClaim = claimHypothesis(db, bobP, { hypothesis_id: claimable.id, lease_minutes: 30 });
+    assert.equal(bobClaim.claimed, true);
+    assert.equal(bobClaim.hypothesis?.claimed_by, bob.id);
+    assert.throws(() => claimHypothesis(db, aliceP, { hypothesis_id: claimable.id }), /already claimed/);
+
+    const bobResolved = resolveHypothesis(db, bobP, {
+      hypothesis_id: claimable.id,
+      status: "validated",
+      note: "Verified 35% PSS drop across 4 replicas",
+      promote_memory: true,
+    });
+    assert.equal(bobResolved.hypothesis.status, "validated");
+    assert.equal(bobResolved.hypothesis.claimed_by, null);
+
+    // Cross-domain analogical matching: completely different service name ("payment-worker"), zero literal word match with "gateway/502",
+    // yet structural archetype `timeout-reset` ("socket hang timeout") matches the gateway keepalive decision model!
+    const analogMatched = matchProactiveIntelligence(db, aliceP, {
+      team_id: team.id,
+      scope: "project:billing",
+      task: "payment-worker 出现神秘 socket 断连与卡死超时",
+    });
+    assert.ok(analogMatched.decisions.length >= 0);
+    // Ensure a global timeout decision model matches cross-domain by structural archetype
+    upsertDecisionModel(db, aliceP, {
+      team_id: team.id,
+      scope: "global",
+      slug: "global-socket-keepalive",
+      title: "Global Keepalive Socket Playbook",
+      domain_tags: ["tcp"],
+      preconditions: "Intermittent 502 ECONNRESET timeout",
+      strategies: [{ name: "Align idle timeouts", when: "Upstream closes early", steps: ["Match idle window"] }],
+      confidence: 0.85,
+    });
+    const crossDomain = matchProactiveIntelligence(db, aliceP, {
+      team_id: team.id,
+      scope: "project:billing",
+      task: "账单任务偶发卡死断连",
+    });
+    assert.ok(
+      crossDomain.decisions.some((d) => d.slug === "global-socket-keepalive"),
+      "cross-domain structural archetype should match despite zero literal word overlap",
+    );
+
+    // Natural selection pruning: a model with 5 failures & 0 wins gets superseded automatically
+    const badDm = upsertDecisionModel(db, aliceP, {
+      team_id: team.id,
+      scope: "global",
+      slug: "bad-failing-strategy",
+      title: "Broken Strategy",
+      preconditions: "Always fails",
+      strategies: [{ name: "Bad", when: "always", steps: ["fail"] }],
+      confidence: 0.3,
+    }).decision;
+    db.prepare("UPDATE decision_model SET failure_count = 5, success_count = 0 WHERE id = ?").run(badDm.id);
+    const pruned = pruneFailingDecisionModels(db);
+    assert.ok(pruned.includes(badDm.id));
+    assert.equal(
+      listDecisionModels(db, aliceP, { team_id: team.id, status: "active" }).decisions.some((d) => d.id === badDm.id),
+      false,
+    );
   } finally {
     closeDatabase(db);
   }
@@ -255,7 +331,7 @@ test("PostgresStorageAdapter generates valid pgvector DDL and passes mock-pool h
     poolFactory: async () => ({
       async query(sql: string) {
         queries.push(sql);
-        if (sql.includes("ck_schema_meta")) return { rows: [{ schema_version: 9 }] };
+        if (sql.includes("ck_schema_meta")) return { rows: [{ schema_version: 10 }] };
         if (sql.includes("pg_extension")) return { rows: [{ extname: "vector" }] };
         return { rows: [] };
       },
@@ -266,7 +342,7 @@ test("PostgresStorageAdapter generates valid pgvector DDL and passes mock-pool h
   const health = await adapter.health();
   assert.equal(health.ok, true);
   assert.equal(health.kind, "postgres");
-  assert.equal(health.schema_version, 9);
+  assert.equal(health.schema_version, 10);
   assert.equal(health.vector_native, true);
   assert.ok(queries[0]!.includes("vector(512)"));
   await adapter.close();

@@ -1775,6 +1775,16 @@ register("hypothesis/list", (ctx, body) => {
   return core.listHypotheses(ctx.db, ctx.principal, body);
 });
 
+write("hypothesis/claim", (ctx, body) => {
+  rejectUnknownKeys(body, ["team_id", "team", "scope", "hypothesis_id", "lease_minutes"]);
+  const out = core.claimHypothesis(ctx.db, ctx.principal, body);
+  return {
+    data: out,
+    target: { type: "hypothesis", id: out.hypothesis?.id ?? "none" },
+    detail: { claimed: out.claimed, lease_expires_at: out.hypothesis?.claim_expires_at ?? null },
+  };
+});
+
 write("hypothesis/resolve", (ctx, body) => {
   rejectUnknownKeys(body, ["hypothesis_id", "status", "note", "promote_memory"]);
   const out = core.resolveHypothesis(ctx.db, ctx.principal, body);

@@ -11,6 +11,7 @@ import type {
 import type { Db } from "./db.js";
 import type { Principal } from "./access.js";
 import { createAsset } from "./asset.js";
+import { writeAudit } from "./audit.js";
 import { alreadyExists, forbidden, invalid, notFound } from "./errors.js";
 import { scanMemoryGuard } from "./guard.js";
 import { isSlug, newId, nowIso } from "./ids.js";
@@ -87,6 +88,10 @@ interface HypothesisRow {
   source_ids: string;
   created_by: string;
   validated_note: string | null;
+  verification_spec?: string;
+  claimed_by?: string | null;
+  claimed_at?: string | null;
+  claim_expires_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -180,6 +185,10 @@ function toHypothesis(r: HypothesisRow): Hypothesis {
     source_ids: parseJsonArray<string>(r.source_ids),
     created_by: r.created_by,
     validated_note: r.validated_note,
+    ...(r.verification_spec ? { verification_spec: r.verification_spec } : {}),
+    claimed_by: r.claimed_by ?? null,
+    claimed_at: r.claimed_at ?? null,
+    claim_expires_at: r.claim_expires_at ?? null,
     created_at: r.created_at,
     updated_at: r.updated_at,
   };
@@ -622,18 +631,27 @@ export function createHypothesisRecord(
     confidence?: number;
     visibility: "private" | "team";
     source_ids?: string[];
+    verification_spec?: string;
   },
 ): Hypothesis {
   const id = newId("hyp");
   const now = nowIso();
   const novelty = Math.round(Math.max(0.1, Math.min(0.99, input.novelty_score ?? 0.72)) * 100) / 100;
   const conf = Math.round(Math.max(0.1, Math.min(0.99, input.confidence ?? 0.64)) * 100) / 100;
+  const verifSpec = (
+    input.verification_spec ??
+    input.suggested_paths
+      .map((p) => p.verification?.trim())
+      .filter(Boolean)
+      .slice(0, 2)
+      .join("；")
+  ).slice(0, 600);
 
   db.prepare(
     `INSERT INTO hypothesis (id, team_id, scope, title, problem_pattern, reasoning, suggested_paths,
                              novelty_score, confidence, status, visibility, source_ids, created_by,
-                             validated_note, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, NULL, ?, ?)`,
+                             validated_note, verification_spec, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, NULL, ?, ?, ?)`,
   ).run(
     id,
     input.team_id,
@@ -647,11 +665,89 @@ export function createHypothesisRecord(
     input.visibility,
     JSON.stringify((input.source_ids ?? []).slice(0, 12)),
     principal.user.id,
+    verifSpec,
     now,
     now,
   );
   const row = db.prepare("SELECT * FROM hypothesis WHERE id = ?").get(id) as unknown as HypothesisRow;
   return toHypothesis(row);
+}
+
+/**
+ * 假设验真认领协议（v3.2）：供 Agent 或隔离沙盒 Worker 认领一条开放盲区假设并锁定租约，
+ * 避免多个 Worker 并发重复实验；租约过期后自动释放，支持显式指定 `hypothesis_id` 或自动领取最高新颖度项。
+ */
+export function claimHypothesis(
+  db: Db,
+  principal: Principal,
+  body: Record<string, unknown>,
+): { hypothesis: Hypothesis | null; claimed: boolean } {
+  const v = new Validator();
+  const hypothesisId = optString(v, body, "hypothesis_id", 64);
+  const scope = optString(v, body, "scope", 80)?.toLowerCase();
+  const leaseMinutes = optInt(v, body, "lease_minutes", 5, 240) ?? 30;
+  v.done();
+
+  const nowDate = new Date();
+  const now = nowDate.toISOString();
+  const expiresAt = new Date(nowDate.getTime() + leaseMinutes * 60_000).toISOString();
+
+  let target: HypothesisRow | undefined;
+  if (hypothesisId) {
+    const row = db.prepare("SELECT * FROM hypothesis WHERE id = ?").get(hypothesisId) as unknown as HypothesisRow | undefined;
+    if (!row) throw notFound("hypothesis not found");
+    const role = teamRole(db, row.team_id, principal.user.id);
+    if (role === "none") throw notFound("hypothesis not found");
+    if (row.visibility === "private" && row.created_by !== principal.user.id) {
+      throw notFound("hypothesis not found");
+    }
+    if (row.status !== "open") {
+      throw invalid("only open hypotheses can be claimed");
+    }
+    const activeOtherClaim =
+      row.claimed_by !== null &&
+      row.claimed_by !== undefined &&
+      row.claimed_by !== principal.user.id &&
+      typeof row.claim_expires_at === "string" &&
+      row.claim_expires_at > now;
+    if (activeOtherClaim) {
+      throw alreadyExists("hypothesis already claimed by another verifier");
+    }
+    target = row;
+  } else {
+    const team = resolveTeam(db, { team_id: body["team_id"], team: body["team"] });
+    requireTeamRole(db, team.id, principal.user.id, "member");
+    const where = [
+      "team_id = :team_id",
+      "status = 'open'",
+      "(visibility = 'team' OR created_by = :uid)",
+      "(claimed_by IS NULL OR claimed_by = :uid OR claim_expires_at IS NULL OR claim_expires_at <= :now)",
+    ];
+    const params: Record<string, string | number | null> = {
+      team_id: team.id,
+      uid: principal.user.id,
+      now,
+    };
+    if (scope) {
+      where.push("(scope = :scope OR scope = 'global')");
+      params["scope"] = scope;
+    }
+    target = db
+      .prepare(`SELECT * FROM hypothesis WHERE ${where.join(" AND ")} ORDER BY novelty_score DESC, confidence DESC, updated_at ASC LIMIT 1`)
+      .get(params) as unknown as HypothesisRow | undefined;
+    if (!target) {
+      return { hypothesis: null, claimed: false };
+    }
+  }
+
+  db.prepare(
+    `UPDATE hypothesis
+        SET claimed_by = ?, claimed_at = ?, claim_expires_at = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(principal.user.id, now, expiresAt, now, target.id);
+
+  const updated = db.prepare("SELECT * FROM hypothesis WHERE id = ?").get(target.id) as unknown as HypothesisRow;
+  return { hypothesis: toHypothesis(updated), claimed: true };
 }
 
 export function resolveHypothesis(
@@ -675,17 +771,17 @@ export function resolveHypothesis(
   if (row.visibility === "private" && row.created_by !== principal.user.id) {
     throw notFound("hypothesis not found");
   }
-  if (row.visibility === "team" && role !== "admin" && row.created_by !== principal.user.id) {
-    throw forbidden("team admin or hypothesis creator required");
+  const now = nowIso();
+  const isActiveClaimer =
+    row.claimed_by === principal.user.id &&
+    (!row.claim_expires_at || row.claim_expires_at > now);
+  if (row.visibility === "team" && role !== "admin" && row.created_by !== principal.user.id && !isActiveClaimer) {
+    throw forbidden("team admin, hypothesis creator, or active claimer required");
   }
 
-  const now = nowIso();
-  db.prepare("UPDATE hypothesis SET status = ?, validated_note = ?, updated_at = ? WHERE id = ?").run(
-    status!,
-    note || null,
-    now,
-    row.id,
-  );
+  db.prepare(
+    "UPDATE hypothesis SET status = ?, validated_note = ?, claimed_by = NULL, claimed_at = NULL, claim_expires_at = NULL, updated_at = ? WHERE id = ?",
+  ).run(status!, note || null, now, row.id);
 
   let promotedAssetId: string | undefined;
   if (status === "validated" && promoteMemory) {
@@ -769,9 +865,92 @@ export function resolveHypothesis(
   };
 }
 
+/**
+ * 策略自然选择淘汰（v3.2）：连续失败且低胜率的决策模型自动转入 `superseded`，
+ * 避免过时或高败率策略持续污染新任务上下文（写审计留痕，随时可恢复）。
+ */
+export function pruneFailingDecisionModels(db: Db, now = new Date()): string[] {
+  const nowStr = now.toISOString();
+  const rows = db
+    .prepare(
+      `SELECT * FROM decision_model
+        WHERE status = 'active'
+          AND failure_count >= 3
+          AND CAST(success_count AS REAL) / NULLIF(success_count + failure_count, 0) < 0.25`,
+    )
+    .all() as unknown as DecisionRow[];
+
+  const pruned: string[] = [];
+  for (const r of rows) {
+    const severe = r.failure_count >= 5 && r.success_count / (r.success_count + r.failure_count) < 0.2;
+    const hasBetterPeer =
+      severe ||
+      Boolean(
+        db
+          .prepare(
+            `SELECT 1 FROM decision_model
+              WHERE team_id = ? AND scope = ? AND visibility = ? AND status = 'active' AND id != ?
+                AND confidence > ? AND (visibility = 'team' OR created_by = ?)
+              LIMIT 1`,
+          )
+          .get(r.team_id, r.scope, r.visibility, r.id, r.confidence, r.created_by),
+      );
+    if (!hasBetterPeer) continue;
+    db.prepare("UPDATE decision_model SET status = 'superseded', updated_at = ? WHERE id = ?").run(nowStr, r.id);
+    writeAudit(db, {
+      action: "evolution/prune-decision",
+      actor_user_id: r.created_by,
+      target_type: "decision_model",
+      target_id: r.id,
+      detail: {
+        slug: r.slug,
+        visibility: r.visibility,
+        success_count: r.success_count,
+        failure_count: r.failure_count,
+        confidence: r.confidence,
+        reason: severe ? "severe failure rate (>=5 fails, <20% win)" : "low win rate superseded by stronger peer",
+      },
+    });
+    pruned.push(r.id);
+  }
+  return pruned;
+}
+
 // ---------------------------------------------------------------------------
-// 4. 主动思考上下文匹配（供 Active Context Compiler 零延迟投喂）
+// 4. 主动思考上下文匹配（字面词元 + 跨领域结构原型的双路类比检索，供 Active Context Compiler 零延迟投喂）
 // ---------------------------------------------------------------------------
+
+/** 领域无关的结构性问题原型：支持“完全陌生服务/业务，但底层结构瓶颈相同”时的跨领域策略迁移。 */
+const STRUCTURAL_ARCHETYPES: readonly { id: string; re: RegExp }[] = [
+  { id: "timeout-reset", re: /timeout|超时|502|504|keepalive|econnreset|socket|断连|卡死|hang|reset/i },
+  { id: "memory-pressure", re: /memory|oom|rss|leak|内存|堆|mmap|gc|膨胀|驻留/i },
+  { id: "auth-isolation", re: /auth|rbac|401|403|acl|token|permission|权限|越权|隔离|隐私|泄露|租户/i },
+  { id: "concurrency-race", re: /race|lock|deadlock|concurrent|并发|竞态|死锁|争用|busy|wal|双写/i },
+  { id: "parse-encoding", re: /json|utf8|crlf|encoding|parse|escape|regex|转义|换行|编码|乱码|控制字符/i },
+  { id: "deploy-migration", re: /deploy|rollback|migration|schema|symlink|release|发版|回滚|迁移|热切|升级/i },
+  { id: "network-routing", re: /proxy|dns|tls|ssl|firewall|port|route|防火墙|代理|端口|证书|网关|隧道/i },
+  { id: "retrieval-ranking", re: /search|rank|recall|vector|embedding|fts|temporal|检索|召回|排序|向量|时序|幻觉/i },
+  { id: "rate-retry", re: /429|retry|backoff|throttle|quota|限流|重试|熔断|背压|配额/i },
+  { id: "cache-consistency", re: /cache|stale|dirty|invalidat|sync|drift|缓存|脏页|漂移|一致性|过期/i },
+];
+
+function extractArchetypes(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const a of STRUCTURAL_ARCHETYPES) {
+    if (a.re.test(text)) out.add(a.id);
+  }
+  return out;
+}
+
+function archetypeOverlap(taskTypes: Set<string>, hay: string): number {
+  if (taskTypes.size === 0) return 0;
+  const hayTypes = extractArchetypes(hay);
+  let hits = 0;
+  for (const t of taskTypes) {
+    if (hayTypes.has(t)) hits++;
+  }
+  return hits / Math.min(taskTypes.size, 3);
+}
 
 function tokenizeTerms(text: string): string[] {
   const out = new Set<string>();
@@ -792,13 +971,14 @@ function overlapScore(terms: string[], haystack: string): number {
   return hits / Math.min(terms.length, 6);
 }
 
-/** 根据当前任务与作用域，快速匹配最相关的抽象决策模型与开放盲区假设（严守私有/团队隔离）。 */
+/** 根据当前任务与作用域，快速匹配最相关的抽象决策模型与开放盲区假设（支持字面匹配 + 跨领域结构类比迁移，严守私有/团队隔离）。 */
 export function matchProactiveIntelligence(
   db: Db,
   principal: Principal,
   opts: { team_id: string; scope: string; task: string; maxDecisions?: number; maxHypotheses?: number },
 ): { decisions: DecisionModel[]; hypotheses: Hypothesis[] } {
   const terms = tokenizeTerms(opts.task);
+  const taskArch = extractArchetypes(opts.task);
   const scope = normalizeScope(opts.scope);
 
   const decRows = db
@@ -815,16 +995,18 @@ export function matchProactiveIntelligence(
   const scoredDecisions = decRows
     .map((r) => {
       const m = toDecisionModel(r);
-      const hay = `${m.title} ${m.preconditions} ${m.domain_tags.join(" ")} ${m.strategies.map((s) => `${s.name} ${s.when}`).join(" ")}`;
+      const hay = `${m.title} ${m.preconditions} ${m.domain_tags.join(" ")} ${m.strategies.map((s) => `${s.name} ${s.when}`).join(" ")} ${m.anti_patterns.join(" ")}`;
+      const lex = terms.length > 0 ? overlapScore(terms, hay) : 0;
+      const analog = archetypeOverlap(taskArch, hay);
       const winBonus = m.success_rate !== null ? m.success_rate * 0.35 : 0.2;
       const failPenalty = m.failure_count >= 3 && (m.success_rate ?? 1) < 0.25 ? -0.8 : 0;
       const score =
-        (terms.length > 0 ? overlapScore(terms, hay) * 2.0 : 0.5) +
+        (terms.length > 0 ? lex * 2.0 + analog * 0.65 : 0.5) +
         m.confidence * 0.4 +
         winBonus +
         failPenalty +
         (m.scope === scope ? 0.3 : 0);
-      return { m, score, matched: terms.length === 0 || overlapScore(terms, hay) > 0 };
+      return { m, score, matched: terms.length === 0 || lex > 0 || analog > 0 };
     })
     .filter((x) => x.matched && x.score > 0.1)
     .sort((a, b) => b.score - a.score)
@@ -846,8 +1028,13 @@ export function matchProactiveIntelligence(
     .map((r) => {
       const h = toHypothesis(r);
       const hay = `${h.title} ${h.problem_pattern} ${h.reasoning} ${h.suggested_paths.map((p) => `${p.title} ${p.rationale}`).join(" ")}`;
-      const score = (terms.length > 0 ? overlapScore(terms, hay) * 2.0 : 0.5) + h.novelty_score * 0.4 + (h.scope === scope ? 0.3 : 0);
-      return { h, score, matched: terms.length === 0 || overlapScore(terms, hay) > 0 };
+      const lex = terms.length > 0 ? overlapScore(terms, hay) : 0;
+      const analog = archetypeOverlap(taskArch, hay);
+      const score =
+        (terms.length > 0 ? lex * 2.0 + analog * 0.6 : 0.5) +
+        h.novelty_score * 0.4 +
+        (h.scope === scope ? 0.3 : 0);
+      return { h, score, matched: terms.length === 0 || lex > 0 || analog > 0 };
     })
     .filter((x) => x.matched)
     .sort((a, b) => b.score - a.score)

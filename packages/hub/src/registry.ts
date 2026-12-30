@@ -111,6 +111,7 @@ export const P1_ACTIONS = [
   "decision/list",
   "decision/upsert",
   "hypothesis/list",
+  "hypothesis/claim",
   "hypothesis/resolve",
   "brain/dream",
   "cluster/status",

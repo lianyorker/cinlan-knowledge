@@ -27,6 +27,7 @@ export {
 export { httpSkillSource, type HttpSkillSourceOptions } from "./source.js";
 export { SYNC_TIMEOUT_MS, runSkillsSync, syncSkills, type SkillsSyncOptions, type SyncOptions } from "./sync.js";
 export { runHook, type HookOptions, type HookOutput } from "./hook.js";
+export { runWatchPass, defaultWatchDirs, watchStatePath, type WatchPassOptions, type WatchPassResult } from "./watch.js";
 export { INJECTED_DEDUPE_MS, createCliSession, type CliSession, type McpSessionOptions } from "./mcp.js";
 export { runDoctor, type DoctorOptions } from "./doctor.js";
 export {

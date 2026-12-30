@@ -522,3 +522,60 @@ test("evolution: superseded private assets auto-archive after threshold while pr
     cleanup(dir);
   }
 });
+
+test("evolution v3.2: implicit feedback (3-day reuse helpful + superseded outdated) and duplicate draft auto-triage", () => {
+  const { db, dir, alice, team } = fixture();
+  try {
+    const now = new Date("2026-12-30T12:00:00.000Z");
+    const agent = createAgent(db, alice, team, { name: "alice-v32", host: "windsurf" });
+
+    // 1) Asset opened on 3 distinct UTC days → implicit helpful feedback (capped 1/14d)
+    const hot = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "生产部署标准回滚手册",
+      content: "使用 symlink 原子切换当前版本目录并校验 healthz 与完整性复算。",
+      layer: "core",
+    }).asset;
+    for (const day of ["2026-12-26", "2026-12-27", "2026-12-28"]) {
+      db.prepare("INSERT INTO usage_daily (day, asset_id, agent_id, injected, opened) VALUES (?, ?, ?, 1, 1)").run(
+        day,
+        hot.id,
+        agent.id,
+      );
+    }
+
+    // 2) Duplicate draft (>24h old) nearly identical to already-active `hot` → auto-archived with dedup-draft audit
+    const dupDraft = createAsset(db, as(alice), team.id, {
+      type: "memory",
+      title: "生产部署标准回滚手册",
+      content: "使用 symlink 原子切换当前版本目录并校验 healthz 与完整性复算。",
+      status: "draft",
+    }).asset;
+    db.prepare("UPDATE asset SET created_at = ? WHERE id = ?").run("2026-12-28T06:00:00.000Z", dupDraft.id);
+
+    // 3) Superseded older asset → implicit outdated feedback
+    const oldMem = createAsset(db, as(alice), team.id, { type: "memory", title: "旧端口规则", content: "旧端口 22" }).asset;
+    const newMem = createAsset(db, as(alice), team.id, { type: "memory", title: "新端口规则", content: "新端口 43921" }).asset;
+    createAssetLink(db, as(alice), { from_asset_id: newMem.id, to_asset_id: oldMem.id, relation: "supersedes" });
+
+    const out = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14, now });
+    assert.ok((out.implicit_feedback ?? 0) >= 2, `expected >= 2 implicit feedbacks, got ${out.implicit_feedback}`);
+    assert.deepEqual(out.deduped_drafts, [dupDraft.id]);
+    assert.equal(reloadAsset(db, dupDraft.id).status, "archived");
+
+    const fbRows = db.prepare("SELECT asset_id, outcome, note FROM asset_feedback").all() as {
+      asset_id: string;
+      outcome: string;
+      note: string;
+    }[];
+    assert.ok(fbRows.some((r) => r.asset_id === hot.id && r.outcome === "helpful" && r.note.startsWith("auto-implicit:reused")));
+    assert.ok(fbRows.some((r) => r.asset_id === oldMem.id && r.outcome === "outdated" && r.note.startsWith("auto-implicit:superseded")));
+
+    // Second tick on same day must NOT duplicate implicit feedbacks!
+    const out2 = evolutionTick(db, { adoptAfterHours: 24, archiveAfterDays: 14, now });
+    assert.equal(out2.implicit_feedback, undefined);
+  } finally {
+    closeDatabase(db);
+    cleanup(dir);
+  }
+});

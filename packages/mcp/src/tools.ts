@@ -60,7 +60,7 @@ const TOOL_DESCRIPTIONS = {
   knowledge_record_trajectory:
     "记录本次任务的领域无关推理轨迹（目标、前提条件、采用方法、成功/失败/部分成功结果、教训与负约束），供后台大脑归纳决策模型与推演备选思路。",
   knowledge_hypotheses:
-    "查看大脑后台推演出的盲区假设/备选路径与抽象决策模型，或提交实证结论（validated/rejected/dismissed）以形成越用越聪明的闭环。",
+    "查看大脑后台推演出的盲区假设/备选路径与抽象决策模型，支持认领（claim）一条开放假设进行隔离实验验证，并提交实证结论（resolve: validated/rejected/dismissed）以形成越用越聪明的闭环。",
   knowledge_dream:
     "触发一轮后台自主思考循环（Dreaming）：从近期轨迹与领域记忆中提炼抽象决策模型、推演未探索的备选路径假设，并通过 SSE/Webhook 主动广播。",
 } as const;
@@ -766,20 +766,25 @@ export const hypothesesTool = {
   name: "knowledge_hypotheses",
   description: TOOL_DESCRIPTIONS.knowledge_hypotheses,
   inputSchema: z.object({
-    action: z.enum(["list", "decisions", "resolve"]).optional().describe("list 查看假设（默认）/ decisions 查看抽象决策模型 / resolve 提交假设验证结论"),
+    action: z
+      .enum(["list", "decisions", "claim", "resolve"])
+      .optional()
+      .describe("list 查看假设（默认）/ decisions 查看抽象决策模型 / claim 认领开放假设进行实验验证 / resolve 提交假设验证结论"),
     scope: z.string().max(80).optional().describe("作用域过滤"),
     status: z.enum(["open", "validated", "rejected", "dismissed"]).optional().describe("list 时过滤状态，或 resolve 时填 validated/rejected/dismissed"),
-    hypothesis_id: z.string().max(64).optional().describe("resolve 时必填假设 ID"),
+    hypothesis_id: z.string().max(64).optional().describe("resolve 时必填，claim 时可选（省略则自动领取最高新颖度项）"),
+    lease_minutes: z.number().int().min(5).max(240).optional().describe("claim 时的验证租约分钟数，默认 30"),
     note: z.string().max(1000).optional().describe("resolve 时的实证说明"),
     promote_memory: z.boolean().optional().describe("validated 时是否自动沉淀为实证记忆，默认 true"),
   }),
   async run(
     deps: ToolDeps,
     input: {
-      action?: "list" | "decisions" | "resolve";
+      action?: "list" | "decisions" | "claim" | "resolve";
       scope?: string;
       status?: "open" | "validated" | "rejected" | "dismissed";
       hypothesis_id?: string;
+      lease_minutes?: number;
       note?: string;
       promote_memory?: boolean;
     },
@@ -789,6 +794,14 @@ export const hypothesesTool = {
       return await call(deps, "decision/list", {
         team_id: deps.ctx.team_id,
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
+      });
+    }
+    if (input.action === "claim") {
+      return await call(deps, "hypothesis/claim", {
+        team_id: deps.ctx.team_id,
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.hypothesis_id !== undefined ? { hypothesis_id: input.hypothesis_id } : {}),
+        ...(input.lease_minutes !== undefined ? { lease_minutes: input.lease_minutes } : {}),
       });
     }
     if (input.action === "resolve") {

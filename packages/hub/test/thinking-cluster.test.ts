@@ -134,8 +134,15 @@ test("Autonomous Thinking v3: trajectory -> dream -> decision/hypothesis -> proa
   assert.ok(bobHypIds.includes(hyps[0]!.id));
   assert.ok(!bobHypIds.includes(pHyps[0]!.id));
 
-  // Bob probing Alice's private hypothesis via hypothesis/resolve gets 404
+  // Bob probing Alice's private hypothesis via hypothesis/resolve or hypothesis/claim gets 404
   assert.equal((await api("hypothesis/resolve", bobKey, { hypothesis_id: pHyps[0]!.id, status: "dismissed" })).status, 404);
+  assert.equal((await api("hypothesis/claim", bobKey, { hypothesis_id: pHyps[0]!.id })).status, 404);
+
+  // Bob claims team hypothesis via HTTP lease -> Alice gets 409 while lease is held -> Alice/Bob resolves cleanly
+  const bobClaim = await api("hypothesis/claim", bobKey, { hypothesis_id: hyps[0]!.id, lease_minutes: 30 });
+  assert.equal(bobClaim.status, 200);
+  assert.equal(bobClaim.json.data["claimed"], true);
+  assert.equal((await api("hypothesis/claim", aliceKey, { hypothesis_id: hyps[0]!.id })).status, 409);
 
   // 4. Active Context Compiler proactively feeds Decision Models + Open Hypotheses into Bob's task context!
   const compiled = await api("context/compile", bobKey, {

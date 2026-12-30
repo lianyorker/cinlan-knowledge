@@ -90,8 +90,10 @@ pnpm eval:memory      # 四大认知引擎 SLO 回归门禁
                  context/compile 主动注入新会话 + SSE / Webhook 实时广播
 ```
 
-- **严格隐私隔离**：`brain/dream` 严格区分个人推演（`personal=true`，仅读本人私有轨迹并生成私有假设）与团队推演（`personal=false`，需团队管理员权限，且**绝不摄入任何成员的私有轨迹或私有记忆**）。
-- **零外部模型可用**：未配置外部 LLM 时自动启用确定性启发式策略归纳与交叉推演，接入 OpenAI 兼容 LLM 后可自动升级为深度语义推理。
+- **严格隐私隔离 + 策略自演化**：`brain/dream` 严格区分个人推演（`personal=true`，仅读本人私有轨迹并演化个人私有策略树与假设）与团队推演（`personal=false`，需团队管理员权限，**绝不摄入任何成员的私有轨迹或私有记忆**）。新轨迹自动更新匹配策略树的贝叶斯置信度与分支胜率，连续低胜率策略自动自然淘汰，并支持跨领域结构原型类比迁移。
+- **7 阶段全自动睡眠循环 + 假设认领验真闭环**：12h 定时睡眠整理自动串起「归类 → 心智模型 → 向量 → 语义连边 → 活页刷新 → 团队/私有推演 → 经验→技能蒸馏」并推送进化简报；Agent 可通过 `hypothesis/claim`（带租约锁）认领盲区假设跑隔离验证并回写结论。
+- **全宿主零督促回流**：支持 `ck hook prompt-recall`（直连 `context/compile`）、`ck hook session-end`（单次提炼草稿+轨迹+隐式反馈+假设核验）以及面向纯 MCP 宿主的本地会话监听器 `ck watch` + 跨天复用隐式效用反馈。
+- **零外部模型可用**：未配置外部 LLM 时自动启用确定性启发式策略归纳与交叉推演，接入 OpenAI 兼容 LLM 后可自动升级为深度语义推理（内置控制字符/尾逗号/未转义引号三重容错 JSON 解析）。
 
 ---
 
@@ -134,6 +136,10 @@ ck bind --team <team-slug>
 
 # 为任意 Git 仓库冷启动知识库并初始化 4 份常驻活页面（Living Pages）
 ck import --git . --team <team-slug> --bootstrap-pages
+
+# 纯 MCP 宿主（Windsurf / Cursor / Antigravity 等）自动监听本地会话并喂入自进化引擎
+ck watch --team <team-slug> --once --dry-run
+ck watch --team <team-slug> --interval 60
 ```
 
 ### 2. 服务端单机部署
@@ -194,7 +200,7 @@ const openai = wrapOpenAI(new OpenAI(), brain);
 | **沉淀与生命周期 (4)** | `knowledge_save` / `knowledge_forget` / `knowledge_restore` / `knowledge_extract` | 带 Memory Guard 防护写入记忆、软遗忘与恢复、从会话文本按策略抽取记忆候选 |
 | **协作治理与图谱 (5)** | `knowledge_share` / `knowledge_status` / `knowledge_feedback` / `knowledge_link` / `knowledge_session_report` | 权限提升与审批、配装状态、效用反馈闭环、知识图谱关联边、会话用量上报 |
 | **认知活页与上下文 (2)** | `knowledge_pages` / `knowledge_compile_context` | 读取/刷新常驻活页面（Living Pages）、按当前任务动态编译结构化 `<cinlan_brain>` 上下文 |
-| **自主思考内核 v3.0 (3)** | `knowledge_record_trajectory` / `knowledge_hypotheses` / `knowledge_dream` | 沉淀任务推理轨迹、读取/验证并转正后台假设、触发个人或团队自主思考循环 |
+| **自主思考内核 v3.x (3)** | `knowledge_record_trajectory` / `knowledge_hypotheses` / `knowledge_dream` | 沉淀轨迹并实时更新策略胜率、查看/认领验真（`claim`）/转正假设、触发个人或团队自主思考循环 |
 
 ---
 
