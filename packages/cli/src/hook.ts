@@ -361,7 +361,7 @@ export async function runPromptRecallHook(options: PromptRecallOptions): Promise
           team: options.agent.team,
           task: rawPrompt.slice(0, RECALL_MAX_QUERY),
           scope: detectedScope ?? "global",
-          budget_chars: Math.max(800, Math.min(8000, options.budgetChars ?? 2800)),
+          budget_chars: Math.max(800, Math.min(8000, options.budgetChars ?? 3600)),
           max_skills: Math.min(3, limit),
           include_living_pages: true,
           include_proactive: true,

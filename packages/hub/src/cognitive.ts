@@ -568,11 +568,54 @@ export function parseLlmJsonObject(raw: string): Record<string, unknown> {
     repaired += ch;
   }
 
-  const parsed = JSON.parse(repaired) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("llm reply JSON root is not an object");
+  try {
+    const parsed = JSON.parse(repaired) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("llm reply JSON root is not an object");
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    // 第三步兜底：修复中文散文里未转义的裸 ASCII 双引号（如 "排查 "502" 超时"）
+    let quoteFixed = "";
+    let inS = false;
+    let isEsc = false;
+    for (let i = 0; i < repaired.length; i++) {
+      const ch = repaired[i]!;
+      if (!inS) {
+        if (ch === '"') inS = true;
+        quoteFixed += ch;
+        continue;
+      }
+      if (isEsc) {
+        quoteFixed += ch;
+        isEsc = false;
+        continue;
+      }
+      if (ch === "\\") {
+        quoteFixed += ch;
+        isEsc = true;
+        continue;
+      }
+      if (ch === '"') {
+        let j = i + 1;
+        while (j < repaired.length && /\s/.test(repaired[j]!)) j++;
+        const next = repaired[j];
+        if (next === ":" || next === "," || next === "}" || next === "]" || next === undefined) {
+          inS = false;
+          quoteFixed += ch;
+        } else {
+          quoteFixed += '\\"';
+        }
+        continue;
+      }
+      quoteFixed += ch;
+    }
+    const parsed = JSON.parse(quoteFixed) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("llm reply JSON root is not an object");
+    }
+    return parsed as Record<string, unknown>;
   }
-  return parsed as Record<string, unknown>;
 }
 
 async function callLlmJson(

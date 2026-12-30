@@ -248,13 +248,14 @@ test("ClusterBus: RedisClusterBus delivers cross-node events over RESP2 TCP and 
   assert.equal(full.messages[0]!.payload, "hello");
 });
 
-test("v3.1 parseLlmJsonObject repairs raw control characters, unescaped newlines, and trailing commas in LLM replies", () => {
+test("v3.1 parseLlmJsonObject repairs raw control characters, unescaped newlines, unescaped inner quotes, and trailing commas in LLM replies", () => {
   const brokenReply =
     "```json\n" +
-    '{\n  "summary": "line1\nline2\twith tab\x0bctrl",\n  "items": ["a", "b",],\n}\n' +
+    '{\n  "summary": "line1\nline2\twith tab\x0bctrl",\n  "title": "排查 "502" 超时根因",\n  "items": ["a", "b",],\n}\n' +
     "```";
   const parsed = parseLlmJsonObject(brokenReply);
   assert.equal(parsed["summary"], "line1\nline2\twith tab\x0bctrl");
+  assert.equal(parsed["title"], '排查 "502" 超时根因');
   assert.deepEqual(parsed["items"], ["a", "b"]);
 });
 

@@ -100,9 +100,9 @@ export function compileContext(
 
   // 预算分区（留 380 字符给外框 XML 与工具说明）
   const usable = Math.max(600, budgetChars - 380);
-  const dirCap = Math.floor(usable * 0.32);
-  const pageCap = includePages ? Math.floor(usable * 0.22) : 0;
-  const proactiveCap = includeProactive ? Math.floor(usable * 0.16) : 0;
+  const dirCap = Math.floor(usable * 0.30);
+  const pageCap = includePages ? Math.floor(usable * 0.20) : 0;
+  const proactiveCap = includeProactive ? Math.min(Math.floor(usable * 0.28), Math.max(580, Math.floor(usable * 0.20))) : 0;
   const skillCap = maxSkills > 0 ? Math.floor(usable * 0.10) : 0;
   let dirUsed = 0;
   let pageUsed = 0;
@@ -306,29 +306,33 @@ export function compileContext(
       maxHypotheses: 2,
     });
     for (const dm of matched.decisions) {
+      const remain = proactiveCap - proactiveUsed;
+      if (remain < 140) break;
       const stratLines = dm.strategies.slice(0, 3).map((s) => {
         const stat =
           (s.success_count ?? 0) + (s.failure_count ?? 0) > 0
             ? ` [${s.success_count ?? 0}胜/${s.failure_count ?? 0}败]`
             : "";
-        return `  - 策略「${sanitize(s.name)}」${stat}（触发：${sanitize(clip(s.when, 70))}）→ ${sanitize(clip(s.steps.join(" → "), 120))}`;
+        return `  - 策略「${sanitize(s.name)}」${stat}（触发：${sanitize(clip(s.when, 60))}）→ ${sanitize(clip(s.steps.join(" → "), 100))}`;
       });
       const ratePart =
         dm.success_rate !== null
           ? ` · 胜率 ${Math.round(dm.success_rate * 100)}% (${dm.success_count}胜/${dm.failure_count}败)`
           : "";
-      const anti = dm.anti_patterns.length > 0 ? `\n  - 负约束反模式：${sanitize(clip(dm.anti_patterns.slice(0, 3).join("；"), 140))}` : "";
-      const block = `### 决策模型：${sanitize(dm.title)} (v${dm.version} · 置信度 ${dm.confidence}${ratePart})\n前提：${sanitize(clip(dm.preconditions, 120))}\n${stratLines.join("\n")}${anti}`;
-      if (proactiveUsed + block.length + 2 > proactiveCap) break;
+      const anti = dm.anti_patterns.length > 0 ? `\n  - 负约束反模式：${sanitize(clip(dm.anti_patterns.slice(0, 2).join("；"), 110))}` : "";
+      const rawBlock = `### 决策模型：${sanitize(dm.title)} (v${dm.version} · 置信度 ${dm.confidence}${ratePart})\n前提：${sanitize(clip(dm.preconditions, 100))}\n${stratLines.join("\n")}${anti}`;
+      const block = rawBlock.length + 2 <= remain ? rawBlock : clip(rawBlock, remain - 2);
       decisionBlocks.push(block);
       proactiveUsed += block.length + 2;
     }
     for (const hyp of matched.hypotheses) {
+      const remain = proactiveCap - proactiveUsed;
+      if (remain < 120) break;
       const altLines = hyp.suggested_paths
         .slice(0, 2)
-        .map((p) => `  - 备选思路「${sanitize(p.title)}」：${sanitize(clip(p.rationale, 110))}（验证：${sanitize(clip(p.verification, 80))}）`);
-      const block = `### 后台推演假设：${sanitize(hyp.title)} (${hyp.id})\n盲区模式：${sanitize(clip(hyp.problem_pattern, 120))}\n${altLines.join("\n")}`;
-      if (proactiveUsed + block.length + 2 > proactiveCap) break;
+        .map((p) => `  - 备选思路「${sanitize(p.title)}」：${sanitize(clip(p.rationale, 90))}（验证：${sanitize(clip(p.verification, 70))}）`);
+      const rawBlock = `### 后台推演假设：${sanitize(hyp.title)} (${hyp.id})\n盲区模式：${sanitize(clip(hyp.problem_pattern, 100))}\n${altLines.join("\n")}`;
+      const block = rawBlock.length + 2 <= remain ? rawBlock : clip(rawBlock, remain - 2);
       hypothesisBlocks.push(block);
       proactiveUsed += block.length + 2;
     }
