@@ -113,6 +113,43 @@ test("H-2: /mcp enforces per-action scope ([read, mcp] cannot invoke knowledge_s
   assert.match(txt, /write/);
 });
 
+test("2026-12-24 L-1/L-2/I-3: auth failure hides reason, triggers 429, and SSE sets no-store", async () => {
+  const bad = await fetch(`${base}/api/v1/asset/list`, {
+    method: "POST",
+    headers: { authorization: "Bearer ck_invalid_audit", "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(bad.status, 401);
+  const badText = await bad.text();
+  assert.doesNotMatch(badText, /key shape|revoked|expired|missing bearer/i);
+
+  const sseRes = await fetch(`${base}/api/v1/events`, {
+    headers: { authorization: `Bearer ${saKey}` },
+  });
+  assert.equal(sseRes.status, 200);
+  assert.equal(sseRes.headers.get("cache-control"), "no-store");
+  sseRes.body?.cancel().catch(() => {});
+
+  // Exhaust unauthenticated failure budget (use distinct forwarded IP since peer is 127.0.0.1)
+  let saw429 = false;
+  for (let i = 0; i < 32; i++) {
+    const r = await fetch(`${base}/api/v1/asset/list`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer ck_bad_burst",
+        "content-type": "application/json",
+        "cf-connecting-ip": "198.51.100.77",
+      },
+      body: "{}",
+    });
+    if (r.status === 429) {
+      saw429 = true;
+      break;
+    }
+  }
+  assert.equal(saw429, true);
+});
+
 test("M-1 & L-3: review/get blocked after team removal; superseded_by hides private titles", async () => {
   const secTeam = core.getTeamByName(db, "sec")!;
   const carol = await api("user/create", saKey, { name: "carol", display_name: "Carol" });

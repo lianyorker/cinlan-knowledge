@@ -16,6 +16,62 @@ export interface RateLimiter {
   hit(key_id: string): { ok: true } | { ok: false; retry_after: number };
 }
 
+/** 2026-12-24 L-1：未认证失败限流器（按来源 IP 固定窗口，有界防内存膨胀）。 */
+export interface AuthFailureLimiter {
+  check(ip: string): { ok: true } | { ok: false; retry_after: number };
+  recordFailure(ip: string): { ok: true } | { ok: false; retry_after: number };
+}
+
+export function createAuthFailureLimiter(
+  maxFailures = 30,
+  windowSeconds = 60,
+  maxBuckets = 10_000,
+): AuthFailureLimiter {
+  const windowMs = windowSeconds * 1000;
+  const buckets = new Map<string, { started: number; count: number }>();
+
+  const prune = (now: number): void => {
+    for (const [k, v] of buckets.entries()) {
+      if (now - v.started >= windowMs) buckets.delete(k);
+    }
+    while (buckets.size >= maxBuckets) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
+    }
+  };
+
+  return {
+    check(ip) {
+      const now = performance.now();
+      const bucket = buckets.get(ip);
+      if (!bucket) return { ok: true };
+      if (now - bucket.started >= windowMs) {
+        buckets.delete(ip);
+        return { ok: true };
+      }
+      if (bucket.count >= maxFailures) {
+        return { ok: false, retry_after: Math.max(1, Math.ceil((bucket.started + windowMs - now) / 1000)) };
+      }
+      return { ok: true };
+    },
+    recordFailure(ip) {
+      const now = performance.now();
+      let bucket = buckets.get(ip);
+      if (!bucket || now - bucket.started >= windowMs) {
+        if (!bucket && buckets.size >= maxBuckets) prune(now);
+        bucket = { started: now, count: 0 };
+        buckets.set(ip, bucket);
+      }
+      bucket.count += 1;
+      if (bucket.count >= maxFailures) {
+        return { ok: false, retry_after: Math.max(1, Math.ceil((bucket.started + windowMs - now) / 1000)) };
+      }
+      return { ok: true };
+    },
+  };
+}
+
 export function createRateLimiter(limit: RateLimit): RateLimiter {
   const windowMs = limit.windowSeconds * 1000;
   const buckets = new Map<string, { started: number; count: number }>();

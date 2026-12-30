@@ -2,11 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SwarmEvent } from "@cinlan/knowledge-sdk";
 import * as core from "@cinlan/knowledge-core";
 import type { Db, Principal } from "@cinlan/knowledge-core";
-import { authenticate, hasKeyScope, originAllowed } from "./auth.js";
+import { authenticate, clientIpOf, hasKeyScope, originAllowed } from "./auth.js";
 import type { HubConfig } from "./config.js";
-import { sendJson } from "./http.js";
+import { sendJson, sendRateLimited } from "./http.js";
 import { fail } from "@cinlan/knowledge-sdk";
 import { InMemoryClusterBus, type ClusterBus } from "./cluster.js";
+import type { AuthFailureLimiter } from "./ratelimit.js";
 
 /**
  * 蜂群实时共享黑板事件总线（Swarm SSE Stream — `GET /api/v1/events`）：
@@ -65,7 +66,7 @@ export function closeAllSseSubscribers(): void {
 }
 
 export function handleSseEvents(
-  deps: { db: Db; config: HubConfig },
+  deps: { db: Db; config: HubConfig; authFailureLimiter?: AuthFailureLimiter },
   req: IncomingMessage,
   res: ServerResponse,
   requestId: string,
@@ -79,8 +80,23 @@ export function handleSseEvents(
     return;
   }
 
+  const ip = clientIpOf(req);
+  if (deps.authFailureLimiter) {
+    const allowed = deps.authFailureLimiter.check(ip);
+    if (!allowed.ok) {
+      sendRateLimited(res, requestId, allowed.retry_after);
+      return;
+    }
+  }
   const auth = authenticate(deps.db, req.headers);
   if (!auth.ok) {
+    if (deps.authFailureLimiter) {
+      const afterFail = deps.authFailureLimiter.recordFailure(ip);
+      if (!afterFail.ok) {
+        sendRateLimited(res, requestId, afterFail.retry_after);
+        return;
+      }
+    }
     sendJson(res, fail(auth.status, requestId, { detail: auth.detail }), false);
     return;
   }
@@ -133,7 +149,7 @@ export function handleSseEvents(
 
   res.writeHead(200, {
     "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
+    "cache-control": "no-store",
     connection: "keep-alive",
     "x-accel-buffering": "no",
   });

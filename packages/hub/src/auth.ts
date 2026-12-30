@@ -77,15 +77,38 @@ export type GateResult = { ok: true; principal: VerifiedPrincipal } | Denied;
 /**
  * 认证只认 Authorization: Bearer <user-key>，不看 cookie。
  * 401 不带 OAuth 元数据（不发 WWW-Authenticate），避免客户端跳 OAuth 发现。
+ * 2026-12-24 L-2：对外统一返回 "unauthorized"，具体失败原因仅写服务端日志。
  */
 export function authenticate(db: Db, headers: IncomingHttpHeaders): GateResult {
   const auth = headers.authorization;
   if (typeof auth !== "string" || !auth.startsWith("Bearer ")) {
-    return { ok: false, status: "UNAUTHORIZED", detail: "missing bearer token" };
+    return { ok: false, status: "UNAUTHORIZED", detail: "unauthorized" };
   }
   const result = verifyUserKey(db, auth.slice("Bearer ".length).trim());
-  if (!result.ok) return { ok: false, status: "UNAUTHORIZED", detail: `key ${result.reason}` };
+  if (!result.ok) {
+    process.stderr.write(`${JSON.stringify({ level: "warn", msg: "auth rejected", reason: result.reason })}\n`);
+    return { ok: false, status: "UNAUTHORIZED", detail: "unauthorized" };
+  }
   return { ok: true, principal: result.principal };
+}
+
+/** 从入站请求提取来源 IP（仅当对端为回环反代时才采信 Cloudflare/转发头）。 */
+export function clientIpOf(req: IncomingMessage): string {
+  const peer = req.socket?.remoteAddress ?? "";
+  const isLoopbackPeer = peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1";
+  if (isLoopbackPeer) {
+    const cf = req.headers["cf-connecting-ip"];
+    const cfVal = Array.isArray(cf) ? cf[0] : cf;
+    if (typeof cfVal === "string" && cfVal.trim()) return cfVal.trim().slice(0, 64);
+    const xff = req.headers["x-forwarded-for"];
+    const xffVal = Array.isArray(xff) ? xff[0] : xff;
+    if (typeof xffVal === "string" && xffVal.trim()) {
+      const parts = xffVal.split(",").map((s) => s.trim()).filter(Boolean);
+      const last = parts[parts.length - 1];
+      if (last) return last.slice(0, 64);
+    }
+  }
+  return peer || "unknown";
 }
 
 /**

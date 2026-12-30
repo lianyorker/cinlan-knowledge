@@ -8,7 +8,7 @@ import { getAgent, isDomainError, notFound } from "@cinlan/knowledge-core";
 import type { User } from "@cinlan/knowledge-core";
 import { fail, ok } from "@cinlan/knowledge-sdk";
 import type { ErrorCode, SchedulerEntry } from "@cinlan/knowledge-sdk";
-import { authenticate, hasKeyScope, originAllowed, requiredScopeForAction } from "./auth.js";
+import { authenticate, clientIpOf, hasKeyScope, originAllowed, requiredScopeForAction } from "./auth.js";
 import { isKnownAction } from "./registry.js";
 import { getHandler } from "./actions.js";
 import type { HubConfig } from "./config.js";
@@ -16,7 +16,7 @@ import { readBody, sendJson, sendRateLimited } from "./http.js";
 import { handleMcp } from "./mcp.js";
 import { closeAllSseSubscribers, handleSseEvents } from "./events.js";
 import { servePanel } from "./panel.js";
-import { createRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./ratelimit.js";
+import { createAuthFailureLimiter, createRateLimiter, DEFAULT_RATE_LIMIT, type AuthFailureLimiter, type RateLimiter } from "./ratelimit.js";
 
 export const SERVER_VERSION = "3.0.1";
 
@@ -40,6 +40,7 @@ export interface ServerDeps {
 /** 处理一个请求要的全套：依赖 + 这个 hub 实例的限流计数（跨请求共用，`/api/v1` 与 `/mcp` 同一份）。 */
 export interface RequestDeps extends ServerDeps {
   limiter: RateLimiter;
+  authFailureLimiter: AuthFailureLimiter;
 }
 
 const MIME: Record<string, string> = {
@@ -140,8 +141,19 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
     // M-4 修复：仅公开白名单 CLI 安装包（ck.tgz / ck.tgz.sha256），其余下载文件一律强鉴权 + 限流
     const isPublicCliAsset = rawName === "ck.tgz" || rawName === "ck.tgz.sha256";
     if (!isPublicCliAsset) {
+      const ip = clientIpOf(req);
+      const preAllowed = deps.authFailureLimiter.check(ip);
+      if (!preAllowed.ok) {
+        sendRateLimited(res, rid, preAllowed.retry_after);
+        return;
+      }
       const auth = authenticate(deps.db, req.headers);
       if (!auth.ok) {
+        const afterFail = deps.authFailureLimiter.recordFailure(ip);
+        if (!afterFail.ok) {
+          sendRateLimited(res, rid, afterFail.retry_after);
+          return;
+        }
         sendError(res, auth.status, rid, auth.detail, head);
         return;
       }
@@ -180,12 +192,12 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
   }
 
   if (path === "/mcp") {
-    await handleMcp({ db: deps.db, config: deps.config, limiter: deps.limiter, server_version: SERVER_VERSION }, req, res, rid);
+    await handleMcp({ db: deps.db, config: deps.config, limiter: deps.limiter, authFailureLimiter: deps.authFailureLimiter, server_version: SERVER_VERSION }, req, res, rid);
     return;
   }
 
   if (path === "/api/v1/events") {
-    handleSseEvents({ db: deps.db, config: deps.config }, req, res, rid);
+    handleSseEvents({ db: deps.db, config: deps.config, authFailureLimiter: deps.authFailureLimiter }, req, res, rid);
     return;
   }
 
@@ -216,8 +228,19 @@ export async function handleRequest(deps: RequestDeps, req: IncomingMessage, res
     return;
   }
 
+  const ip = clientIpOf(req);
+  const preAllowed = deps.authFailureLimiter.check(ip);
+  if (!preAllowed.ok) {
+    sendRateLimited(res, rid, preAllowed.retry_after);
+    return;
+  }
   const auth = authenticate(deps.db, req.headers);
   if (!auth.ok) {
+    const afterFail = deps.authFailureLimiter.recordFailure(ip);
+    if (!afterFail.ok) {
+      sendRateLimited(res, rid, afterFail.retry_after);
+      return;
+    }
     sendError(res, auth.status, rid, auth.detail);
     return;
   }
@@ -298,7 +321,11 @@ function resolvePrincipal(db: Db, user: User, req: IncomingMessage): Principal {
 }
 
 export function createHubServer(deps: ServerDeps): Server {
-  const full: RequestDeps = { ...deps, limiter: createRateLimiter(deps.config.limits.rateLimit ?? DEFAULT_RATE_LIMIT) };
+  const full: RequestDeps = {
+    ...deps,
+    limiter: createRateLimiter(deps.config.limits.rateLimit ?? DEFAULT_RATE_LIMIT),
+    authFailureLimiter: createAuthFailureLimiter(30, 60),
+  };
   const server = createServer((req, res) => {
     handleRequest(full, req, res).catch((err: Error) => {
       if (!res.headersSent) {

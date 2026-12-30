@@ -23,12 +23,12 @@ import {
   fitInstructions,
 } from "@cinlan/knowledge-mcp";
 import type { KnowledgeRpc, McpContext, McpFaceSession } from "@cinlan/knowledge-mcp";
-import { authenticate, hasKeyScope, originAllowed, requiredScopeForAction } from "./auth.js";
+import { authenticate, clientIpOf, hasKeyScope, originAllowed, requiredScopeForAction } from "./auth.js";
 import { getHandler } from "./actions.js";
 import type { ActionContext } from "./actions.js";
 import type { HubConfig } from "./config.js";
 import { readBody, sendJson, sendRateLimited } from "./http.js";
-import type { RateLimiter } from "./ratelimit.js";
+import type { AuthFailureLimiter, RateLimiter } from "./ratelimit.js";
 
 /**
  * `POST /mcp`（api.md §5）：MCP Streamable HTTP，无状态。
@@ -40,6 +40,7 @@ export interface McpRouteDeps {
   db: Db;
   config: HubConfig;
   limiter: RateLimiter;
+  authFailureLimiter?: AuthFailureLimiter;
   server_version: string;
 }
 
@@ -225,8 +226,23 @@ export async function handleMcp(deps: McpRouteDeps, req: IncomingMessage, res: S
     reject("FORBIDDEN", "origin not allowed");
     return;
   }
+  const ip = clientIpOf(req);
+  if (deps.authFailureLimiter) {
+    const allowed = deps.authFailureLimiter.check(ip);
+    if (!allowed.ok) {
+      sendRateLimited(res, rid, allowed.retry_after);
+      return;
+    }
+  }
   const auth = authenticate(deps.db, req.headers);
   if (!auth.ok) {
+    if (deps.authFailureLimiter) {
+      const afterFail = deps.authFailureLimiter.recordFailure(ip);
+      if (!afterFail.ok) {
+        sendRateLimited(res, rid, afterFail.retry_after);
+        return;
+      }
+    }
     reject(auth.status, auth.detail);
     return;
   }
@@ -300,8 +316,14 @@ export async function handleMcp(deps: McpRouteDeps, req: IncomingMessage, res: S
     if (value === undefined || DROPPED_HEADERS.has(key)) continue;
     headers.set(key, Array.isArray(value) ? value.join(", ") : value);
   }
-  const url = `http://${req.headers.host ?? "localhost"}${req.url ?? "/mcp"}`;
-  const response = await face.fetch(new Request(url, { method: "POST", headers, body: body.text }), session, parsed);
+  // 2026-12-24 I-2：使用监听配置拼内部 URL，绝不采信请求 Host 头
+  const internalHost = deps.config.listen.host === "0.0.0.0" || deps.config.listen.host === "::"
+    ? "127.0.0.1"
+    : deps.config.listen.host.includes(":")
+      ? `[${deps.config.listen.host}]`
+      : deps.config.listen.host;
+  const internalUrl = `http://${internalHost}:${deps.config.listen.port}/mcp`;
+  const response = await face.fetch(new Request(internalUrl, { method: "POST", headers, body: body.text }), session, parsed);
 
   const bytes = Buffer.from(await response.arrayBuffer());
   const out: Record<string, string | number> = { "content-length": bytes.length, "cache-control": "no-store" };
