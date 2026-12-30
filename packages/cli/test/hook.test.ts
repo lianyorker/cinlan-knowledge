@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseTranscriptContent, runHook, runSessionEndHook } from "../src/hook.js";
+import { parseTranscriptContent, runHook, runPromptRecallHook, runSessionEndHook } from "../src/hook.js";
 import { loadoutCachePath } from "../src/prepare.js";
 import type { ResolvedConfig } from "../src/config.js";
 import { basicHub, hubFetch, resolveData } from "./support.js";
@@ -250,4 +250,61 @@ test("session-end: skips tiny sessions without calling hub and fails open on net
   assert.equal(errOut.exitCode, 0);
   assert.equal(errOut.ok, false);
   assert.ok(errOut.error);
+});
+
+test("prompt-recall v3.1: prefers context/compile (delivering decision models & hypotheses) and falls back to asset/search on legacy hub", async () => {
+  // 1) Modern hub with context/compile
+  const modernHub = hubFetch((action, body) => {
+    assert.equal(action, "context/compile");
+    assert.equal(body["team"], "core");
+    assert.equal(body["include_proactive"], true);
+    assert.equal(body["include_living_pages"], true);
+    return {
+      data: {
+        text: '<cinlan_brain team="core"><decision_models>Keepalive Playbook</decision_models><proactive_hypotheses>Try HTTP/2</proactive_hypotheses></cinlan_brain>',
+        items: [{ asset_id: "ast_1" }],
+        proactive_decisions: 1,
+        proactive_hypotheses: 1,
+      },
+    };
+  });
+
+  const compiled = await runPromptRecallHook({
+    config: cfg(),
+    agent: AGENT,
+    host: "claude-code",
+    directPrompt: "排查线上网关 502 超时与 keepalive 连接重置问题",
+    fetchImpl: modernHub.fetchImpl,
+  });
+  assert.equal(compiled.exitCode, 0);
+  assert.equal(compiled.mode, "compile");
+  assert.equal(compiled.decisions, 1);
+  assert.equal(compiled.hypotheses, 1);
+  assert.equal(compiled.hits, 3);
+  const ctx = (compiled.json["hookSpecificOutput"] as { additionalContext: string }).additionalContext;
+  assert.ok(ctx.includes("<decision_models>"));
+  assert.ok(ctx.includes("<proactive_hypotheses>"));
+
+  // 2) Legacy hub returning 404 on context/compile → graceful fallback to asset/search
+  const legacyHub = hubFetch((action) => {
+    if (action === "context/compile") return { code: 404, message: "unknown action" };
+    assert.equal(action, "asset/search");
+    return {
+      data: {
+        hits: [{ asset_id: "ast_old", title: "旧网关排障手记", type: "memory", version: 2, summary: "检查 keepalive", snippet: "", score: 1.0 }],
+      },
+    };
+  });
+  const fallback = await runPromptRecallHook({
+    config: cfg(),
+    agent: AGENT,
+    host: "claude-code",
+    directPrompt: "排查线上网关 502 超时问题",
+    fetchImpl: legacyHub.fetchImpl,
+  });
+  assert.equal(fallback.exitCode, 0);
+  assert.equal(fallback.mode, "search");
+  assert.equal(fallback.hits, 1);
+  const fbCtx = (fallback.json["hookSpecificOutput"] as { additionalContext: string }).additionalContext;
+  assert.ok(fbCtx.includes("旧网关排障手记"));
 });

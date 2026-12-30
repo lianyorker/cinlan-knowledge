@@ -148,6 +148,90 @@ test("Thinking Brain: trajectories isolate private rows, decision models evolve,
     assert.equal(resolved.hypothesis.status, "validated");
     assert.ok(resolved.promoted_asset_id, "validated hypothesis should promote into experience memory");
     assert.ok(privHyp.id.startsWith("hyp_"));
+
+    // 4. v3.1 Private decision model isolation + automatic win-rate & anti-pattern evolution on trajectories
+    const bobPrivDm = upsertDecisionModel(db, bobP, {
+      team_id: team.id,
+      scope: "project:gateway",
+      slug: "bob-private-502-tree",
+      title: "Bob Private 502 Strategy Tree",
+      domain_tags: ["gateway", "502", "keepalive"],
+      preconditions: "502 reset under load",
+      strategies: [
+        { name: "Keepalive Alignment", when: "timeout mismatch", steps: ["raise keepaliveTimeout"] },
+        { name: "Retry Backoff", when: "transient reset", steps: ["enable jittered retries"] },
+      ],
+      visibility: "private",
+      confidence: 0.72,
+    });
+    assert.equal(bobPrivDm.decision.visibility, "private");
+    assert.equal(bobPrivDm.decision.version, 1);
+
+    // Alice MUST NOT see Bob's private decision model
+    assert.equal(
+      listDecisionModels(db, aliceP, { team_id: team.id }).decisions.some((d) => d.id === bobPrivDm.decision.id),
+      false,
+    );
+    // Bob sees BOTH the team model and his own private model
+    assert.equal(listDecisionModels(db, bobP, { team_id: team.id }).decisions.length, 2);
+
+    // Recording a PRIVATE failure trajectory by Bob evolves ONLY Bob's private model — NEVER the team model!
+    const bobPrivFail = recordTrajectory(db, bobP, {
+      team_id: team.id,
+      scope: "project:gateway",
+      goal: "Fix 502 keepalive reset under load",
+      preconditions: "502 reset under load",
+      approach: "Tried retry backoff without fixing keepalive timeout",
+      outcome: "failure",
+      constraints: ["Never retry non-idempotent POST on 502"],
+      tags: ["gateway", "502"],
+      visibility: "private",
+    });
+    assert.deepEqual(bobPrivFail.evolved_decision_ids, [bobPrivDm.decision.id]);
+
+    const teamAfterPrivFail = listDecisionModels(db, aliceP, { team_id: team.id }).decisions[0]!;
+    assert.equal(teamAfterPrivFail.failure_count, 0, "private trajectory MUST NEVER mutate team decision model");
+
+    const bobPrivAfterFail = listDecisionModels(db, bobP, { team_id: team.id }).decisions.find((d) => d.id === bobPrivDm.decision.id)!;
+    assert.equal(bobPrivAfterFail.failure_count, 1);
+    assert.equal(bobPrivAfterFail.success_rate, 0);
+    assert.ok(bobPrivAfterFail.confidence < 0.72, "failure should lower Bayesian confidence");
+    assert.ok(bobPrivAfterFail.anti_patterns.includes("Never retry non-idempotent POST on 502"));
+
+    // Recording a TEAM success trajectory evolves the team model and raises strategy success_count
+    const teamWin = recordTrajectory(db, aliceP, {
+      team_id: team.id,
+      scope: "project:gateway",
+      goal: "Resolve 502 keepalive reset under burst",
+      preconditions: "Proxy keepalive exceeds backend idle timeout",
+      approach: "Applied Keepalive Alignment and raised backend keepaliveTimeout",
+      outcome: "success",
+      tags: ["gateway", "502", "keepalive"],
+      visibility: "team",
+    });
+    assert.ok(teamWin.evolved_decision_ids?.includes(dm1.decision.id));
+    const teamAfterWin = listDecisionModels(db, aliceP, { team_id: team.id }).decisions[0]!;
+    assert.equal(teamAfterWin.success_count, 1);
+    assert.equal(teamAfterWin.success_rate, 1);
+    assert.equal(teamAfterWin.strategies[0]!.success_count, 1);
+
+    // Rejecting a hypothesis appends negative anti-pattern to matching decision model
+    const rejHyp = createHypothesisRecord(db, bobP, {
+      team_id: team.id,
+      scope: "project:gateway",
+      title: "Disable keepalive completely for 502",
+      problem_pattern: "502 keepalive reset under load",
+      reasoning: "Test closing connections immediately",
+      suggested_paths: [{ title: "Connection: close", rationale: "No reuse", verification: "load test" }],
+      visibility: "private",
+    });
+    resolveHypothesis(db, bobP, {
+      hypothesis_id: rejHyp.id,
+      status: "rejected",
+      note: "Caused TIME_WAIT port exhaustion",
+    });
+    const bobPrivAfterRej = listDecisionModels(db, bobP, { team_id: team.id }).decisions.find((d) => d.id === bobPrivDm.decision.id)!;
+    assert.ok(bobPrivAfterRej.anti_patterns.some((a) => a.includes("TIME_WAIT port exhaustion")));
   } finally {
     closeDatabase(db);
   }
@@ -171,7 +255,7 @@ test("PostgresStorageAdapter generates valid pgvector DDL and passes mock-pool h
     poolFactory: async () => ({
       async query(sql: string) {
         queries.push(sql);
-        if (sql.includes("ck_schema_meta")) return { rows: [{ schema_version: 8 }] };
+        if (sql.includes("ck_schema_meta")) return { rows: [{ schema_version: 9 }] };
         if (sql.includes("pg_extension")) return { rows: [{ extname: "vector" }] };
         return { rows: [] };
       },
@@ -182,7 +266,7 @@ test("PostgresStorageAdapter generates valid pgvector DDL and passes mock-pool h
   const health = await adapter.health();
   assert.equal(health.ok, true);
   assert.equal(health.kind, "postgres");
-  assert.equal(health.schema_version, 8);
+  assert.equal(health.schema_version, 9);
   assert.equal(health.vector_native, true);
   assert.ok(queries[0]!.includes("vector(512)"));
   await adapter.close();

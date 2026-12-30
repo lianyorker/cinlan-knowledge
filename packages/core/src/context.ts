@@ -306,11 +306,19 @@ export function compileContext(
       maxHypotheses: 2,
     });
     for (const dm of matched.decisions) {
-      const stratLines = dm.strategies
-        .slice(0, 3)
-        .map((s) => `  - 策略「${sanitize(s.name)}」（触发：${sanitize(clip(s.when, 70))}）→ ${sanitize(clip(s.steps.join(" → "), 120))}`);
+      const stratLines = dm.strategies.slice(0, 3).map((s) => {
+        const stat =
+          (s.success_count ?? 0) + (s.failure_count ?? 0) > 0
+            ? ` [${s.success_count ?? 0}胜/${s.failure_count ?? 0}败]`
+            : "";
+        return `  - 策略「${sanitize(s.name)}」${stat}（触发：${sanitize(clip(s.when, 70))}）→ ${sanitize(clip(s.steps.join(" → "), 120))}`;
+      });
+      const ratePart =
+        dm.success_rate !== null
+          ? ` · 胜率 ${Math.round(dm.success_rate * 100)}% (${dm.success_count}胜/${dm.failure_count}败)`
+          : "";
       const anti = dm.anti_patterns.length > 0 ? `\n  - 负约束反模式：${sanitize(clip(dm.anti_patterns.slice(0, 3).join("；"), 140))}` : "";
-      const block = `### 决策模型：${sanitize(dm.title)} (置信度 ${dm.confidence})\n前提：${sanitize(clip(dm.preconditions, 120))}\n${stratLines.join("\n")}${anti}`;
+      const block = `### 决策模型：${sanitize(dm.title)} (v${dm.version} · 置信度 ${dm.confidence}${ratePart})\n前提：${sanitize(clip(dm.preconditions, 120))}\n${stratLines.join("\n")}${anti}`;
       if (proactiveUsed + block.length + 2 > proactiveCap) break;
       decisionBlocks.push(block);
       proactiveUsed += block.length + 2;

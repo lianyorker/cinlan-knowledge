@@ -659,6 +659,9 @@ export interface DecisionStrategy {
   when: string;
   steps: string[];
   expected_signal?: string;
+  /** v3.1 策略分支实证胜败计数（随轨迹沉淀自动演化） */
+  success_count?: number;
+  failure_count?: number;
 }
 
 /** 可复用的抽象决策模型（策略演化树）：从多次成功与失败轨迹中归纳出前提 → 策略分支 → 负约束反模式。 */
@@ -674,6 +677,13 @@ export interface DecisionModel {
   anti_patterns: string[];
   confidence: number;
   evidence_count: number;
+  /** v3.1 支持私有个人策略演化树与团队共享策略树严格隔离 */
+  visibility: "private" | "team";
+  /** v3.1 实证成功/失败统计与策略版本号 */
+  success_count: number;
+  failure_count: number;
+  version: number;
+  success_rate: number | null;
   status: "active" | "superseded" | "archived";
   created_by: Id;
   created_at: string;

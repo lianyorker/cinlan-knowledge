@@ -155,6 +155,10 @@ export interface SessionEndHookResult {
   mode?: string;
   extracted?: number;
   created_drafts?: number;
+  trajectory_id?: string;
+  evolved_decisions?: number;
+  feedback_recorded?: number;
+  hypotheses_resolved?: number;
   error?: string;
 }
 
@@ -224,7 +228,15 @@ export async function runSessionEndHook(options: SessionEndHookOptions): Promise
       fetchImpl: options.fetchImpl,
     });
     const data = env.data as
-      | { mode?: string; candidates?: unknown[]; created_draft_ids?: string[] }
+      | {
+          mode?: string;
+          candidates?: unknown[];
+          created_draft_ids?: string[];
+          trajectory_id?: string;
+          evolved_decision_ids?: string[];
+          feedback_recorded?: number;
+          hypotheses_resolved?: unknown[];
+        }
       | undefined;
     if (env.code !== 0 || !data) {
       return { exitCode: 0, ok: false, session_id: sessionId, error: env.message || `code ${env.code}` };
@@ -236,6 +248,16 @@ export async function runSessionEndHook(options: SessionEndHookOptions): Promise
       mode: data.mode,
       extracted: Array.isArray(data.candidates) ? data.candidates.length : 0,
       created_drafts: Array.isArray(data.created_draft_ids) ? data.created_draft_ids.length : 0,
+      ...(typeof data.trajectory_id === "string" ? { trajectory_id: data.trajectory_id } : {}),
+      ...(Array.isArray(data.evolved_decision_ids) && data.evolved_decision_ids.length > 0
+        ? { evolved_decisions: data.evolved_decision_ids.length }
+        : {}),
+      ...(typeof data.feedback_recorded === "number" && data.feedback_recorded > 0
+        ? { feedback_recorded: data.feedback_recorded }
+        : {}),
+      ...(Array.isArray(data.hypotheses_resolved) && data.hypotheses_resolved.length > 0
+        ? { hypotheses_resolved: data.hypotheses_resolved.length }
+        : {}),
     };
   } catch (err) {
     return { exitCode: 0, ok: false, session_id: sessionId, error: (err as Error).message };
@@ -259,6 +281,8 @@ export interface PromptRecallOptions {
   stdinText?: string;
   directPrompt?: string;
   limit?: number;
+  /** 主动上下文编译预算（默认 2800 字符） */
+  budgetChars?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }
@@ -267,6 +291,9 @@ export interface PromptRecallResult {
   exitCode: 0;
   json: Record<string, unknown>;
   hits: number;
+  mode?: "compile" | "search";
+  decisions?: number;
+  hypotheses?: number;
   skipped?: string;
   error?: string;
 }
@@ -307,9 +334,9 @@ function wrapRecallContext(
 }
 
 /**
- * 每轮提问前向云脑做一次快速混合检索（默认 1.5s 超时，永久 fail-open 退出 0）：
+ * 每轮提问前向云脑主动编译上下文（v3.1：优先调用 `context/compile`，旧 Hub 自动降级 `asset/search`，永久 fail-open 退出 0）：
  * - 跳过过短或纯确认类寒暄，零噪声零浪费；
- * - 仅将高相关 Top N 记忆标题+摘要装入 `<cinlan-recall>` 轻量上下文块，模型无需人工提醒即自动知晓历史方案。
+ * - 一次注入匹配的铁律 Directive、常驻活页面、决策策略树（含实证胜率）、后台盲区假设与 4 路召回记忆。
  */
 export async function runPromptRecallHook(options: PromptRecallOptions): Promise<PromptRecallResult> {
   if (!options.config.hub || !options.config.key) {
@@ -322,7 +349,55 @@ export async function runPromptRecallHook(options: PromptRecallOptions): Promise
 
   const limit = Math.max(1, Math.min(5, options.limit ?? 3));
   const detectedScope = detectGitScope();
+  const timeoutMs = options.timeoutMs ?? 2000;
   try {
+    // 1) 优先调用 v2/v3 主动上下文编译器：一并投喂决策模型、盲区假设、活页面与 4 路召回
+    try {
+      const compileEnv = await rpc({
+        hub: options.config.hub,
+        key: options.config.key,
+        action: "context/compile",
+        body: {
+          team: options.agent.team,
+          task: rawPrompt.slice(0, RECALL_MAX_QUERY),
+          scope: detectedScope ?? "global",
+          budget_chars: Math.max(800, Math.min(8000, options.budgetChars ?? 2800)),
+          max_skills: Math.min(3, limit),
+          include_living_pages: true,
+          include_proactive: true,
+        },
+        timeoutMs,
+        fetchImpl: options.fetchImpl,
+      });
+
+      if (compileEnv.code === 0 && compileEnv.data && typeof (compileEnv.data as Record<string, unknown>)["text"] === "string") {
+        const cData = compileEnv.data as {
+          text: string;
+          items?: unknown[];
+          proactive_decisions?: number;
+          proactive_hypotheses?: number;
+        };
+        const itemCount = Array.isArray(cData.items) ? cData.items.length : 0;
+        const decCount = typeof cData.proactive_decisions === "number" ? cData.proactive_decisions : 0;
+        const hypCount = typeof cData.proactive_hypotheses === "number" ? cData.proactive_hypotheses : 0;
+        const totalSignals = itemCount + decCount + hypCount;
+        if (totalSignals > 0 && cData.text.trim() !== "") {
+          return {
+            exitCode: 0,
+            json: wrapRecallContext(cData.text.trim(), options.output),
+            hits: totalSignals,
+            mode: "compile",
+            decisions: decCount,
+            hypotheses: hypCount,
+          };
+        }
+        return { exitCode: 0, json: {}, hits: 0, mode: "compile", skipped: "no_hits" };
+      }
+    } catch {
+      // 兼容旧版 Hub 或端点瞬时异常：静默降级至 asset/search
+    }
+
+    // 2) 兼容旧版 Hub（未注册 context/compile）：自动降级至 asset/search
     const env = await rpc({
       hub: options.config.hub,
       key: options.config.key,
@@ -334,7 +409,7 @@ export async function runPromptRecallHook(options: PromptRecallOptions): Promise
         soft_or: true,
         ...(detectedScope ? { scope: detectedScope } : {}),
       },
-      timeoutMs: options.timeoutMs ?? 1500,
+      timeoutMs,
       fetchImpl: options.fetchImpl,
     });
     if (env.code !== 0 || !env.data) {
@@ -353,7 +428,7 @@ export async function runPromptRecallHook(options: PromptRecallOptions): Promise
       }[];
     }).hits ?? [];
     if (rawHits.length === 0) {
-      return { exitCode: 0, json: {}, hits: 0, skipped: "no_hits" };
+      return { exitCode: 0, json: {}, hits: 0, mode: "search", skipped: "no_hits" };
     }
 
     const topScore = rawHits[0]!.score;
@@ -372,6 +447,7 @@ export async function runPromptRecallHook(options: PromptRecallOptions): Promise
       exitCode: 0,
       json: wrapRecallContext(lines.join("\n"), options.output),
       hits: picked.length,
+      mode: "search",
     };
   } catch (err) {
     return { exitCode: 0, json: {}, hits: 0, error: (err as Error).message };

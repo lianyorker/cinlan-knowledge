@@ -10,6 +10,7 @@ import migration0005 from "./migrations/0005.js";
 import migration0006 from "./migrations/0006.js";
 import migration0007 from "./migrations/0007.js";
 import migration0008 from "./migrations/0008.js";
+import migration0009 from "./migrations/0009.js";
 
 /**
  * 全仓库唯一 import node:sqlite 的地方。
@@ -30,6 +31,7 @@ export const MIGRATIONS: Migration[] = [
   migration0006,
   migration0007,
   migration0008,
+  migration0009,
 ];
 
 export type Db = DatabaseSync;

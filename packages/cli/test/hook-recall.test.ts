@@ -28,8 +28,15 @@ test("runPromptRecallHook skips trivial confirmations without hitting hub", asyn
   assert.equal(called, 0);
 });
 
-test("runPromptRecallHook injects compact <cinlan-recall> block in Claude Code and Hermes shapes", async () => {
-  const mockFetch: typeof fetch = async (_input, init) => {
+test("runPromptRecallHook injects compact <cinlan-recall> block on legacy hub fallback in Claude Code and Hermes shapes", async () => {
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith("/context/compile")) {
+      return new Response(
+        JSON.stringify({ code: 404, message: "unknown action", request_id: "req_r0", data: null }),
+        { status: 404, headers: { "content-type": "application/json" } },
+      );
+    }
     const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
     assert.equal(body["team"], "cinlan");
     assert.equal(body["soft_or"], true);

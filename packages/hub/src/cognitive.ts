@@ -4,6 +4,8 @@ import * as core from "@cinlan/knowledge-core";
 import type { Db, Principal } from "@cinlan/knowledge-core";
 import type { CognitiveConfig, CognitiveLlmConfig, EmbeddingConfig, HubConfig } from "./config.js";
 import { dispatchWebhook } from "./notify.js";
+import { distillSkillsFromExperiences, refreshLivingPages } from "./brain.js";
+import { runDreamCycle } from "./dreaming.js";
 
 /**
  * 认知大脑模块（M2 常驻语义向量脑 + M3 睡眠整理：自动归类 + Auto-Reflect 心智模型巩固）。
@@ -465,6 +467,114 @@ export async function backfillEmbeddings(
 // M3：LLM Chat 客户端 + 自动归类标签 + Auto-Reflect 主题巩固
 // ---------------------------------------------------------------------------
 
+/**
+ * 容错解析大模型输出的 JSON 对象：
+ * 1. 剥离 Markdown 代码围栏与前后推理闲话；
+ * 2. 修复慢思考模型常见的 JSON 字符串内未转义原始换行符 / 制表符 / 控制字符（彻底根治
+ *    `Bad control character in string literal in JSON` 线上故障）；
+ * 3. 安全剔除字符串字面量之外的尾逗号（trailing comma）。
+ */
+export function parseLlmJsonObject(raw: string): Record<string, unknown> {
+  let cleaned = raw.trim();
+  if (cleaned.startsWith("```")) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "").trim();
+  }
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error("llm reply contains no JSON object");
+  }
+  const slice = cleaned.slice(start, end + 1);
+  try {
+    const direct = JSON.parse(slice) as unknown;
+    if (direct && typeof direct === "object" && !Array.isArray(direct)) {
+      return direct as Record<string, unknown>;
+    }
+  } catch {
+    // 进入状态机修复路径
+  }
+
+  // 第一步：转义字符串字面量内部的原始控制字符（\n / \r / \t / 0x00..0x1f）
+  let escapedCtrl = "";
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < slice.length; i++) {
+    const ch = slice[i]!;
+    const code = ch.charCodeAt(0);
+    if (inStr) {
+      if (esc) {
+        escapedCtrl += ch;
+        esc = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escapedCtrl += ch;
+        esc = true;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = false;
+        escapedCtrl += ch;
+        continue;
+      }
+      if (ch === "\n") {
+        escapedCtrl += "\\n";
+        continue;
+      }
+      if (ch === "\r") {
+        escapedCtrl += "\\r";
+        continue;
+      }
+      if (ch === "\t") {
+        escapedCtrl += "\\t";
+        continue;
+      }
+      if (code < 0x20) {
+        escapedCtrl += `\\u${code.toString(16).padStart(4, "0")}`;
+        continue;
+      }
+      escapedCtrl += ch;
+    } else {
+      if (ch === '"') inStr = true;
+      escapedCtrl += ch;
+    }
+  }
+
+  // 第二步：剔除字符串外部紧贴 `}` 或 `]` 的尾逗号
+  let repaired = "";
+  inStr = false;
+  esc = false;
+  for (let i = 0; i < escapedCtrl.length; i++) {
+    const ch = escapedCtrl[i]!;
+    if (inStr) {
+      repaired += ch;
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      repaired += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < escapedCtrl.length && /\s/.test(escapedCtrl[j]!)) j++;
+      if (escapedCtrl[j] === "}" || escapedCtrl[j] === "]") {
+        continue;
+      }
+    }
+    repaired += ch;
+  }
+
+  const parsed = JSON.parse(repaired) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("llm reply JSON root is not an object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
 async function callLlmJson(
   llm: CognitiveLlmConfig,
   system: string,
@@ -495,14 +605,7 @@ async function callLlmJson(
   const parsed = JSON.parse(bodyText) as { choices?: { message?: { content?: string } }[] };
   const raw = parsed.choices?.[0]?.message?.content;
   if (typeof raw !== "string" || raw.trim() === "") throw new Error("llm returned empty text");
-  let cleaned = raw.trim();
-  if (cleaned.startsWith("```")) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "");
-  }
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start === -1 || end === -1) throw new Error("llm reply contains no JSON object");
-  return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+  return parseLlmJsonObject(raw);
 }
 
 const HEURISTIC_TAG_RULES: readonly { tag: string; re: RegExp }[] = [
@@ -877,10 +980,15 @@ export interface ConsolidateOptions {
   embed?: boolean;
   autoTag?: boolean;
   autoReflect?: boolean;
+  refreshPages?: boolean;
+  dream?: boolean;
+  distillSkills?: boolean;
   limit?: number;
   dryRun?: boolean;
   fetchImpl?: typeof fetch;
-  onPhase?: (phase: "auto_tag" | "auto_reflect" | "embed" | "auto_link" | "done") => void;
+  onPhase?: (
+    phase: "auto_tag" | "auto_reflect" | "embed" | "auto_link" | "living_pages" | "dream" | "skill_distill" | "done",
+  ) => void;
 }
 
 export interface ConsolidateResult {
@@ -888,10 +996,14 @@ export interface ConsolidateResult {
   tagged: { asset_id: string; tags: string[] }[];
   reflected: ReflectTopicOutcome[];
   links_created: number;
+  pages_refreshed: number;
+  decisions_evolved: number;
+  hypotheses_created: number;
+  skills_distilled: number;
   errors: string[];
 }
 
-/** 认知睡眠整理总入口（SA 手动触发 `evolution/consolidate` 或 hub 定时器）。 */
+/** 认知睡眠整理总入口（SA 手动触发 `evolution/consolidate` 或 hub 定时器，v3.1 贯通全链路自主演化）。 */
 export async function runConsolidation(
   db: Db,
   config: HubConfig,
@@ -903,10 +1015,17 @@ export async function runConsolidation(
   let tagged: { asset_id: string; tags: string[] }[] = [];
   let reflected: ReflectTopicOutcome[] = [];
   let linksCreated = 0;
+  let pagesRefreshed = 0;
+  let decisionsEvolved = 0;
+  let hypothesesCreated = 0;
+  let skillsDistilled = 0;
 
   const doEmbed = options.embed ?? (config.embedding?.provider !== undefined);
   const doTag = options.autoTag ?? (config.cognitive?.autoTag === true);
   const doReflect = options.autoReflect ?? (config.cognitive?.autoReflect === true);
+  const doPages = options.refreshPages ?? true;
+  const doDream = options.dream ?? true;
+  const doSkillDistill = options.distillSkills ?? true;
 
   if (doTag) {
     options.onPhase?.("auto_tag");
@@ -954,6 +1073,159 @@ export async function runConsolidation(
     linksCreated += autoLinkSimilarAssets(db, actor.id, { limit: Math.min(options.limit ?? 40, 80) });
   }
 
+  // v3.1 Phase 5：自动刷新脏活页面（仅扫描 dirty = 1 的活跃 Living Pages，零浪费）
+  if (doPages && options.dryRun !== true) {
+    const dirtyTeams = db
+      .prepare("SELECT DISTINCT team_id FROM living_page WHERE status = 'active' AND dirty = 1 LIMIT 6")
+      .all() as unknown as { team_id: string }[];
+    if (dirtyTeams.length > 0) {
+      options.onPhase?.("living_pages");
+      for (const { team_id } of dirtyTeams) {
+        try {
+          const out = await refreshLivingPages(
+            db,
+            { user: { id: actor.id } },
+            config,
+            { team_id, force: false },
+            options.fetchImpl,
+          );
+          pagesRefreshed += out.refreshed.length;
+          for (const e of out.errors) errors.push(`living-page ${e.page_id}: ${e.error}`);
+        } catch (err) {
+          errors.push(`living-pages ${team_id}: ${(err as Error).message.slice(0, 140)}`);
+        }
+      }
+    }
+  }
+
+  // v3.1 Phase 6：自动后台推演（Autonomous Dreaming：团队模式与个人私有模式严格隔离运行）
+  if (doDream && options.dryRun !== true) {
+    const lastDreamRows = db
+      .prepare(
+        `SELECT target_id AS team_id, actor_user_id, detail, MAX(at) AS last_at
+           FROM audit
+          WHERE action = 'brain/dream'
+          GROUP BY target_id, actor_user_id, json_extract(detail, '$.personal')`,
+      )
+      .all() as unknown as { team_id: string; actor_user_id: string | null; detail: string; last_at: string }[];
+    const lastTeamDream = new Map<string, string>();
+    const lastPersonalDream = new Map<string, string>();
+    for (const r of lastDreamRows) {
+      try {
+        const d = JSON.parse(r.detail) as { personal?: boolean };
+        if (d.personal === true && r.actor_user_id) {
+          lastPersonalDream.set(`${r.team_id}:${r.actor_user_id}`, r.last_at);
+        } else if (d.personal !== true) {
+          const prev = lastTeamDream.get(r.team_id);
+          if (!prev || r.last_at > prev) lastTeamDream.set(r.team_id, r.last_at);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // 6a. 团队推演候选：仅存在未消化新 team 轨迹（或手动显式 dream=true 且存在团队轨迹）的团队
+    const teamCandidates = db
+      .prepare(
+        `SELECT team_id, MAX(created_at) AS latest_at
+           FROM trajectory
+          WHERE status = 'active' AND visibility = 'team'
+          GROUP BY team_id
+          ORDER BY latest_at DESC
+          LIMIT 4`,
+      )
+      .all() as unknown as { team_id: string; latest_at: string }[];
+    const teamsToDream = teamCandidates.filter((c) => {
+      const last = lastTeamDream.get(c.team_id);
+      return options.dream === true || !last || c.latest_at > last;
+    });
+
+    // 6b. 个人私有推演候选：存在未消化新 private 轨迹的活跃成员（以本人 principal 跑，严守隔离）
+    const personalCandidates = db
+      .prepare(
+        `SELECT team_id, actor_user_id, MAX(created_at) AS latest_at
+           FROM trajectory
+          WHERE status = 'active' AND visibility = 'private'
+          GROUP BY team_id, actor_user_id
+          ORDER BY latest_at DESC
+          LIMIT 4`,
+      )
+      .all() as unknown as { team_id: string; actor_user_id: string; latest_at: string }[];
+    const ownersToDream = personalCandidates.filter((c) => {
+      const last = lastPersonalDream.get(`${c.team_id}:${c.actor_user_id}`);
+      return options.dream === true || !last || c.latest_at > last;
+    });
+
+    if (teamsToDream.length > 0 || ownersToDream.length > 0) {
+      options.onPhase?.("dream");
+      for (const { team_id } of teamsToDream) {
+        try {
+          const out = await runDreamCycle(
+            db,
+            { user: { id: actor.id } },
+            config,
+            { team_id, personal: false },
+            undefined,
+            options.fetchImpl,
+          );
+          decisionsEvolved += out.decisions_evolved.length;
+          hypothesesCreated += out.hypotheses_created.length;
+        } catch (err) {
+          errors.push(`dream team ${team_id}: ${(err as Error).message.slice(0, 140)}`);
+        }
+      }
+      for (const { team_id, actor_user_id } of ownersToDream) {
+        try {
+          const out = await runDreamCycle(
+            db,
+            { user: { id: actor_user_id } },
+            config,
+            { team_id, personal: true },
+            undefined,
+            options.fetchImpl,
+          );
+          decisionsEvolved += out.decisions_evolved.length;
+          hypothesesCreated += out.hypotheses_created.length;
+        } catch (err) {
+          errors.push(`dream personal ${team_id}/${actor_user_id}: ${(err as Error).message.slice(0, 140)}`);
+        }
+      }
+    }
+  }
+
+  // v3.1 Phase 7：Experience → Skill 自动技能蒸馏（仅针对明确 experience 记忆，min_experiences=3，幂等去重入收件箱）
+  if (doSkillDistill && options.dryRun !== true) {
+    const expTeams = db
+      .prepare(
+        `SELECT team_id, COUNT(*) AS n
+           FROM asset
+          WHERE status = 'active' AND type = 'memory' AND memory_kind = 'experience'
+            AND (expires_at IS NULL OR expires_at > ?)
+          GROUP BY team_id
+         HAVING n >= 3
+          LIMIT 4`,
+      )
+      .all(core.nowIso()) as unknown as { team_id: string; n: number }[];
+    if (expTeams.length > 0) {
+      options.onPhase?.("skill_distill");
+      for (const { team_id } of expTeams) {
+        try {
+          const out = await distillSkillsFromExperiences(
+            db,
+            { user: { id: actor.id } },
+            config,
+            { team_id, min_experiences: 3, save_drafts: true, _autonomous_only: true },
+            undefined,
+            options.fetchImpl,
+          );
+          skillsDistilled += out.created_draft_ids.length;
+        } catch (err) {
+          errors.push(`skill-distill ${team_id}: ${(err as Error).message.slice(0, 140)}`);
+        }
+      }
+    }
+  }
+
   // 如果启用了自动配装且整理产出了新 core 或新标签，顺手刷新受影响的自动工作记忆
   if (config.evolution?.autoLoadout === true && options.dryRun !== true && (tagged.length > 0 || reflected.length > 0)) {
     core.autoScheduleLoadouts(db, {
@@ -964,7 +1236,7 @@ export async function runConsolidation(
   }
 
   if (options.dryRun !== true) {
-    if (reflected.length > 0) {
+    if (reflected.length > 0 || decisionsEvolved > 0 || hypothesesCreated > 0) {
       void dispatchWebhook(
         config,
         "evolution.reflect",
@@ -972,6 +1244,10 @@ export async function runConsolidation(
           reflected_count: reflected.length,
           topics: reflected.map((r) => ({ team_id: r.team_id, topic: r.topic, action: r.action, asset_id: r.asset_id })),
           links_created: linksCreated,
+          pages_refreshed: pagesRefreshed,
+          decisions_evolved: decisionsEvolved,
+          hypotheses_created: hypothesesCreated,
+          skills_distilled: skillsDistilled,
           embedded,
         },
         options.fetchImpl,
@@ -988,7 +1264,17 @@ export async function runConsolidation(
   }
 
   options.onPhase?.("done");
-  return { embedded, tagged, reflected, links_created: linksCreated, errors };
+  return {
+    embedded,
+    tagged,
+    reflected,
+    links_created: linksCreated,
+    pages_refreshed: pagesRefreshed,
+    decisions_evolved: decisionsEvolved,
+    hypotheses_created: hypothesesCreated,
+    skills_distilled: skillsDistilled,
+    errors,
+  };
 }
 
 /** 写后轻钩子：当启用了服务端向量化时，后台异步为新建/更新资产补算向量（不阻塞 HTTP 返回）。 */

@@ -688,12 +688,15 @@ export interface RpcActions {
       auto_loadout?: { agents_scanned: number; agents_updated: number; bound: number; unbound: number };
     };
   };
-  /** 认知睡眠整理：SA 手动触发一轮向量回填 + 无标签自动归类 + 碎片主题摘要巩固 + 图谱语义关系发现（async:true 秒回任务句柄防网关超时）。 */
+  /** 认知睡眠整理：SA 手动触发一轮向量回填 + 自动归类 + 碎片主题摘要巩固 + 图谱语义关系 + 活页面刷新 + 自主推演 + 技能蒸馏（async:true 秒回任务句柄防网关超时）。 */
   "evolution/consolidate": {
     req: {
       embed?: boolean;
       auto_tag?: boolean;
       auto_reflect?: boolean;
+      refresh_pages?: boolean;
+      dream?: boolean;
+      distill_skills?: boolean;
       limit?: number;
       dry_run?: boolean;
       async?: boolean;
@@ -703,6 +706,10 @@ export interface RpcActions {
       tagged: { asset_id: Id; tags: string[] }[];
       reflected: { team_id: Id; topic: string; asset_id: Id | null; action: "created" | "updated" | "pending_review" | "dry_run"; review_id?: Id | null }[];
       links_created?: number;
+      pages_refreshed?: number;
+      decisions_evolved?: number;
+      hypotheses_created?: number;
+      skills_distilled?: number;
       errors: string[];
       accepted?: boolean;
       running?: boolean;
@@ -725,6 +732,10 @@ export interface RpcActions {
         tagged: { asset_id: Id; tags: string[] }[];
         reflected: { team_id: Id; topic: string; asset_id: Id | null; action: "created" | "updated" | "pending_review" | "dry_run"; review_id?: Id | null }[];
         links_created?: number;
+        pages_refreshed?: number;
+        decisions_evolved?: number;
+        hypotheses_created?: number;
+        skills_distilled?: number;
         errors: string[];
       } | null;
       error: string | null;
@@ -792,6 +803,10 @@ export interface RpcActions {
         drafts_with_evidence: number;
         mental_models: number;
         links_total: number;
+        trajectories_total?: number;
+        decision_models_total?: number;
+        hypotheses_open?: number;
+        hypotheses_validated?: number;
         bindings: { manual: number; template: number; auto_inject: number; auto_tool: number };
         feedback_90d: { helpful: number; outdated: number; wrong: number };
       };
@@ -957,7 +972,7 @@ export interface RpcActions {
       entities_consulted?: string[];
     };
   };
-  /** 原始对话/记录自动提炼记忆草稿（支持 verbatim / concise / exhaustive / git 策略 + Memory Guard 预检）。 */
+  /** 原始对话/记录自动提炼记忆草稿 + 自动推理轨迹 + 隐式效用反馈 + 假设自动验证（v3.1 零额外轮次自进化闭环）。 */
   "session/extract": {
     req: {
       team_id?: Id;
@@ -968,6 +983,8 @@ export interface RpcActions {
       scope?: string;
       strategy?: RetainStrategy;
       save_drafts?: boolean;
+      /** 默认 true（当 save_drafts=true 时自动沉淀轨迹、记录效用反馈并自动核验开放假设） */
+      auto_evolve?: boolean;
     };
     res: {
       mode: "llm" | "heuristic" | "verbatim";
@@ -977,6 +994,10 @@ export interface RpcActions {
       created_draft_ids: Id[];
       skipped: number;
       guard_findings?: GuardFinding[];
+      trajectory_id?: Id;
+      evolved_decision_ids?: Id[];
+      feedback_recorded?: number;
+      hypotheses_resolved?: { hypothesis_id: Id; status: "validated" | "rejected"; promoted_asset_id?: Id }[];
     };
   };
   /** 实体图谱：列出当前主体在团队内可读资产关联的实体（严守 ACCESSIBLE_SQL 隔离）。 */
@@ -1124,7 +1145,7 @@ export interface RpcActions {
       guard_findings: GuardFinding[];
     };
   };
-  /** 自主思考内核：记录领域无关的任务推理轨迹（目标、前提、方法、成败与负约束）。 */
+  /** 自主思考内核：记录领域无关的任务推理轨迹（目标、前提、方法、成败与负约束），并自动更新匹配决策模型的实证胜率。 */
   "trajectory/record": {
     req: {
       team_id?: Id;
@@ -1140,7 +1161,7 @@ export interface RpcActions {
       related_asset_ids?: Id[];
       visibility?: "private" | "team";
     };
-    res: { trajectory: Trajectory; warnings?: { guard?: GuardFinding[] } };
+    res: { trajectory: Trajectory; evolved_decision_ids?: Id[]; warnings?: { guard?: GuardFinding[] } };
   };
   /** 自主思考内核：列出当前主体在团队内可读的推理轨迹。 */
   "trajectory/list": {
@@ -1158,7 +1179,7 @@ export interface RpcActions {
     req: { team_id?: Id; team?: string; scope?: string; status?: "active" | "superseded" | "archived"; limit?: number };
     res: { decisions: DecisionModel[] };
   };
-  /** 自主思考内核：创建或演化更新一条决策模型（TA / SA）。 */
+  /** 自主思考内核：创建或演化更新一条决策模型（team 需 TA/SA，private 成员可自演）。 */
   "decision/upsert": {
     req: {
       team_id?: Id;
@@ -1171,6 +1192,7 @@ export interface RpcActions {
       strategies: DecisionStrategy[];
       anti_patterns?: string[];
       confidence?: number;
+      visibility?: "private" | "team";
       status?: "active" | "superseded" | "archived";
     };
     res: { decision: DecisionModel; created: boolean };

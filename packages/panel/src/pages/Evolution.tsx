@@ -381,6 +381,12 @@ export function EvolutionPage() {
         return tr("正在回填语义向量", "Backfilling semantic embeddings");
       case "auto_link":
         return tr("正在识别图谱关系", "Discovering graph relations");
+      case "living_pages":
+        return tr("正在刷新常驻活页面", "Refreshing dirty Living Pages");
+      case "dream":
+        return tr("正在后台自主推演策略与假设", "Dreaming decision models & hypotheses");
+      case "skill_distill":
+        return tr("正在从经历蒸馏技能草稿", "Distilling SKILL.md drafts from experiences");
       case "done":
         return tr("已完成", "Completed");
       case "error":
@@ -392,9 +398,16 @@ export function EvolutionPage() {
 
   const applyConsolidateResult = (res: ConsolidateRes) => {
     setBanner({ kind: "consolidate", at: new Date().toISOString(), consolidate: res });
+    const extraParts = [
+      res.links_created ? tr(`发现图谱关系 ${res.links_created} 条`, `graph edges +${res.links_created}`) : "",
+      res.pages_refreshed ? tr(`刷新活页 ${res.pages_refreshed} 份`, `pages ${res.pages_refreshed}`) : "",
+      res.decisions_evolved ? tr(`演化策略 ${res.decisions_evolved} 个`, `decisions ${res.decisions_evolved}`) : "",
+      res.hypotheses_created ? tr(`新假设 ${res.hypotheses_created} 条`, `hypotheses ${res.hypotheses_created}`) : "",
+      res.skills_distilled ? tr(`蒸馏技能 ${res.skills_distilled} 份`, `skills ${res.skills_distilled}`) : "",
+    ].filter(Boolean);
     const summaryMsg = tr(
-      `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${res.links_created ? `，发现图谱关系 ${res.links_created} 条` : ""}`,
-      `Sleep consolidation done: tagged ${res.tagged.length}, reflected ${res.reflected.length} topic(s), embedded ${res.embedded}${res.links_created ? `, discovered ${res.links_created} graph edge(s)` : ""}`,
+      `睡眠整理完成：归类 ${res.tagged.length} 条，蒸馏 ${res.reflected.length} 个主题，向量回填 ${res.embedded} 条${extraParts.length > 0 ? `，${extraParts.join("，")}` : ""}`,
+      `Sleep consolidation done: tagged ${res.tagged.length}, reflected ${res.reflected.length} topic(s), embedded ${res.embedded}${extraParts.length > 0 ? `, ${extraParts.join(", ")}` : ""}`,
     );
     if (res.errors.length > 0) {
       MessagePlugin.warning(tr(`${summaryMsg}；另有 ${res.errors.length} 条报错请查看上方回执`, `${summaryMsg}; ${res.errors.length} error(s) — see banner above`));
@@ -456,6 +469,9 @@ export function EvolutionPage() {
         auto_tag: true,
         auto_reflect: true,
         embed: true,
+        refresh_pages: true,
+        dream: true,
+        distill_skills: true,
         limit: 30,
         async: true,
       });
@@ -627,8 +643,8 @@ export function EvolutionPage() {
               <div className="evo-kpi-val">{tr(`${tel.untagged_memories} 条未分类`, `${tel.untagged_memories} untagged`)}</div>
               <div className="evo-kpi-sub">
                 {tr(
-                  `心智模型 ${tel.mental_models} 份 · 图谱边 ${tel.links_total} 条 · 草稿 ${tel.drafts_total} 条（含实证 ${tel.drafts_with_evidence} 条）`,
-                  `Mental models ${tel.mental_models} · Graph links ${tel.links_total} · Drafts ${tel.drafts_total} (${tel.drafts_with_evidence} verified)`,
+                  `心智模型 ${tel.mental_models} 份 · 图谱边 ${tel.links_total} 条 · 草稿 ${tel.drafts_total} 条（含实证 ${tel.drafts_with_evidence} 条） · 轨迹 ${tel.trajectories_total ?? 0} / 决策模型 ${tel.decision_models_total ?? 0} / 开放假设 ${tel.hypotheses_open ?? 0}`,
+                  `Mental models ${tel.mental_models} · Graph links ${tel.links_total} · Drafts ${tel.drafts_total} (${tel.drafts_with_evidence} verified) · Trajectories ${tel.trajectories_total ?? 0} / Decisions ${tel.decision_models_total ?? 0} / Open Hyps ${tel.hypotheses_open ?? 0}`,
                 )}
               </div>
             </article>
@@ -698,8 +714,8 @@ export function EvolutionPage() {
                 <>
                   <div className="evo-kpi-sub">
                     {tr(
-                      `向量回填 ${banner.consolidate.embedded} 条 · 自动归类 ${banner.consolidate.tagged.length} 条 · 心智模型蒸馏 ${banner.consolidate.reflected.length} 个主题 · 图谱新边 ${banner.consolidate.links_created ?? 0} 条 · 报错 ${banner.consolidate.errors.length} 条`,
-                      `Backfilled ${banner.consolidate.embedded} vectors · Auto-tagged ${banner.consolidate.tagged.length} · Distilled ${banner.consolidate.reflected.length} topics · Graph links +${banner.consolidate.links_created ?? 0} · Errors ${banner.consolidate.errors.length}`,
+                      `向量回填 ${banner.consolidate.embedded} 条 · 自动归类 ${banner.consolidate.tagged.length} 条 · 心智模型蒸馏 ${banner.consolidate.reflected.length} 个主题 · 图谱新边 ${banner.consolidate.links_created ?? 0} 条 · 活页刷新 ${banner.consolidate.pages_refreshed ?? 0} 份 · 策略演化 ${banner.consolidate.decisions_evolved ?? 0} 个 · 新假设 ${banner.consolidate.hypotheses_created ?? 0} 条 · 技能蒸馏 ${banner.consolidate.skills_distilled ?? 0} 份 · 报错 ${banner.consolidate.errors.length} 条`,
+                      `Backfilled ${banner.consolidate.embedded} vectors · Auto-tagged ${banner.consolidate.tagged.length} · Distilled ${banner.consolidate.reflected.length} topics · Graph links +${banner.consolidate.links_created ?? 0} · Pages ${banner.consolidate.pages_refreshed ?? 0} · Decisions ${banner.consolidate.decisions_evolved ?? 0} · Hypotheses ${banner.consolidate.hypotheses_created ?? 0} · Skills ${banner.consolidate.skills_distilled ?? 0} · Errors ${banner.consolidate.errors.length}`,
                     )}
                   </div>
                   {banner.consolidate.tagged.length > 0 && (

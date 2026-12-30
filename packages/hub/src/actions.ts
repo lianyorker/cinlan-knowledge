@@ -1243,7 +1243,7 @@ const consolidateJob: ConsolidateJobState = {
 // 支持 async:true 立即返回任务句柄并在后台跑完，彻底避免反向代理/网关 100s HTTP 502 超时。
 register("evolution/consolidate", async (ctx, body) => {
   core.requireSystemAdmin(ctx.user);
-  rejectUnknownKeys(body, ["embed", "auto_tag", "auto_reflect", "limit", "dry_run", "async"]);
+  rejectUnknownKeys(body, ["embed", "auto_tag", "auto_reflect", "refresh_pages", "dream", "distill_skills", "limit", "dry_run", "async"]);
   if (!ctx.config) {
     throw core.invalid("hub config unavailable");
   }
@@ -1257,6 +1257,9 @@ register("evolution/consolidate", async (ctx, body) => {
     embed: optBoolean(body, "embed"),
     autoTag: optBoolean(body, "auto_tag"),
     autoReflect: optBoolean(body, "auto_reflect"),
+    refreshPages: optBoolean(body, "refresh_pages"),
+    dream: optBoolean(body, "dream"),
+    distillSkills: optBoolean(body, "distill_skills"),
     ...(limit !== undefined ? { limit } : {}),
     dryRun,
   };
@@ -1273,6 +1276,10 @@ register("evolution/consolidate", async (ctx, body) => {
         tagged: [],
         reflected: [],
         links_created: 0,
+        pages_refreshed: 0,
+        decisions_evolved: 0,
+        hypotheses_created: 0,
+        skills_distilled: 0,
         errors: [],
       };
     }
@@ -1310,6 +1317,10 @@ register("evolution/consolidate", async (ctx, body) => {
             tagged: res.tagged.length,
             reflected: res.reflected.length,
             links_created: res.links_created,
+            pages_refreshed: res.pages_refreshed,
+            decisions_evolved: res.decisions_evolved,
+            hypotheses_created: res.hypotheses_created,
+            skills_distilled: res.skills_distilled,
             errors: res.errors.length,
           },
         });
@@ -1344,6 +1355,10 @@ register("evolution/consolidate", async (ctx, body) => {
       tagged: [],
       reflected: [],
       links_created: 0,
+      pages_refreshed: 0,
+      decisions_evolved: 0,
+      hypotheses_created: 0,
+      skills_distilled: 0,
       errors: [],
     };
   }
@@ -1484,7 +1499,7 @@ register("asset/ask", async (ctx, body) => {
 });
 
 register("session/extract", async (ctx, body) => {
-  rejectUnknownKeys(body, ["team_id", "team", "transcript", "session_id", "host", "scope", "strategy", "save_drafts"]);
+  rejectUnknownKeys(body, ["team_id", "team", "transcript", "session_id", "host", "scope", "strategy", "save_drafts", "auto_evolve"]);
   const res = await extractMemoriesWithStrategy(ctx.db, ctx.principal, ctx.config, body, {
     allowSave: true,
     requestId: ctx.request_id,
@@ -1497,6 +1512,10 @@ register("session/extract", async (ctx, body) => {
     created_draft_ids: res.created_draft_ids,
     skipped: res.skipped,
     ...(res.guard_findings.length > 0 ? { guard_findings: res.guard_findings } : {}),
+    ...(res.trajectory_id ? { trajectory_id: res.trajectory_id } : {}),
+    ...(res.evolved_decision_ids && res.evolved_decision_ids.length > 0 ? { evolved_decision_ids: res.evolved_decision_ids } : {}),
+    ...(res.feedback_recorded ? { feedback_recorded: res.feedback_recorded } : {}),
+    ...(res.hypotheses_resolved && res.hypotheses_resolved.length > 0 ? { hypotheses_resolved: res.hypotheses_resolved } : {}),
   };
 });
 
@@ -1729,20 +1748,21 @@ write("decision/upsert", (ctx, body) => {
     "strategies",
     "anti_patterns",
     "confidence",
+    "visibility",
     "status",
   ]);
   const out = core.upsertDecisionModel(ctx.db, ctx.principal, body);
   return {
     data: out,
     target: { type: "decision_model", id: out.decision.id },
-    detail: { slug: out.decision.slug, scope: out.decision.scope, created: out.created },
+    detail: { slug: out.decision.slug, scope: out.decision.scope, visibility: out.decision.visibility, created: out.created },
     afterCommit: () => {
       publishSwarmEvent(ctx.db, {
         type: "decision.evolved",
         team_id: out.decision.team_id,
         scope: out.decision.scope,
         decision_id: out.decision.id,
-        visibility: "team",
+        visibility: out.decision.visibility,
         actor_user_id: ctx.user.id,
         summary: out.decision.title,
       });

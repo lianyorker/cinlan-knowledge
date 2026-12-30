@@ -1029,11 +1029,20 @@ export function BrainPage() {
                   />
                 ) : (
                   <div className="brain-thinking-grid">
-                    {(thinkingState.data?.decisions ?? []).map((m: DecisionModel) => (
+                    {(thinkingState.data?.decisions ?? []).map((m: DecisionModel) => {
+                      const totalSamples = (m.success_count ?? 0) + (m.failure_count ?? 0);
+                      const winPct = m.success_rate !== null && m.success_rate !== undefined ? Math.round(m.success_rate * 100) : null;
+                      return (
                       <div key={m.id} className="brain-thinking-item">
                         <div className="brain-page-item-top">
                           <span>{m.title}</span>
-                          <Tag size="small" variant="light" theme="primary">{m.domain_tags[0] || "general"}</Tag>
+                          <div className="brain-toolbar-group">
+                            <Tag size="small" variant="light" theme={m.visibility === "private" ? "warning" : "primary"}>
+                              {m.visibility === "private" ? tr("私有", "Private") : tr("团队", "Team")}
+                            </Tag>
+                            <Tag size="small" variant="outline">v{m.version ?? 1}</Tag>
+                            <Tag size="small" variant="light" theme="default">{m.domain_tags[0] || "general"}</Tag>
+                          </div>
                         </div>
                         <div className="brain-page-item-meta">
                           <code>{m.scope}</code>
@@ -1041,6 +1050,21 @@ export function BrainPage() {
                           <span>{tr("置信度", "Conf")} {Math.round(m.confidence * 100)}%</span>
                           <span>·</span>
                           <span>{tr(`证据 ${m.evidence_count} 条`, `${m.evidence_count} evidence`)}</span>
+                          {winPct !== null && totalSamples > 0 && (
+                            <>
+                              <span>·</span>
+                              <Tag
+                                size="small"
+                                variant="light"
+                                theme={winPct >= 70 ? "success" : winPct >= 40 ? "warning" : "danger"}
+                              >
+                                {tr(
+                                  `胜率 ${winPct}% (${m.success_count}胜/${m.failure_count}败)`,
+                                  `Win ${winPct}% (${m.success_count}W/${m.failure_count}L)`,
+                                )}
+                              </Tag>
+                            </>
+                          )}
                         </div>
                         {m.preconditions && (
                           <p className="brain-thinking-text">
@@ -1049,13 +1073,17 @@ export function BrainPage() {
                         )}
                         {m.strategies.length > 0 && (
                           <ul className="brain-path-list">
-                            {m.strategies.slice(0, 4).map((s, idx) => (
-                              <li key={idx}>
-                                <strong>{s.name}</strong>
-                                {s.when ? ` (${s.when})` : ""}
-                                {s.steps.length > 0 ? ` — ${s.steps.slice(0, 2).join(" → ")}` : ""}
-                              </li>
-                            ))}
+                            {m.strategies.slice(0, 4).map((s, idx) => {
+                              const stTotal = (s.success_count ?? 0) + (s.failure_count ?? 0);
+                              return (
+                                <li key={idx}>
+                                  <strong>{s.name}</strong>
+                                  {stTotal > 0 ? ` [${s.success_count ?? 0}W/${s.failure_count ?? 0}L]` : ""}
+                                  {s.when ? ` (${s.when})` : ""}
+                                  {s.steps.length > 0 ? ` — ${s.steps.slice(0, 2).join(" → ")}` : ""}
+                                </li>
+                              );
+                            })}
                           </ul>
                         )}
                         {m.anti_patterns.length > 0 && (
@@ -1065,7 +1093,8 @@ export function BrainPage() {
                           </div>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

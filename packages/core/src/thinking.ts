@@ -11,7 +11,7 @@ import type {
 import type { Db } from "./db.js";
 import type { Principal } from "./access.js";
 import { createAsset } from "./asset.js";
-import { forbidden, invalid, notFound } from "./errors.js";
+import { alreadyExists, forbidden, invalid, notFound } from "./errors.js";
 import { scanMemoryGuard } from "./guard.js";
 import { isSlug, newId, nowIso } from "./ids.js";
 import { requireTeamRole, resolveTeam, teamRole } from "./meta.js";
@@ -62,6 +62,10 @@ interface DecisionRow {
   anti_patterns: string;
   confidence: number;
   evidence_count: number;
+  visibility: "private" | "team";
+  success_count: number;
+  failure_count: number;
+  version: number;
   status: "active" | "superseded" | "archived";
   created_by: string;
   created_at: string;
@@ -133,6 +137,9 @@ function toTrajectory(r: TrajectoryRow): Trajectory {
 }
 
 function toDecisionModel(r: DecisionRow): DecisionModel {
+  const successCount = Number(r.success_count ?? 0);
+  const failureCount = Number(r.failure_count ?? 0);
+  const total = successCount + failureCount;
   return {
     id: r.id,
     team_id: r.team_id,
@@ -145,6 +152,11 @@ function toDecisionModel(r: DecisionRow): DecisionModel {
     anti_patterns: parseJsonArray<string>(r.anti_patterns),
     confidence: Number(r.confidence),
     evidence_count: Number(r.evidence_count),
+    visibility: r.visibility === "private" ? "private" : "team",
+    success_count: successCount,
+    failure_count: failureCount,
+    version: Math.max(1, Number(r.version ?? 1)),
+    success_rate: total > 0 ? Math.round((successCount / total) * 1000) / 1000 : null,
     status: r.status,
     created_by: r.created_by,
     created_at: r.created_at,
@@ -181,7 +193,7 @@ export function recordTrajectory(
   db: Db,
   principal: Principal,
   body: Record<string, unknown>,
-): { trajectory: Trajectory; warnings?: { guard?: GuardFinding[] } } {
+): { trajectory: Trajectory; evolved_decision_ids?: string[]; warnings?: { guard?: GuardFinding[] } } {
   const v = new Validator();
   const goal = reqString(v, body, "goal", 300);
   const approach = reqString(v, body, "approach", 4000);
@@ -226,8 +238,12 @@ export function recordTrajectory(
   );
 
   const row = db.prepare("SELECT * FROM trajectory WHERE id = ?").get(id) as unknown as TrajectoryRow;
+  const trajectory = toTrajectory(row);
+  // v3.1 闭环：新轨迹写入即刻反向校准匹配的策略决策模型胜率、置信度与反模式（严守 private 不污染 team）
+  const evolvedDecisionIds = evolveDecisionFromTrajectory(db, principal, trajectory);
   return {
-    trajectory: toTrajectory(row),
+    trajectory,
+    ...(evolvedDecisionIds.length > 0 ? { evolved_decision_ids: evolvedDecisionIds } : {}),
     ...(guard.length > 0 ? { warnings: { guard } } : {}),
   };
 }
@@ -272,10 +288,11 @@ export function listTrajectories(
 // 2. Decision Models（抽象策略与决策演化树）
 // ---------------------------------------------------------------------------
 
-function normalizeStrategies(raw: unknown): DecisionStrategy[] {
+function normalizeStrategies(raw: unknown, existingStrategies: DecisionStrategy[] = []): DecisionStrategy[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw invalid("invalid argument", ["strategies must be a non-empty array"]);
   }
+  const prevByName = new Map(existingStrategies.map((s) => [s.name.trim().toLowerCase(), s]));
   const out: DecisionStrategy[] = [];
   for (const item of raw.slice(0, 8)) {
     if (!item || typeof item !== "object") continue;
@@ -285,7 +302,23 @@ function normalizeStrategies(raw: unknown): DecisionStrategy[] {
     const steps = cleanStringList(o["steps"], 10, 260);
     const expected = typeof o["expected_signal"] === "string" ? o["expected_signal"].trim().slice(0, 240) : undefined;
     if (!name || steps.length === 0) continue;
-    out.push({ name, when, steps, ...(expected ? { expected_signal: expected } : {}) });
+    const prev = prevByName.get(name.toLowerCase());
+    const sc =
+      typeof o["success_count"] === "number" && Number.isInteger(o["success_count"]) && o["success_count"] >= 0
+        ? o["success_count"]
+        : prev?.success_count;
+    const fc =
+      typeof o["failure_count"] === "number" && Number.isInteger(o["failure_count"]) && o["failure_count"] >= 0
+        ? o["failure_count"]
+        : prev?.failure_count;
+    out.push({
+      name,
+      when,
+      steps,
+      ...(expected ? { expected_signal: expected } : {}),
+      ...(sc !== undefined && sc > 0 ? { success_count: sc } : {}),
+      ...(fc !== undefined && fc > 0 ? { failure_count: fc } : {}),
+    });
   }
   if (out.length === 0) throw invalid("invalid argument", ["strategies must contain at least one valid strategy"]);
   return out;
@@ -305,8 +338,8 @@ export function listDecisionModels(
   const team = resolveTeam(db, { team_id: body["team_id"], team: body["team"] });
   requireTeamRole(db, team.id, principal.user.id, "member");
 
-  const where = ["team_id = :team_id"];
-  const params: Record<string, string | number | null> = { team_id: team.id, limit };
+  const where = ["team_id = :team_id", "(visibility = 'team' OR created_by = :uid)"];
+  const params: Record<string, string | number | null> = { team_id: team.id, uid: principal.user.id, limit };
   if (scope) {
     where.push("(scope = :scope OR scope = 'global')");
     params["scope"] = scope;
@@ -335,13 +368,14 @@ export function upsertDecisionModel(
   if (slug && !isSlug(slug)) v.issue("slug must be a valid lowercase slug");
   const title = reqString(v, body, "title", 140);
   const preconditions = reqString(v, body, "preconditions", 1200);
+  const visibility = optOneOf(v, body, "visibility", ["private", "team"] as const) ?? "team";
   const status = optOneOf(v, body, "status", DECISION_STATUSES) ?? "active";
   v.done();
 
   const team = resolveTeam(db, { team_id: body["team_id"], team: body["team"] });
-  requireTeamRole(db, team.id, principal.user.id, "admin");
+  // 团队共享决策树需 TA/SA；个人私有决策树任意团队成员皆可自演化
+  requireTeamRole(db, team.id, principal.user.id, visibility === "private" ? "member" : "admin");
   const scope = normalizeScope(body["scope"]);
-  const strategies = normalizeStrategies(body["strategies"]);
   const domainTags = cleanStringList(body["domain_tags"], 12, 32).map((t) => t.toLowerCase());
   const antiPatterns = cleanStringList(body["anti_patterns"], 12, 280);
   const rawConf = typeof body["confidence"] === "number" && Number.isFinite(body["confidence"]) ? body["confidence"] : 0.72;
@@ -353,18 +387,31 @@ export function upsertDecisionModel(
     .get(team.id, scope, slug) as unknown as DecisionRow | undefined;
 
   if (existing) {
+    // 严格隔离：私有模型仅所有者可更新；普通成员不可覆盖团队模型；不可跨可见域静默篡改
+    if (existing.visibility === "private" && existing.created_by !== principal.user.id) {
+      throw alreadyExists("decision model slug already in use");
+    }
+    if (existing.visibility === "team" && visibility === "private") {
+      throw alreadyExists("decision model slug already in use by team");
+    }
+    const prevModel = toDecisionModel(existing);
+    const strategies = normalizeStrategies(body["strategies"], prevModel.strategies);
+    // 保留已有实证反模式（合并去重，不让一次覆盖抹掉历史血泪负约束）
+    const mergedAnti = cleanStringList([...antiPatterns, ...prevModel.anti_patterns], 12, 280);
     db.prepare(
       `UPDATE decision_model
           SET title = ?, domain_tags = ?, preconditions = ?, strategies_json = ?, anti_patterns = ?,
-              confidence = ?, evidence_count = evidence_count + 1, status = ?, updated_at = ?
+              confidence = ?, evidence_count = evidence_count + 1, version = version + 1,
+              visibility = ?, status = ?, updated_at = ?
         WHERE id = ?`,
     ).run(
       title,
       JSON.stringify(domainTags),
       preconditions,
       JSON.stringify(strategies),
-      JSON.stringify(antiPatterns),
+      JSON.stringify(mergedAnti),
       confidence,
+      existing.visibility,
       status,
       now,
       existing.id,
@@ -373,11 +420,13 @@ export function upsertDecisionModel(
     return { decision: toDecisionModel(updated), created: false };
   }
 
+  const strategies = normalizeStrategies(body["strategies"]);
   const id = newId("dec");
   db.prepare(
     `INSERT INTO decision_model (id, team_id, scope, slug, title, domain_tags, preconditions, strategies_json,
-                                 anti_patterns, confidence, evidence_count, status, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+                                 anti_patterns, confidence, evidence_count, visibility, success_count, failure_count,
+                                 version, status, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0, 0, 1, ?, ?, ?, ?)`,
   ).run(
     id,
     team.id,
@@ -389,6 +438,7 @@ export function upsertDecisionModel(
     JSON.stringify(strategies),
     JSON.stringify(antiPatterns),
     confidence,
+    visibility,
     status,
     principal.user.id,
     now,
@@ -396,6 +446,126 @@ export function upsertDecisionModel(
   );
   const row = db.prepare("SELECT * FROM decision_model WHERE id = ?").get(id) as unknown as DecisionRow;
   return { decision: toDecisionModel(row), created: true };
+}
+
+/**
+ * 策略自演化闭环（v3.1）：新任务推理轨迹落库后，自动匹配同域活跃决策模型并更新：
+ * 1. 模型与命中策略分支的实证胜败计数（`success_count` / `failure_count`）；
+ * 2. Beta-Binomial 贝叶斯平滑置信度（胜升败降，低胜率模型自动暴露给后台 Dreaming 做策略变异/分叉）；
+ * 3. 失败/部分成功轨迹的负约束自动并入 `anti_patterns`；
+ * 4. 严守隐私边界：`private` 轨迹绝不修改任何 `team` 决策模型！
+ */
+export function evolveDecisionFromTrajectory(db: Db, principal: Principal, trajectory: Trajectory): string[] {
+  const trjText = `${trajectory.goal} ${trajectory.preconditions} ${trajectory.approach} ${trajectory.tags.join(" ")}`;
+  const terms = tokenizeTerms(trjText);
+  if (terms.length === 0) return [];
+
+  // 严格隐私隔离：private 轨迹只演化本人 private 决策模型；team 轨迹可演化 team 与本人 private 决策模型
+  const rows = (
+    trajectory.visibility === "private"
+      ? db
+          .prepare(
+            `SELECT * FROM decision_model
+              WHERE team_id = ? AND status = 'active' AND visibility = 'private' AND created_by = ?
+                AND (scope = ? OR scope = 'global')
+              ORDER BY (scope = ?) DESC, updated_at DESC
+              LIMIT 24`,
+          )
+          .all(trajectory.team_id, principal.user.id, trajectory.scope, trajectory.scope)
+      : db
+          .prepare(
+            `SELECT * FROM decision_model
+              WHERE team_id = ? AND status = 'active'
+                AND (visibility = 'team' OR created_by = ?)
+                AND (scope = ? OR scope = 'global')
+              ORDER BY (scope = ?) DESC, updated_at DESC
+              LIMIT 24`,
+          )
+          .all(trajectory.team_id, principal.user.id, trajectory.scope, trajectory.scope)
+  ) as unknown as DecisionRow[];
+
+  if (rows.length === 0) return [];
+
+  const matched = rows
+    .map((r) => {
+      const m = toDecisionModel(r);
+      const hay = `${m.title} ${m.preconditions} ${m.domain_tags.join(" ")} ${m.strategies.map((s) => `${s.name} ${s.when}`).join(" ")}`;
+      const low = hay.toLowerCase();
+      let hits = 0;
+      for (const t of terms) {
+        if (low.includes(t)) hits++;
+      }
+      const ratio = hits / Math.min(terms.length, 6);
+      return { r, m, hits, ratio };
+    })
+    .filter((x) => x.hits >= 2 || x.ratio >= 0.45)
+    .sort((a, b) => b.ratio - a.ratio || b.hits - a.hits)
+    .slice(0, 2);
+
+  if (matched.length === 0) return [];
+
+  const approachTerms = tokenizeTerms(`${trajectory.approach} ${trajectory.lessons}`);
+  const now = nowIso();
+  const evolvedIds: string[] = [];
+
+  for (const { m } of matched) {
+    const nextSuccess = m.success_count + (trajectory.outcome === "success" ? 1 : 0);
+    const nextFailure = m.failure_count + (trajectory.outcome === "failure" ? 1 : 0);
+    const total = nextSuccess + nextFailure;
+
+    // 贝叶斯平滑置信度（先验 Beta(2.1, 0.9)，均值 0.70）：成功稳步抬升，失败可靠拉低
+    let nextConf = m.confidence;
+    if (total > 0 && trajectory.outcome !== "partial") {
+      const posterior = (2.1 + nextSuccess) / (3.0 + total);
+      nextConf = Math.round(Math.max(0.15, Math.min(0.98, m.confidence * 0.35 + posterior * 0.65)) * 100) / 100;
+    } else if (trajectory.outcome === "partial") {
+      nextConf = Math.round(Math.max(0.2, Math.min(0.95, m.confidence * 0.96)) * 100) / 100;
+    }
+
+    // 定位命中的策略分支并更新分支胜败计数
+    const nextStrategies = m.strategies.map((s) => ({ ...s }));
+    if (nextStrategies.length > 0 && approachTerms.length > 0 && trajectory.outcome !== "partial") {
+      let bestIdx = -1;
+      let bestScore = 0;
+      nextStrategies.forEach((s, idx) => {
+        const sc = overlapScore(approachTerms, `${s.name} ${s.when} ${s.steps.join(" ")}`);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx >= 0 && bestScore >= 0.16) {
+        const target = nextStrategies[bestIdx]!;
+        if (trajectory.outcome === "success") target.success_count = (target.success_count ?? 0) + 1;
+        else if (trajectory.outcome === "failure") target.failure_count = (target.failure_count ?? 0) + 1;
+      }
+    }
+
+    // 失败或部分成功时，将轨迹负约束自动合入决策模型 anti_patterns
+    const nextAnti =
+      trajectory.outcome !== "success" && trajectory.constraints.length > 0
+        ? cleanStringList([...m.anti_patterns, ...trajectory.constraints], 12, 280)
+        : m.anti_patterns;
+
+    db.prepare(
+      `UPDATE decision_model
+          SET strategies_json = ?, anti_patterns = ?, confidence = ?,
+              success_count = ?, failure_count = ?,
+              evidence_count = evidence_count + 1, version = version + 1, updated_at = ?
+        WHERE id = ?`,
+    ).run(
+      JSON.stringify(nextStrategies),
+      JSON.stringify(nextAnti),
+      nextConf,
+      nextSuccess,
+      nextFailure,
+      now,
+      m.id,
+    );
+    evolvedIds.push(m.id);
+  }
+
+  return evolvedIds;
 }
 
 // ---------------------------------------------------------------------------
@@ -552,6 +722,44 @@ export function resolveHypothesis(
       { origin: "tool" },
     );
     promotedAssetId = created.asset.id;
+  } else if (status === "rejected") {
+    // 证伪假设反向写入匹配决策模型的负约束（严守 private 不污染 team）
+    const terms = tokenizeTerms(`${row.title} ${row.problem_pattern}`);
+    if (terms.length > 0) {
+      const decCandidates = (
+        row.visibility === "private"
+          ? db
+              .prepare(
+                `SELECT * FROM decision_model
+                  WHERE team_id = ? AND status = 'active' AND visibility = 'private' AND created_by = ?
+                    AND (scope = ? OR scope = 'global')
+                  LIMIT 12`,
+              )
+              .all(row.team_id, principal.user.id, row.scope)
+          : db
+              .prepare(
+                `SELECT * FROM decision_model
+                  WHERE team_id = ? AND status = 'active' AND visibility = 'team'
+                    AND (scope = ? OR scope = 'global')
+                  LIMIT 12`,
+              )
+              .all(row.team_id, row.scope)
+      ) as unknown as DecisionRow[];
+      const antiLine = `[证伪假设] ${row.title.slice(0, 80)}${note ? `：${note.slice(0, 120)}` : ""}`;
+      for (const r of decCandidates) {
+        const m = toDecisionModel(r);
+        const hay = `${m.title} ${m.preconditions} ${m.domain_tags.join(" ")}`;
+        if (overlapScore(terms, hay) >= 0.3) {
+          const merged = cleanStringList([...m.anti_patterns, antiLine], 12, 280);
+          db.prepare("UPDATE decision_model SET anti_patterns = ?, version = version + 1, updated_at = ? WHERE id = ?").run(
+            JSON.stringify(merged),
+            now,
+            m.id,
+          );
+          break;
+        }
+      }
+    }
   }
 
   const updated = db.prepare("SELECT * FROM hypothesis WHERE id = ?").get(row.id) as unknown as HypothesisRow;
@@ -596,20 +804,29 @@ export function matchProactiveIntelligence(
   const decRows = db
     .prepare(
       `SELECT * FROM decision_model
-        WHERE team_id = ? AND status = 'active' AND (scope = ? OR scope = 'global')
+        WHERE team_id = ? AND status = 'active'
+          AND (visibility = 'team' OR created_by = ?)
+          AND (scope = ? OR scope = 'global')
         ORDER BY (scope = ?) DESC, confidence DESC, evidence_count DESC
         LIMIT 24`,
     )
-    .all(opts.team_id, scope, scope) as unknown as DecisionRow[];
+    .all(opts.team_id, principal.user.id, scope, scope) as unknown as DecisionRow[];
 
   const scoredDecisions = decRows
     .map((r) => {
       const m = toDecisionModel(r);
       const hay = `${m.title} ${m.preconditions} ${m.domain_tags.join(" ")} ${m.strategies.map((s) => `${s.name} ${s.when}`).join(" ")}`;
-      const score = (terms.length > 0 ? overlapScore(terms, hay) * 2.0 : 0.5) + m.confidence * 0.4 + (m.scope === scope ? 0.3 : 0);
+      const winBonus = m.success_rate !== null ? m.success_rate * 0.35 : 0.2;
+      const failPenalty = m.failure_count >= 3 && (m.success_rate ?? 1) < 0.25 ? -0.8 : 0;
+      const score =
+        (terms.length > 0 ? overlapScore(terms, hay) * 2.0 : 0.5) +
+        m.confidence * 0.4 +
+        winBonus +
+        failPenalty +
+        (m.scope === scope ? 0.3 : 0);
       return { m, score, matched: terms.length === 0 || overlapScore(terms, hay) > 0 };
     })
-    .filter((x) => x.matched)
+    .filter((x) => x.matched && x.score > 0.1)
     .sort((a, b) => b.score - a.score)
     .slice(0, opts.maxDecisions ?? 2)
     .map((x) => x.m);

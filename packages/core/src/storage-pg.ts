@@ -7,7 +7,7 @@ import type { StorageHealth, StorageKind } from "./storage.js";
  * - 支持多无状态 Hub 节点共享同一主库/读写分离集群，突破单机写锁瓶颈。
  */
 
-export const POSTGRES_SCHEMA_VERSION = 8;
+export const POSTGRES_SCHEMA_VERSION = 9;
 
 export function buildPostgresSchemaSql(vectorDims = 1024): string {
   const dims = Number.isInteger(vectorDims) && vectorDims >= 64 && vectorDims <= 4096 ? vectorDims : 1024;
@@ -141,6 +141,10 @@ CREATE TABLE IF NOT EXISTS ck_decision_model (
   anti_patterns JSONB NOT NULL DEFAULT '[]'::jsonb,
   confidence REAL NOT NULL DEFAULT 0.7,
   evidence_count INTEGER NOT NULL DEFAULT 1,
+  visibility TEXT NOT NULL DEFAULT 'team' CHECK (visibility IN ('private','team')),
+  success_count INTEGER NOT NULL DEFAULT 0,
+  failure_count INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'active',
   created_by TEXT NOT NULL REFERENCES ck_user(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

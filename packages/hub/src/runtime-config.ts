@@ -588,7 +588,7 @@ export function buildCognitiveStatus(
     .prepare(
       `SELECT id, at, request_id, actor_user_id, actor_agent_id, action, target_type, target_id, detail
          FROM audit
-        WHERE action LIKE 'evolution/%' OR action LIKE 'cognitive/%' OR action = 'asset/feedback' OR action = 'loadout/release-manual'
+        WHERE action LIKE 'evolution/%' OR action LIKE 'cognitive/%' OR action IN ('asset/feedback', 'loadout/release-manual', 'brain/dream', 'page/refresh', 'session/extract')
         ORDER BY id DESC
         LIMIT 20`,
     )
@@ -620,6 +620,27 @@ export function buildCognitiveStatus(
     };
   });
 
+  const trajectoriesTotal = (
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM trajectory WHERE status = 'active' ${teamId ? "AND team_id = ?" : ""}`)
+      .get(...(teamId ? [teamId] : [])) as { n: number }
+  ).n;
+  const decisionModelsTotal = (
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM decision_model WHERE status = 'active' ${teamId ? "AND team_id = ?" : ""}`)
+      .get(...(teamId ? [teamId] : [])) as { n: number }
+  ).n;
+  const hypothesesOpen = (
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM hypothesis WHERE status = 'open' ${teamId ? "AND team_id = ?" : ""}`)
+      .get(...(teamId ? [teamId] : [])) as { n: number }
+  ).n;
+  const hypothesesValidated = (
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM hypothesis WHERE status = 'validated' ${teamId ? "AND team_id = ?" : ""}`)
+      .get(...(teamId ? [teamId] : [])) as { n: number }
+  ).n;
+
   return {
     config: sanitizedConfigView(config),
     telemetry: {
@@ -634,6 +655,10 @@ export function buildCognitiveStatus(
       drafts_with_evidence: draftsWithEvidence,
       mental_models: mentalModels,
       links_total: core.countAssetLinks(db, teamId),
+      trajectories_total: trajectoriesTotal,
+      decision_models_total: decisionModelsTotal,
+      hypotheses_open: hypothesesOpen,
+      hypotheses_validated: hypothesesValidated,
       bindings,
       feedback_90d: feedback90d,
     },
