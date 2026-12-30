@@ -7,7 +7,7 @@
 **Autonomous Cognitive Cloud Brain & Long-Term Memory OS for Agents and Engineering Swarms**
 
 <p>
-  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.0.1"><img src="https://img.shields.io/badge/Release-v3.0.1-2563EB?style=flat-square" alt="Release v3.0.1" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.2.0"><img src="https://img.shields.io/badge/Release-v3.2.0-2563EB?style=flat-square" alt="Release v3.2.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0D9488?style=flat-square" alt="MIT License" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
   <a href="#5-platform-native-support--horizontal-clustering"><img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-0284C7?style=flat-square" alt="5 Platforms" /></a>
@@ -25,7 +25,7 @@
 
 Most agent memory layers stop at **passive retrieval** — dumping snippets into a vector table and pulling top-k chunks when prompted. Across long-running engineering projects, multi-agent swarms, and unfamiliar problem spaces, agents need a cognitive system that **governs knowledge safely, resolves contradictions over time, and autonomously synthesizes strategies you haven't thought to ask for yet**.
 
-**Cinlan Memory Hub v3.0** unifies long-term memory, active context compilation, and domain-agnostic autonomous reasoning:
+**Cinlan Memory Hub v3.2** unifies long-term memory, active context compilation, and a closed-loop self-evolving autonomous brain:
 
 - **Autonomous Thinking Engine v3.0**: Captures domain-agnostic task reasoning traces (`Trajectory`) → abstracts transferable strategy trees (`Decision Model`) → dreams blind-spot alternative approaches and verification steps offline (`Hypothesis`) → proactively compiles them into future sessions and promotes validated hypotheses into verified experience memories.
 - **4-Way Parallel Retrieval + Knowledge Graph + Bilingual Temporal Engine**: Fuses **FTS5 BM25 + dense vector KNN (`sqlite-vec` / `pgvector`) + 2-hop entity & 1-hop semantic link traversal + bilingual natural-language temporal windowing**, with `supersedes` demotion and utility feedback — enforcing `ACCESSIBLE_SQL` RBAC on every hop.
@@ -69,7 +69,7 @@ pnpm eval:memory      # 4-pillar cognitive regression gate
 
 ---
 
-## Autonomous Thinking Engine v3.0
+## Autonomous Thinking & Self-Evolution Engine v3.2
 
 Domain-agnostic by design — never hardcoded to a single vertical:
 

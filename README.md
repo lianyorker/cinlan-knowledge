@@ -7,7 +7,7 @@
 **会自主思考的 Agent 云端长期记忆与认知大脑操作系统**
 
 <p>
-  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.0.1"><img src="https://img.shields.io/badge/Release-v3.0.1-2563EB?style=flat-square" alt="Release v3.0.1" /></a>
+  <a href="https://github.com/lianyorker/cinlan-knowledge/releases/tag/v3.2.0"><img src="https://img.shields.io/badge/Release-v3.2.0-2563EB?style=flat-square" alt="Release v3.2.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-0D9488?style=flat-square" alt="MIT License" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 24" /></a>
   <a href="#五平台原生兼容与集群扩展"><img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-0284C7?style=flat-square" alt="5 Platforms" /></a>
@@ -25,7 +25,7 @@
 
 大多数记忆工具只做到“把历史对话塞进向量库再搜出来”，停留在**被动检索**阶段；一旦跨项目、跨团队、跨宿主协作或面对需要**跳出既有提示词、自己举一反三**的复杂任务，静态检索就会失效。
 
-**星澜记忆中枢 v3.0** 为超级 Agent、多 Agent 蜂群与工程团队构建了完整的**云端认知记忆 + 自主思考基础设施**：
+**星澜记忆中枢 v3.2** 为超级 Agent、多 Agent 蜂群与工程团队构建了完整的**云端认知记忆 + 自主自进化基础设施**：
 
 - **不止记住，更能自主推演（Autonomous Thinking Brain v3.0）**：领域无关地沉淀成功/失败推理轨迹（`Trajectory`）→ 抽象可跨场景迁移的策略演化树（`Decision Model`）→ 后台自主推演用户未显式提及的盲区方案与验证路径（`Dreaming Hypothesis`）→ 新会话自动通过 `context/compile` 与 SSE 主动投喂；实证成立即自动转正为高置信经验记忆。
 - **四路并行检索 + 知识图谱 1-hop/2-hop + 双语时间窗**：单次检索并行融合 **FTS5 词面 + 稠密语义向量 + 实体与知识图谱联想 + 中英双语自然语言时间解析**，叠加 `supersedes` 替代降权与效用反馈闭环，每跳内嵌 `ACCESSIBLE_SQL` 严格零越权。
@@ -71,7 +71,7 @@ pnpm eval:memory      # 四大认知引擎 SLO 回归门禁
 
 ---
 
-## 自主思考大脑（Autonomous Thinking Brain v3.0）
+## 自主思考与自进化引擎（Autonomous Thinking Brain v3.2）
 
 星澜记忆不写死任何单一行业或场景规则，而是提供**完全领域无关的四阶段自主认知闭环**：
 

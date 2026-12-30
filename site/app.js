@@ -18,7 +18,10 @@ ck login --hub https://<your-hub-domain>
 ck bind --team my-team
 
 # 4. Cold-start any Git repo + bootstrap 4 Living Pages
-ck import --git . --team my-team --bootstrap-pages`,
+ck import --git . --team my-team --bootstrap-pages
+
+# 5. Pure-MCP hosts (Windsurf / Cursor / Antigravity): sync local sessions
+ck watch --team my-team --once --dry-run`,
   cluster: `# Spin up 2x Hub Nodes + Nginx LB (SSE-ready) + PostgreSQL 17 (pgvector) + Redis 7 Bus
 export CK_PG_PASSWORD="strong_random_password"
 docker compose -f docker-compose.cluster.yml up -d --build

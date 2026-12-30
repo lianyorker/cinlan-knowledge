@@ -2,6 +2,26 @@
 
 All notable changes to **Cinlan Memory Hub (`cinlan-knowledge`)** are documented in this file.
 
+## [3.2.0] - 2026-12-30
+
+Full **Autonomous Self-Evolution Closed Loop**, **Strategy Win-Rate Self-Training**, **Hypothesis Verification Claim Protocol**, **Cross-Domain Analogical Retrieval**, **`ck watch` Local Session Watcher**, and **Hub Auth Hardening** (Schema v10, zero-downtime migrations `0009` & `0010`).
+
+### Autonomous Self-Evolution Closed Loop
+- **Strategy Win-Rate Self-Evolution & Private Decision Isolation (Migration `0009`)**: Added `visibility` (`private` | `team`), `success_count`, `failure_count`, and `version` to `decision_model` (mirrored in `PostgresStorageAdapter`). Every new `trajectory/record` automatically updates matching decision models and strategy branch win/loss counts, calibrates Beta-Binomial Bayesian confidence, and merges failure constraints into `anti_patterns` — strictly preventing `private` trajectories from mutating `team` models.
+- **Hypothesis Verification Claim Lease (Migration `0010`)**: Added `verification_spec`, `claimed_by`, `claimed_at`, and `claim_expires_at` to `hypothesis`, plus `hypothesis/claim` RPC, MCP `knowledge_hypotheses(action="claim")`, and Console **"Claim / 认领验真"** action so Agents or isolated verification workers can lock leases without duplicate experiments and resolve validated/rejected outcomes.
+- **Natural Selection Pruning & 10-Archetype Analogical Retrieval**: `pruneFailingDecisionModels` automatically supersedes repeatedly failing low-win-rate strategies with audit trails; `matchProactiveIntelligence` fuses lexical overlap with 10 domain-agnostic structural problem archetypes so proven strategies transfer across unfamiliar projects with zero literal word overlap.
+- **One-Pass Session Auto-Evolution + 3-Stage Tolerant JSON Repair**: Upgraded `session/extract` (`ck hook session-end`) to simultaneously distill private drafts, record a private reasoning trajectory, log implicit utility feedback for referenced memories, and verify matching open hypotheses in a single LLM round-trip. Added `parseLlmJsonObject` state-machine repair (control chars / raw newlines, trailing commas, unescaped inner quotes) across `cognitive.ts`, `brain.ts`, and `dreaming.ts`.
+- **7-Phase Autonomous Sleep Consolidation & Digest**: `runConsolidation` (`evolution/consolidate` + 12h scheduler) now runs asynchronously (`async: true` + 3s `evolution/consolidate-status` polling to prevent reverse-proxy 502 timeouts) across all 7 phases: `auto_tag` → `auto_reflect` → `embed` → `auto_link` → `living_pages` → `dream` (isolated team & personal modes with strategy mutation & hypothesis dedup) → `skill_distill`, emitting readable `digest_markdown` webhook summaries.
+- **Implicit Feedback, Superseded Archiving & Duplicate Draft Triage**: `evolutionTick` now records implicit `helpful` feedback for multi-day reused memories and `outdated` for superseded items, auto-archives superseded private items past `superseded_archive_after_days` (default `7`, `0` to disable, protecting team/pinned/edited assets), and archives >24h near-duplicate private drafts (`>= 0.85` similarity). Also expanded draft evidence matching (`实证` / `实测` / `已验证` / `verified`) across both titles and bodies while excluding negations.
+
+### CLI, Console UX & Official Homepage
+- **Pre-Prompt Active Context Compiler (`ck hook prompt-recall`)**: Upgraded from `asset/search` to `context/compile` (with proactive budget floor + automatic fallback to `asset/search` for older hubs), delivering Directives, Living Pages, Decision Models (with version & win-rate), and Open Hypotheses on every turn.
+- **Local Session Watcher (`ck watch`)**: New CLI subcommand for pure-MCP hosts without native `SessionEnd` hooks — auto-discovers settled local session transcripts, deduplicates via `~/.cinlan-knowledge/watch-state.json`, and feeds `session/extract` (`--once`, `--dry-run`, `--dir`, `--interval`).
+- **Synced Console Guide & UI Polish**: Updated `/panel/guide` to document all 18 isomorphic MCP tools, `context/compile` hooks, `ck watch`, and autonomous vs human-review boundaries; added version/visibility/win-rate badges & Claim button to `/panel/brain`, localized `MemoryLayer` labels across all pages, fixed conflict/log toolbar padding, and upgraded standalone `site/` with zero-dep WebGL2 spiral galaxy and smooth frosted-glass capsule header.
+
+### Security Hardening
+- **Per-IP Auth Failure Rate Limiter & Generic 401s**: Added bounded `AuthFailureLimiter` (30 failures / 60s window) across `/api/v1/*`, `/mcp`, `/api/v1/events`, and `/dl/*` with loopback-only forwarded IP parsing (`clientIpOf`); normalized unauthenticated 401 error messages to generic `"unauthorized"` externally (detailed reason logged server-side only); set `cache-control: no-store` on SSE streams; built internal `/mcp` Request URL from configured listen host/port instead of untrusted `Host` header.
+
 ## [3.0.1] - 2026-12-24
 
 Console UX reorganization, standalone official homepage extraction, SVG benchmark fixes, and MIT license update.

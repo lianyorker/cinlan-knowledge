@@ -18,7 +18,7 @@ import { closeAllSseSubscribers, handleSseEvents } from "./events.js";
 import { servePanel } from "./panel.js";
 import { createAuthFailureLimiter, createRateLimiter, DEFAULT_RATE_LIMIT, type AuthFailureLimiter, type RateLimiter } from "./ratelimit.js";
 
-export const SERVER_VERSION = "3.0.1";
+export const SERVER_VERSION = "3.2.0";
 
 export interface SchedulerStatus {
   backup: SchedulerEntry;
